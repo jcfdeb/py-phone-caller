@@ -166,3 +166,7 @@ credentials/
 # AppSec & Taskfile local caches / SARIF & SBOM reports
 /.security-reports/
 /.task/
+
+# Other
+tmp/*
+

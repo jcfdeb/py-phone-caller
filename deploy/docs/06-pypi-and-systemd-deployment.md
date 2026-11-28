@@ -1,6 +1,13 @@
 # 06. Python Wheels (`PyPI`) & Systemd Deployment Guide (`deploy/packaging/pypi` & `deploy/systemd`)
 
-This guide explains how to deploy **`py-phone-caller`** directly from the prebuilt **Python Wheels / Source Distributions** (`dist/pypi/`) into a custom Python 3.14 virtual environment and manage the services using the systemd unit templates in `deploy/systemd/`.
+This guide explains how to deploy **`py-phone-caller`** directly from **PyPI.org** (`pip install "py-phone-caller[all]==1.1.0"`) or from the offline release wheels (`dist/pypi/`) into `/opt/py-phone-caller/venv` and manage the services using the systemd unit templates in `deploy/systemd/`.
+
+> [!TIP]
+> **One-Command Install from Public PyPI (`pypi.org`)**:
+> ```bash
+> uv pip install --python /opt/py-phone-caller/venv/bin/python "py-phone-caller[all]==1.1.0"
+> ```
+> On public PyPI, **`py-phone-caller`** ships as a single self-contained distribution bundling `py_phone_caller_utils`, all 11 microservices, UI templates/translations, and all `py-phone-caller` / `ppc-*` CLI entrypoints. For air-gapped environments, `dist/pypi/` also builds the 13 modular wheels (`--find-links ./dist/pypi`).
 
 ---
 

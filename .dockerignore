@@ -10,6 +10,8 @@
 _site
 dist
 data
+tmp
+tmp/**
 **/__pycache__
 **/*.pyc
 **/target

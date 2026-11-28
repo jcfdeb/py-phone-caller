@@ -1,0 +1,110 @@
+name: Publish Python Package to PyPI
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+      - "[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      target_repository:
+        description: "Target Python package index"
+        required: true
+        default: "pypi"
+        type: choice
+        options:
+          - pypi
+          - testpypi
+
+permissions:
+  contents: read
+
+jobs:
+  build-public-dist:
+    name: Build & Strict-Check Unified PyPI Bundle
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.14 & sync workspace
+        run: |
+          uv python install 3.14
+          uv sync --frozen
+
+      - name: Build unified self-contained py-phone-caller PyPI distributions
+        run: |
+          uv run --no-sync python deploy/packaging/pypi/build_public_pypi_bundle.py \
+            --output-dir dist/pypi-public \
+            --force
+
+      - name: Validate PyPI metadata & README rendering (twine check --strict)
+        run: |
+          uv tool run twine check --strict dist/pypi-public/*.whl dist/pypi-public/*.tar.gz
+
+      - name: Smoke-test isolated installation from built wheel
+        run: |
+          uv venv .venv-smoke --python 3.14
+          uv pip install --python .venv-smoke/bin/python --no-deps dist/pypi-public/*.whl
+          .venv-smoke/bin/py-phone-caller --version
+          .venv-smoke/bin/py-phone-caller list-services
+
+      - name: Upload built PyPI distributions
+        uses: actions/upload-artifact@v7
+        with:
+          name: pypi-public-distributions
+          path: |
+            dist/pypi-public/*.whl
+            dist/pypi-public/*.tar.gz
+
+  publish-pypi:
+    name: Publish to PyPI.org (Trusted Publisher OIDC)
+    needs: build-public-dist
+    if: startsWith(github.ref, 'refs/tags/') || inputs.target_repository == 'pypi'
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/py-phone-caller
+    permissions:
+      id-token: write
+    steps:
+      - name: Download built PyPI distributions
+        uses: actions/download-artifact@v7
+        with:
+          name: pypi-public-distributions
+          path: dist/pypi-public
+
+      - name: Publish distribution to PyPI.org
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/pypi-public
+          skip-existing: true
+
+  publish-testpypi:
+    name: Publish to TestPyPI (Trusted Publisher OIDC)
+    needs: build-public-dist
+    if: github.event_name == 'workflow_dispatch' && inputs.target_repository == 'testpypi'
+    runs-on: ubuntu-24.04
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/py-phone-caller
+    permissions:
+      id-token: write
+    steps:
+      - name: Download built PyPI distributions
+        uses: actions/download-artifact@v7
+        with:
+          name: pypi-public-distributions
+          path: dist/pypi-public
+
+      - name: Publish distribution to TestPyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/pypi-public
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true

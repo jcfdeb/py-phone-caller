@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
-from argparse import Namespace
 import importlib.util
-from pathlib import Path
+import sys
 import tempfile
 import unittest
 import zipfile
-
+from argparse import Namespace
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYPI_BUILDER_PATH = REPO_ROOT / "deploy" / "packaging" / "pypi" / "build_pypi_packages.py"
+PUBLIC_PYPI_BUILDER_PATH = REPO_ROOT / "deploy" / "packaging" / "pypi" / "build_public_pypi_bundle.py"
 
 SPEC = importlib.util.spec_from_file_location("build_pypi_packages", PYPI_BUILDER_PATH)
 PYPI_BUILDER = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
 SPEC.loader.exec_module(PYPI_BUILDER)
+
+PUB_SPEC = importlib.util.spec_from_file_location("build_public_pypi_bundle", PUBLIC_PYPI_BUILDER_PATH)
+PUBLIC_PYPI_BUILDER = importlib.util.module_from_spec(PUB_SPEC)
+assert PUB_SPEC and PUB_SPEC.loader
+PUB_SPEC.loader.exec_module(PUBLIC_PYPI_BUILDER)
 
 
 class PyPIPackagingTests(unittest.TestCase):
@@ -40,13 +46,13 @@ class PyPIPackagingTests(unittest.TestCase):
             self.assertEqual(len(sdists), 13)
 
             # Ensure caller_sms wheel includes caller_sms/backend/
-            sms_wheel, = out_dir.glob("caller_sms-*.whl")
+            (sms_wheel,) = out_dir.glob("caller_sms-*.whl")
             with zipfile.ZipFile(sms_wheel, "r") as zf:
                 self.assertIn("caller_sms/backend/twilio.py", zf.namelist())
                 self.assertIn("caller_sms/backend/rust_on_premise.py", zf.namelist())
 
             # Ensure py_phone_caller_ui wheel includes blueprints and templates
-            ui_wheel, = out_dir.glob("py_phone_caller_ui-*.whl")
+            (ui_wheel,) = out_dir.glob("py_phone_caller_ui-*.whl")
             with zipfile.ZipFile(ui_wheel, "r") as zf:
                 names = zf.namelist()
                 self.assertIn("py_phone_caller_ui/calls/__init__.py", names)
@@ -54,10 +60,45 @@ class PyPIPackagingTests(unittest.TestCase):
                 self.assertTrue(any(n.startswith("py_phone_caller_ui/templates/") for n in names))
                 self.assertTrue(any(n.startswith("py_phone_caller_ui/translations/") for n in names))
 
+    def test_public_single_package_pypi_bundle_builds_and_verifies(self) -> None:
+        with tempfile.TemporaryDirectory(prefix=".test-pypi-pub-") as tmp:
+            out_dir = Path(tmp) / "pypi-public"
+            manifest = PUBLIC_PYPI_BUILDER.build_public_bundle(out_dir, force=False)
+            self.assertEqual(manifest["package"], "py-phone-caller")
+            self.assertEqual(len(manifest["bundled_modules"]), 13)
+
+            (wheel_path,) = out_dir.glob("py_phone_caller-*.whl")
+            (sdist_path,) = out_dir.glob("py_phone_caller-*.tar.gz")
+            self.assertTrue(sdist_path.is_file())
+
+            with zipfile.ZipFile(wheel_path, "r") as zf:
+                names = zf.namelist()
+                self.assertIn("py_phone_caller/cli.py", names)
+                self.assertIn("py_phone_caller/config/settings.toml", names)
+                self.assertIn("py_phone_caller_utils/config.py", names)
+                self.assertIn("caller_sms/backend/twilio.py", names)
+                self.assertTrue(any(n.startswith("py_phone_caller_ui/templates/") for n in names))
+                self.assertTrue(any(n.startswith("py_phone_caller_ui/translations/") for n in names))
+                self.assertFalse(any(n.endswith((".so", ".pyd")) for n in names))
+
+                ep_file = next(n for n in names if n.endswith(".dist-info/entry_points.txt"))
+                ep_text = zf.read(ep_file).decode("utf-8")
+                for cli_bin in (
+                    "py-phone-caller",
+                    "ppc-asterisk-caller",
+                    "ppc-generate-audio",
+                    "ppc-caller-register",
+                    "ppc-ui",
+                ):
+                    self.assertIn(cli_bin, ep_text)
+
+                meta_file = next(n for n in names if n.endswith(".dist-info/METADATA"))
+                meta_text = zf.read(meta_file).decode("utf-8")
+                self.assertIn("Project-URL: Documentation, https://jcfdeb.github.io/py-phone-caller/manual/", meta_text)
+
     def test_meta_package_cli_list_services(self) -> None:
         cli_path = REPO_ROOT / "deploy" / "packaging" / "pypi" / "meta_package" / "py_phone_caller" / "cli.py"
         pkg_init = REPO_ROOT / "deploy" / "packaging" / "pypi" / "meta_package" / "py_phone_caller" / "__init__.py"
-        import sys
         sys.path.insert(0, str(pkg_init.parents[1]))
         try:
             spec = importlib.util.spec_from_file_location("py_phone_caller.cli", cli_path)
