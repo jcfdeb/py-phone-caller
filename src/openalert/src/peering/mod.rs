@@ -309,8 +309,13 @@ impl PeeringService {
             return;
         }
 
-        if let Some(dest) = udp_addr.or_else(|| peer_node.and_then(|n| n.addr.parse().ok())) {
-            let _ = self.socket.send_to(&datagram, dest).await;
+        if let Some(dest) = udp_addr.or_else(|| peer_node.and_then(|n| n.addr.parse().ok()))
+            && let Err(e) = self.socket.send_to(&datagram, dest).await
+        {
+            warn!(
+                "⚠️ Failed to send peering control packet to {}: {}",
+                dest, e
+            );
         }
     }
 
@@ -584,23 +589,47 @@ impl PeeringService {
         let mut read_buf = [0u8; 256];
         let mut supervisor = crate::watchdog::UsbPortSupervisor::new(&dev_path, 3);
 
+        // Exclude any serial devices explicitly assigned to *other* configured LoRa peers
+        let excluded_paths: Vec<String> = self
+            .config
+            .nodes
+            .iter()
+            .filter(|n| n.link_type == PeeringLinkType::LoraSerial)
+            .filter_map(|n| n.serial_device.clone())
+            .filter(|p| p != &dev_path)
+            .collect();
+
         loop {
-            let port = match tokio_serial::new(&dev_path, baud_rate).open_native_async() {
+            let resolved = supervisor.resolve_active_serial_path(&dev_path, &excluded_paths);
+            let active_dev_path = resolved.to_string_lossy().to_string();
+
+            let port = match tokio_serial::new(&active_dev_path, baud_rate).open_native_async() {
                 Ok(p) => {
-                    info!(
-                        "📻 [LoRa Serial Duplex] Actively opened {} at {} baud",
-                        dev_path, baud_rate
-                    );
+                    if active_dev_path == dev_path {
+                        info!(
+                            "📻 [LoRa Serial Duplex] Actively opened {} at {} baud",
+                            active_dev_path, baud_rate
+                        );
+                    } else {
+                        info!(
+                            "📻 [LoRa Serial Duplex] Actively opened {} (configured: {}) at {} baud",
+                            active_dev_path, dev_path, baud_rate
+                        );
+                    }
+                    supervisor.record_connected_topology();
                     supervisor.record_success();
                     p
                 }
                 Err(e) => {
                     debug!(
-                        "LoRa serial port '{}' not currently available ({}). Retrying in 5s...",
-                        dev_path, e
+                        "LoRa serial port '{}' (configured: '{}') not currently available ({}). Retrying in 5s...",
+                        active_dev_path, dev_path, e
                     );
                     if let Ok(true) = supervisor.record_failure() {
-                        info!("🔌 Triggered autonomous USB reset for '{}'; waiting 2s for kernel re-enumeration", dev_path);
+                        info!(
+                            "🔌 Triggered autonomous USB reset for '{}'; waiting 2s for kernel re-enumeration",
+                            active_dev_path
+                        );
                         tokio::time::sleep(Duration::from_secs(2)).await;
                     }
                     tokio::time::sleep(Duration::from_secs(5)).await;
@@ -610,41 +639,34 @@ impl PeeringService {
 
             let (mut reader, mut writer) = tokio::io::split(port);
 
-            loop {
+            // Inner duplex loop breaks immediately on disconnect/error so `reader`/`writer`
+            // (and the underlying kernel TTY file descriptor) are dropped *before* sleeping.
+            // This prevents holding the old minor node (e.g. ttyACM0) busy during a USB bounce.
+            let reconnect_delay_secs: u64 = loop {
                 tokio::select! {
                     read_res = reader.read(&mut read_buf) => {
                         match read_res {
                             Ok(0) => {
                                 warn!(
-                                    "LoRa serial port '{}' read 0 bytes (disconnected). Reconnecting...",
-                                    dev_path
+                                    "LoRa serial port '{}' read 0 bytes (disconnected). Closing handle & reconnecting...",
+                                    active_dev_path
                                 );
-                                if let Ok(true) = supervisor.record_failure() {
-                                    info!("🔌 Triggered autonomous USB reset for '{}'; waiting 2s for kernel re-enumeration", dev_path);
-                                    tokio::time::sleep(Duration::from_secs(2)).await;
-                                }
-                                tokio::time::sleep(Duration::from_secs(3)).await;
-                                break;
+                                break 2;
                             }
                             Ok(n) => {
                                 supervisor.record_success();
                                 let frames = decoder.decode_chunk(&read_buf[..n]);
                                 for frame in frames {
-                                    let src_desc = format!("lora:{}", dev_path);
+                                    let src_desc = format!("lora:{}", active_dev_path);
                                     self.process_inbound_datagram(&frame, &src_desc, None).await;
                                 }
                             }
                             Err(e) => {
                                 debug!(
-                                    "LoRa serial read interrupted on '{}' ({}). Re-opening port...",
-                                    dev_path, e
+                                    "LoRa serial read interrupted on '{}' ({}). Closing handle & re-opening...",
+                                    active_dev_path, e,
                                 );
-                                if let Ok(true) = supervisor.record_failure() {
-                                    info!("🔌 Triggered autonomous USB reset for '{}'; waiting 2s for kernel re-enumeration", dev_path);
-                                    tokio::time::sleep(Duration::from_secs(2)).await;
-                                }
-                                tokio::time::sleep(Duration::from_secs(2)).await;
-                                break;
+                                break 2;
                             }
                         }
                     }
@@ -652,20 +674,12 @@ impl PeeringService {
                         match outbound {
                             Some(packet) => {
                                 if let Err(e) = writer.write_all(&packet).await {
-                                    warn!("LoRa serial write_all error on '{}': {}", dev_path, e);
-                                    if let Ok(true) = supervisor.record_failure() {
-                                        info!("🔌 Triggered autonomous USB reset for '{}'; waiting 2s for kernel re-enumeration", dev_path);
-                                        tokio::time::sleep(Duration::from_secs(2)).await;
-                                    }
-                                    break;
+                                    warn!("LoRa serial write_all error on '{}': {}", active_dev_path, e);
+                                    break 1;
                                 }
                                 if let Err(e) = writer.flush().await {
-                                    warn!("LoRa serial flush error on '{}': {}", dev_path, e);
-                                    if let Ok(true) = supervisor.record_failure() {
-                                        info!("🔌 Triggered autonomous USB reset for '{}'; waiting 2s for kernel re-enumeration", dev_path);
-                                        tokio::time::sleep(Duration::from_secs(2)).await;
-                                    }
-                                    break;
+                                    warn!("LoRa serial flush error on '{}': {}", active_dev_path, e);
+                                    break 1;
                                 }
                                 supervisor.record_success();
                             }
@@ -675,7 +689,21 @@ impl PeeringService {
                         }
                     }
                 }
+            };
+
+            // Explicitly release kernel TTY file descriptor before waiting or resetting USB
+            drop(reader);
+            drop(writer);
+            decoder = SlipDecoder::new();
+
+            if let Ok(true) = supervisor.record_failure() {
+                info!(
+                    "🔌 Triggered autonomous USB reset for '{}'; waiting 2s for kernel re-enumeration",
+                    active_dev_path
+                );
+                tokio::time::sleep(Duration::from_secs(2)).await;
             }
+            tokio::time::sleep(Duration::from_secs(reconnect_delay_secs)).await;
         }
     }
 
@@ -898,6 +926,11 @@ impl PeeringService {
                 let mut waiters = self.ack_waiters.lock().await;
                 if let Some(tx) = waiters.remove(&ack.fp) {
                     let _ = tx.send(());
+                } else {
+                    debug!(
+                        "ℹ️ [Peering ACK] Received authenticated ACK for fp 0x{:016x} from {} with no pending waiter (late/duplicate ACK)",
+                        ack.fp, src_desc
+                    );
                 }
             }
             PeeringPacket::Alert(alert_pkt) => {

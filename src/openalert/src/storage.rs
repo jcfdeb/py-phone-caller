@@ -15,6 +15,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
+/// Persistent peering spool record with original alert metadata for post-recovery notifications.
+#[derive(Debug, Clone)]
+pub struct SpooledPeeringPacket {
+    pub id: i64,
+    pub fingerprint: u64,
+    pub payload: Vec<u8>,
+    pub alert_id: Option<String>,
+    pub retry_count: u32,
+}
+
 /// Embedded storage manager coordinating SQLite connections, schema, and pruning.
 pub struct Storage {
     config: StorageConfig,
@@ -108,7 +118,8 @@ impl Storage {
                 payload BLOB NOT NULL,
                 created_at INTEGER NOT NULL,
                 retry_count INTEGER DEFAULT 0,
-                status TEXT CHECK(status IN ('spooled', 'draining', 'delivered')) NOT NULL DEFAULT 'spooled'
+                status TEXT CHECK(status IN ('spooled', 'draining', 'delivered')) NOT NULL DEFAULT 'spooled',
+                alert_id TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_peering_spool_peer ON peering_spool(peer_name, status);
             CREATE INDEX IF NOT EXISTS idx_peering_spool_fp ON peering_spool(fingerprint);
@@ -143,6 +154,22 @@ impl Storage {
             );",
         )
         .map_err(OpenAlertError::Storage)?;
+
+        // Backward-compatible schema migration: ensure `alert_id` exists on older `peering_spool` DBs
+        let has_alert_id_col = conn
+            .prepare("PRAGMA table_info(peering_spool)")
+            .and_then(|mut stmt| {
+                let names = stmt
+                    .query_map([], |row| row.get::<_, String>(1))?
+                    .filter_map(|r| r.ok())
+                    .collect::<Vec<_>>();
+                Ok(names.iter().any(|c| c == "alert_id"))
+            })
+            .unwrap_or(false);
+        if !has_alert_id_col {
+            conn.execute("ALTER TABLE peering_spool ADD COLUMN alert_id TEXT", [])
+                .map_err(OpenAlertError::Storage)?;
+        }
 
         Ok(Self {
             config,
@@ -439,12 +466,25 @@ impl Storage {
         fingerprint: u64,
         payload: &[u8],
     ) -> Result<i64> {
+        self.spool_peering_packet_with_alert_id(peer_name, fingerprint, payload, None)
+            .await
+    }
+
+    /// Spools an outbound peering packet along with its originating `alert_id` so post-recovery
+    /// spool drainage can emit upstream delivery ACKs (e.g. back to a BitChat BLE peer).
+    pub async fn spool_peering_packet_with_alert_id(
+        &self,
+        peer_name: &str,
+        fingerprint: u64,
+        payload: &[u8],
+        alert_id: Option<&str>,
+    ) -> Result<i64> {
         let conn = self.conn.lock().await;
         let now = Utc::now().timestamp();
         conn.execute(
-            "INSERT INTO peering_spool (peer_name, fingerprint, payload, created_at, status)
-             VALUES (?1, ?2, ?3, ?4, 'spooled')",
-            params![peer_name, fingerprint as i64, payload, now],
+            "INSERT INTO peering_spool (peer_name, fingerprint, payload, created_at, status, alert_id)
+             VALUES (?1, ?2, ?3, ?4, 'spooled', ?5)",
+            params![peer_name, fingerprint as i64, payload, now, alert_id],
         )
         .map_err(OpenAlertError::Storage)?;
         Ok(conn.last_insert_rowid())
@@ -456,10 +496,25 @@ impl Storage {
         peer_name: &str,
         limit: usize,
     ) -> Result<Vec<(i64, u64, Vec<u8>)>> {
+        let packets = self
+            .get_spooled_peering_packets_with_meta(peer_name, limit)
+            .await?;
+        Ok(packets
+            .into_iter()
+            .map(|p| (p.id, p.fingerprint, p.payload))
+            .collect())
+    }
+
+    /// Fetches spooled peering packets with full metadata (`alert_id`, `retry_count`) in FIFO order.
+    pub async fn get_spooled_peering_packets_with_meta(
+        &self,
+        peer_name: &str,
+        limit: usize,
+    ) -> Result<Vec<SpooledPeeringPacket>> {
         let conn = self.conn.lock().await;
         let mut stmt = conn
             .prepare(
-                "SELECT id, fingerprint, payload FROM peering_spool
+                "SELECT id, fingerprint, payload, alert_id, COALESCE(retry_count, 0) FROM peering_spool
                  WHERE peer_name = ?1 AND status = 'spooled'
                  ORDER BY id ASC LIMIT ?2",
             )
@@ -470,7 +525,15 @@ impl Storage {
                 let id: i64 = row.get(0)?;
                 let fp_i64: i64 = row.get(1)?;
                 let payload: Vec<u8> = row.get(2)?;
-                Ok((id, fp_i64 as u64, payload))
+                let alert_id: Option<String> = row.get(3)?;
+                let retry_count: i64 = row.get(4)?;
+                Ok(SpooledPeeringPacket {
+                    id,
+                    fingerprint: fp_i64 as u64,
+                    payload,
+                    alert_id,
+                    retry_count: retry_count.max(0) as u32,
+                })
             })
             .map_err(OpenAlertError::Storage)?;
 
@@ -649,5 +712,75 @@ impl Storage {
         )
         .map_err(OpenAlertError::Storage)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_peering_spool_legacy_migration_and_alert_id_metadata() {
+        let tmp_db = std::env::temp_dir().join(format!(
+            "openalert_spool_migration_{}.db",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&tmp_db);
+
+        // Create legacy `peering_spool` table *without* the `alert_id` column
+        {
+            let conn = Connection::open(&tmp_db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE peering_spool (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    peer_name TEXT NOT NULL,
+                    fingerprint INTEGER NOT NULL,
+                    payload BLOB NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    retry_count INTEGER DEFAULT 0,
+                    status TEXT CHECK(status IN ('spooled', 'draining', 'delivered')) NOT NULL DEFAULT 'spooled'
+                );
+                INSERT INTO peering_spool (peer_name, fingerprint, payload, created_at, retry_count, status)
+                VALUES ('openalertd-gateway-arm', 12345, X'CAFEBABE', 1700000000, 2, 'spooled');",
+            )
+            .unwrap();
+        }
+
+        // Opening Storage must migrate cleanly without losing legacy rows
+        let storage = Storage::new(StorageConfig {
+            enabled: true,
+            path: tmp_db.to_string_lossy().to_string(),
+            ..Default::default()
+        })
+        .expect("Legacy DB migration must succeed");
+
+        let new_id = storage
+            .spool_peering_packet_with_alert_id(
+                "openalertd-gateway-arm",
+                0xcb87fa12c94d99ee,
+                b"lora-payload",
+                Some("bitchat-dm-2a7bc99a-282EDCC062F84810"),
+            )
+            .await
+            .unwrap();
+        assert!(new_id > 1);
+
+        let rows = storage
+            .get_spooled_peering_packets_with_meta("openalertd-gateway-arm", 10)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].alert_id, None);
+        assert_eq!(rows[0].retry_count, 2);
+        assert_eq!(
+            rows[1].alert_id.as_deref(),
+            Some("bitchat-dm-2a7bc99a-282EDCC062F84810")
+        );
+        assert_eq!(rows[1].fingerprint, 0xcb87fa12c94d99ee);
+        assert_eq!(rows[1].retry_count, 0);
+
+        let _ = std::fs::remove_file(&tmp_db);
+        let _ = std::fs::remove_file(format!("{}-wal", tmp_db.display()));
+        let _ = std::fs::remove_file(format!("{}-shm", tmp_db.display()));
     }
 }

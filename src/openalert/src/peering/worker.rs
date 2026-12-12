@@ -628,7 +628,12 @@ impl PeerWorker {
                 PeeringPacket::Alert(AlertPacket::from_alert(alert, FLAG_SPOOLED | FLAG_ACK_REQ));
             if let Ok(serialized) = packet.serialize()
                 && let Ok(id) = storage
-                    .spool_peering_packet(&self.node.name, fp, &serialized)
+                    .spool_peering_packet_with_alert_id(
+                        &self.node.name,
+                        fp,
+                        &serialized,
+                        Some(&alert.alert_id),
+                    )
                     .await
             {
                 info!(
@@ -750,7 +755,7 @@ impl PeerWorker {
         };
 
         if let Ok(spooled) = storage
-            .get_spooled_peering_packets(&self.node.name, 5)
+            .get_spooled_peering_packets_with_meta(&self.node.name, 5)
             .await
         {
             if spooled.is_empty() {
@@ -771,8 +776,11 @@ impl PeerWorker {
                 .to_string();
             let has_real_lora_tx = self.lora_transmitters.contains_key(&dev_path);
 
-            for (id, fp, payload) in spooled {
-                if let Ok(datagram) = encrypt_datagram(&self.key, &payload) {
+            for pkt in spooled {
+                let id = pkt.id;
+                let fp = pkt.fingerprint;
+                let retry_num = pkt.retry_count.saturating_add(1);
+                if let Ok(datagram) = encrypt_datagram(&self.key, &pkt.payload) {
                     let send_ok = if self.node.link_type == PeeringLinkType::LoraSerial {
                         if has_real_lora_tx {
                             let (ack_tx, ack_rx) = oneshot::channel();
@@ -792,6 +800,16 @@ impl PeerWorker {
                                             "✅ [LoRa Serial Spool Drained] Verified over-the-air ACK from '{}' for spooled packet id {} (fp: 0x{:016x})",
                                             self.node.name, id, fp
                                         );
+                                        self.cb.write().await.record_success();
+                                        if let Some(ref alert_id) = pkt.alert_id {
+                                            self.notify_bitchat_delivery(
+                                                alert_id,
+                                                "LoRa",
+                                                retry_num,
+                                                0,
+                                            )
+                                            .await;
+                                        }
                                         true
                                     }
                                     _ => {
@@ -808,6 +826,45 @@ impl PeerWorker {
                         } else {
                             self.send_lora_serial_raw_with_meta(&datagram, false, None)
                                 .await
+                        }
+                    } else if matches!(
+                        self.node.link_type,
+                        PeeringLinkType::Lan | PeeringLinkType::Vpn
+                    ) {
+                        let (ack_tx, ack_rx) = oneshot::channel();
+                        {
+                            let mut waiters = self.ack_waiters.lock().await;
+                            waiters.insert(fp, ack_tx);
+                        }
+                        if self.socket.send_to(&datagram, target_addr).await.is_ok() {
+                            match tokio::time::timeout(Duration::from_millis(1500), ack_rx).await {
+                                Ok(Ok(())) => {
+                                    info!(
+                                        "✅ [IP ARQ Spool Drained] Verified ACK from '{}' for spooled packet id {} (fp: 0x{:016x})",
+                                        self.node.name, id, fp
+                                    );
+                                    self.cb.write().await.record_success();
+                                    if let Some(ref alert_id) = pkt.alert_id {
+                                        self.notify_bitchat_delivery(
+                                            alert_id,
+                                            "Gateway",
+                                            retry_num,
+                                            0,
+                                        )
+                                        .await;
+                                    }
+                                    true
+                                }
+                                _ => {
+                                    let mut waiters = self.ack_waiters.lock().await;
+                                    waiters.remove(&fp);
+                                    false
+                                }
+                            }
+                        } else {
+                            let mut waiters = self.ack_waiters.lock().await;
+                            waiters.remove(&fp);
+                            false
                         }
                     } else {
                         self.socket.send_to(&datagram, target_addr).await.is_ok()
@@ -827,5 +884,128 @@ impl PeerWorker {
                 sleep(Duration::from_millis(100)).await;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::StorageConfig;
+    use crate::models::{AlertSeverity, AlertSource};
+
+    #[tokio::test]
+    async fn test_lora_serial_spool_drain_verifies_ack_and_marks_delivered() {
+        let storage = Arc::new(
+            Storage::new(StorageConfig {
+                enabled: true,
+                path: ":memory:".to_string(),
+                ..Default::default()
+            })
+            .expect("init memory storage"),
+        );
+
+        let dev_path = "/dev/ttyACM0".to_string();
+        let (lora_tx, mut lora_rx) = mpsc::channel::<Vec<u8>>(8);
+        let mut lora_map = HashMap::new();
+        lora_map.insert(dev_path.clone(), lora_tx);
+
+        let ack_waiters: AckWaiters = Arc::new(Mutex::new(HashMap::new()));
+        let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let target_addr: SocketAddr = "127.0.0.1:19876".parse().unwrap();
+
+        let node = PeeringNodeConfig {
+            name: "openalertd-gateway-arm".to_string(),
+            addr: target_addr.to_string(),
+            link_type: PeeringLinkType::LoraSerial,
+            serial_device: Some(dev_path),
+            baud_rate: Some(115200),
+            spreading_factor: Some(7),
+            bandwidth_khz: Some(125),
+            duty_cycle_percent: Some(1.0),
+            burst_retries: Some(3),
+            burst_interval_ms: Some(1400),
+            burst_jitter_ms: Some(350),
+            max_ip_retries: None,
+            base_timeout_ms: None,
+            failure_threshold: Some(3),
+            base_cooldown_secs: Some(60),
+            shared_key: None,
+            time_source: Some(true),
+        };
+
+        let cb = Arc::new(RwLock::new(PeeringCircuitBreaker::new(
+            node.name.clone(),
+            PeeringLinkType::LoraSerial,
+            3,
+            60,
+            1800,
+            3500,
+        )));
+        cb.write().await.record_failure();
+        assert_eq!(cb.read().await.consecutive_failures(), 1);
+
+        let (_req_tx, req_rx) = mpsc::channel::<OutboundAlertRequest>(4);
+        let mut worker = PeerWorker {
+            node,
+            key: [0x11u8; 32],
+            socket,
+            ack_waiters: ack_waiters.clone(),
+            storage: Some(storage.clone()),
+            rx: req_rx,
+            max_ip_retries: 3,
+            base_timeout_ms: 250,
+            max_timeout_ms: 8000,
+            cb: cb.clone(),
+            lora_limiter: Arc::new(Mutex::new(LoraDutyCycleLimiter::new(0.01))),
+            lora_transmitters: Arc::new(lora_map),
+            engine: Arc::new(RwLock::new(None)),
+        };
+
+        let alert = Alert {
+            alert_id: "bitchat-dm-2a7bc99a-282EDCC062F84810".to_string(),
+            severity: AlertSeverity::Critical,
+            summary: "[SOS] (Jorge): alerta".to_string(),
+            description: Some("[SOS] (Jorge): alerta".to_string()),
+            source: AlertSource::BitChat,
+            sender: Some("Jorge".to_string()),
+            node: Some("openalertd-fog-arm".to_string()),
+            starts_at: chrono::Utc::now(),
+            destinations: vec!["peering".to_string()],
+            origin_peer: None,
+            hop: 3,
+        };
+        let fp = alert.fingerprint_u64();
+
+        // Spool the alert as happens after 3 missed initial LoRa attempts
+        worker.spool_alert(&alert).await;
+        let spooled = storage
+            .get_spooled_peering_packets_with_meta("openalertd-gateway-arm", 5)
+            .await
+            .unwrap();
+        assert_eq!(spooled.len(), 1);
+        assert_eq!(spooled[0].alert_id.as_deref(), Some(alert.alert_id.as_str()));
+
+        // Simulate gateway returning an over-the-air LoRa RF ACK upon receiving the spooled frame
+        let waiters_clone = ack_waiters.clone();
+        let responder = tokio::spawn(async move {
+            let framed = lora_rx.recv().await.expect("must receive SLIP-framed packet");
+            assert!(!framed.is_empty());
+            let mut waiters = waiters_clone.lock().await;
+            let tx = waiters.remove(&fp).expect("waiter must be registered for fp");
+            tx.send(()).unwrap();
+        });
+
+        worker.drain_spool(target_addr).await;
+        responder.await.unwrap();
+
+        // Spool must be marked delivered and circuit breaker failures cleared
+        assert_eq!(
+            storage
+                .get_peer_spool_count("openalertd-gateway-arm")
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(cb.read().await.consecutive_failures(), 0);
     }
 }

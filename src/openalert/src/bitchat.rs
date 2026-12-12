@@ -351,10 +351,17 @@ impl BitChatService {
         }
 
         let (signing_key, _, my_sender_id) = Self::derive_keys(&self.config.node_name);
-        let status_txt = format!(
-            "✅ [OpenAlert {} ACK] Verified by '{}' (attempt {}/{})",
-            link_label, gateway_name, attempt, max_attempts
-        );
+        let status_txt = if max_attempts == 0 {
+            format!(
+                "✅ [OpenAlert {} ACK] Verified by '{}' (spool retry #{})",
+                link_label, gateway_name, attempt
+            )
+        } else {
+            format!(
+                "✅ [OpenAlert {} ACK] Verified by '{}' (attempt {}/{})",
+                link_label, gateway_name, attempt, max_attempts
+            )
+        };
 
         // Locate full 8-byte peer sender_id from peers or sessions map
         let target_peer = {
@@ -398,7 +405,18 @@ impl BitChatService {
                         );
                         let _ = tx.send(enc_reply);
                     }
+                } else {
+                    warn!(
+                        "⚠️ [BitChat E2EE] Cannot deliver upstream ACK for [{}]: no established Noise session for peer {}",
+                        alert_id,
+                        hex::encode(peer_id)
+                    );
                 }
+            } else {
+                warn!(
+                    "⚠️ [BitChat E2EE] Cannot deliver upstream ACK for [{}]: peer prefix '{}' not found in active peers/sessions",
+                    alert_id, peer_prefix_hex
+                );
             }
         } else if mode == "msg" {
             if let Some(peer_id) = target_peer {
@@ -2977,6 +2995,89 @@ mod tests {
         assert!(!BitChatService::is_retryable_hci_error(
             "org.freedesktop.DBus.Error.AccessDenied"
         ));
+    }
+
+    #[tokio::test]
+    async fn test_notify_upstream_delivery_spool_retry_e2ee() {
+        let mut cfg = crate::config::AppConfig::default();
+        cfg.bitchat.enabled = true;
+        cfg.bitchat.node_name = "OpenAlert-FOG-Node02".to_string();
+        let engine =
+            Arc::new(crate::engine::AlertEngine::new(cfg.clone()).expect("init test AlertEngine"));
+        let svc = BitChatService::new(cfg.bitchat.clone(), Some(engine));
+
+        let (bcast_tx, mut bcast_rx) = tokio::sync::broadcast::channel::<Vec<u8>>(8);
+        *svc.bcast_tx.write().await = Some(bcast_tx);
+
+        // Perform a real Noise XX handshake between a simulated Pixel 9 peer and the daemon
+        let peer_id = [0x2a, 0x7b, 0xc9, 0x9a, 0x8d, 0xbe, 0x97, 0x5f];
+        let mut hasher = sha2::Sha256::new();
+        hasher.update(b"openalert-bitchat-noise-v1:");
+        hasher.update(cfg.bitchat.node_name.as_bytes());
+        let daemon_static: [u8; 32] = hasher.finalize().into();
+
+        let builder = snow::Builder::new("Noise_XX_25519_ChaChaPoly_SHA256".parse().unwrap());
+        let peer_kp = builder.generate_keypair().unwrap();
+        let mut initiator = builder
+            .local_private_key(&peer_kp.private)
+            .build_initiator()
+            .unwrap();
+        let mut responder = snow::Builder::new("Noise_XX_25519_ChaChaPoly_SHA256".parse().unwrap())
+            .local_private_key(&daemon_static)
+            .build_responder()
+            .unwrap();
+
+        let mut buf1 = [0u8; 256];
+        let mut buf2 = [0u8; 256];
+        let mut buf3 = [0u8; 256];
+        let l1 = initiator.write_message(&[], &mut buf1).unwrap();
+        responder.read_message(&buf1[..l1], &mut buf2).unwrap();
+        let l2 = responder.write_message(&[], &mut buf2).unwrap();
+        initiator.read_message(&buf2[..l2], &mut buf3).unwrap();
+        let l3 = initiator.write_message(&[], &mut buf3).unwrap();
+        responder.read_message(&buf3[..l3], &mut buf1).unwrap();
+
+        let mut peer_transport = initiator.into_transport_mode().unwrap();
+        let daemon_transport = responder.into_transport_mode().unwrap();
+
+        svc.sessions.write().await.insert(
+            peer_id,
+            PeerNoiseSession::Established {
+                transport: daemon_transport,
+                seen_nonces: std::collections::VecDeque::new(),
+                seen_msg_ids: std::collections::VecDeque::new(),
+            },
+        );
+
+        // Simulate spool-drain verification notification (`max_attempts = 0`, `attempt = 1`)
+        svc.notify_upstream_delivery(
+            "bitchat-dm-2a7bc99a-282EDCC062F84810",
+            "openalertd-gateway-arm",
+            "LoRa",
+            1,
+            0,
+        )
+        .await;
+
+        let raw_pkt = bcast_rx
+            .try_recv()
+            .expect("BitChat spool-recovery ACK packet must be transmitted");
+        let parsed = BitChatService::parse_incoming_packet(&raw_pkt).expect("valid GATT packet");
+        assert_eq!(parsed.packet_type, PACKET_TYPE_NOISE_ENCRYPTED);
+        assert_eq!(parsed.recipient_id, Some(peer_id));
+
+        let payload = parsed.payload.expect("encrypted payload");
+        let nonce = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as u64;
+        peer_transport.set_receiving_nonce(nonce);
+        let mut plain = [0u8; 256];
+        let plen = peer_transport
+            .read_message(&payload[4..], &mut plain)
+            .expect("Noise decrypt");
+        let ack_text = BitChatService::extract_bitchat_private_message(&plain[..plen]);
+        assert_eq!(
+            ack_text,
+            "✅ [OpenAlert LoRa ACK] Verified by 'openalertd-gateway-arm' (spool retry #1)"
+        );
     }
 }
 
