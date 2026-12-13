@@ -6,6 +6,8 @@ Run directly with the controller interpreter; never contacts inventory hosts.
 import ast
 import base64
 import getpass
+import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -30,6 +32,7 @@ def render(value, context):
     env = NativeEnvironment(undefined=StrictUndefined)
     env.filters["bool"] = bool
     env.filters["b64decode"] = lambda text: base64.b64decode(text).decode()
+    env.filters["to_json"] = json.dumps
     return env.from_string(value).render(context)
 
 
@@ -65,6 +68,7 @@ class SourceLayoutTests(unittest.TestCase):
             self.assertNotIn("src/", result)
             self.assertIn("app/", result)
 
+    @unittest.skipUnless(importlib.util.find_spec("ansible") is not None, "ansible-core not installed in active interpreter")
     def test_synthetic_git_and_local_delivery_and_second_run(self):
         with tempfile.TemporaryDirectory(prefix=".python-role-", dir=Path(__file__).parent) as tmp:
             root = Path(tmp)
@@ -132,6 +136,7 @@ class SourceLayoutTests(unittest.TestCase):
 
 
 class ResponsibilityTests(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("ansible") is not None, "ansible-core not installed in active interpreter")
     def test_ansible_syntax_for_all_scoped_tasks(self):
         with tempfile.TemporaryDirectory(prefix=".python-role-", dir=Path(__file__).parent) as tmp:
             root = Path(tmp)
@@ -143,6 +148,7 @@ class ResponsibilityTests(unittest.TestCase):
             playbook = root / "syntax.yml"
             playbook.write_text(yaml.safe_dump(play))
             env = dict(os.environ, ANSIBLE_CONFIG=str(root / "ansible.cfg"), ANSIBLE_ROLES_PATH=str(ROLES),
+                       ANSIBLE_LIBRARY=str(ROLES / "stack_airgap/library"),
                        ANSIBLE_COLLECTIONS_PATH=os.environ.get("ANSIBLE_COLLECTIONS_PATH", os.pathsep.join(
                            [str(path / ".collections") for path in (ROLES.parents[2], ROLES.parent)]
                            + ["~/.ansible/collections", "/usr/share/ansible/collections"])),
@@ -246,7 +252,7 @@ class ResponsibilityTests(unittest.TestCase):
             for task in tasks(ROLES / role / filename):
                 if "ansible.builtin.get_url" in task:
                     self.assertIn("checksum", task["ansible.builtin.get_url"])
-        self.assertIn("@sha256:", (ROLES / "gateway/tasks/main.yml").read_text())
+        self.assertIn("@sha256:", (ROLES / "gateway/tasks/preflight.yml").read_text())
 
     def test_native_and_legacy_package_branches_remain(self):
         for family in ("Debian", "RedHat"):

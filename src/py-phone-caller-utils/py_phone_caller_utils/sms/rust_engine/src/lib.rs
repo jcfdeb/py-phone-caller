@@ -65,13 +65,10 @@ async fn connect_db(db_path: &str) -> Result<SqlitePool, Box<dyn std::error::Err
     info!("Connecting to database at: {}", db_path);
 
     // Extract file path from sqlite:// URI if present
-    let file_path = if db_path.starts_with("sqlite://") {
-        &db_path[8..]
-    } else if db_path.starts_with("sqlite:") {
-        &db_path[7..]
-    } else {
-        db_path
-    };
+    let file_path = db_path
+        .strip_prefix("sqlite://")
+        .or_else(|| db_path.strip_prefix("sqlite:"))
+        .unwrap_or(db_path);
 
     let file_path = file_path.split('?').next().unwrap_or(file_path);
 
@@ -299,8 +296,6 @@ async fn wait_for_cmgs_response(port: &mut SerialStream, timeout_secs: u64) -> R
         Ok(response)
     } else if response.contains("ERROR") || response.contains("+CMS ERROR") || response.contains("+CME ERROR") {
         Err(format!("Modem returned error: {}", response.trim()))
-    } else if response.is_empty() {
-        Ok(response)
     } else {
         Ok(response)
     }
@@ -438,8 +433,8 @@ async fn send_single_modem(modem: &ModemConfig, number: &str, message: &str, id:
             let mut registered = false;
             for _ in 0..5 {
                 for cmd in &["AT+CREG?\r", "AT+CEREG?\r", "AT+CGREG?\r"] {
-                    let _ = port.write_all(cmd.as_bytes()).await.map_err(|e| e.to_string())?;
-                    let _ = port.flush().await.map_err(|e| e.to_string())?;
+                    port.write_all(cmd.as_bytes()).await.map_err(|e| e.to_string())?;
+                    port.flush().await.map_err(|e| e.to_string())?;
                     sleep(Duration::from_millis(800)).await;
                     let resp = drain_serial_to_string(&mut port).await;
                     if resp.contains(",1") || resp.contains(",5") {
@@ -457,18 +452,18 @@ async fn send_single_modem(modem: &ModemConfig, number: &str, message: &str, id:
 
             // Always use SMS Text Mode + UCS-2 (UTF-16BE) so ASCII symbols like '[', ']', '_', '@', '$'
             // and all international UTF-8 characters / emojis are transmitted verbatim without GSM 03.38 corruption.
-            let _ = port.write_all(b"AT+CMGF=1\r").await.map_err(|e| e.to_string())?;
-            let _ = port.flush().await.map_err(|e| e.to_string())?;
+            port.write_all(b"AT+CMGF=1\r").await.map_err(|e| e.to_string())?;
+            port.flush().await.map_err(|e| e.to_string())?;
             sleep(Duration::from_millis(300)).await;
             let _ = drain_serial_to_string(&mut port).await;
 
-            let _ = port.write_all(b"AT+CSCS=\"UCS2\"\r").await.map_err(|e| e.to_string())?;
-            let _ = port.flush().await.map_err(|e| e.to_string())?;
+            port.write_all(b"AT+CSCS=\"UCS2\"\r").await.map_err(|e| e.to_string())?;
+            port.flush().await.map_err(|e| e.to_string())?;
             sleep(Duration::from_millis(300)).await;
             let _ = drain_serial_to_string(&mut port).await;
 
-            let _ = port.write_all(b"AT+CSMP=17,167,0,8\r").await.map_err(|e| e.to_string())?;
-            let _ = port.flush().await.map_err(|e| e.to_string())?;
+            port.write_all(b"AT+CSMP=17,167,0,8\r").await.map_err(|e| e.to_string())?;
+            port.flush().await.map_err(|e| e.to_string())?;
             sleep(Duration::from_millis(300)).await;
             let _ = drain_serial_to_string(&mut port).await;
 
@@ -489,17 +484,17 @@ async fn send_single_modem(modem: &ModemConfig, number: &str, message: &str, id:
                 }
 
                 let cmd = format!("AT+CMGS=\"{}\"\r", target_number);
-                let _ = port.write_all(cmd.as_bytes()).await.map_err(|e| e.to_string())?;
-                let _ = port.flush().await.map_err(|e| e.to_string())?;
+                port.write_all(cmd.as_bytes()).await.map_err(|e| e.to_string())?;
+                port.flush().await.map_err(|e| e.to_string())?;
 
                 if !wait_for_prompt(&mut port, 3000).await {
                     warn!("[ID:{}] Carrier {}: No '>' prompt seen within timeout, proceeding anyway...", id, modem.id);
                 }
 
                 let content = to_ucs2_hex(&chunk);
-                let _ = port.write_all(content.as_bytes()).await.map_err(|e| e.to_string())?;
-                let _ = port.write_all(&[0x1a]).await.map_err(|e| e.to_string())?;
-                let _ = port.flush().await.map_err(|e| e.to_string())?;
+                port.write_all(content.as_bytes()).await.map_err(|e| e.to_string())?;
+                port.write_all(&[0x1a]).await.map_err(|e| e.to_string())?;
+                port.flush().await.map_err(|e| e.to_string())?;
 
                 match wait_for_cmgs_response(&mut port, 15).await {
                     Ok(resp) => {

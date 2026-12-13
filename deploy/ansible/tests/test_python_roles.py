@@ -447,8 +447,13 @@ class PythonRoleTests(unittest.TestCase):
                     for name in ("setup_keycloak.py", "setup_apisix_routes.py"):
                         for key in ("gateway_keycloak_fingerprint", "gateway_apisix_fingerprint"):
                             variables[key] = variables[key].replace(f"'{name}'", repr(str(role / "files" / name)))
+                    fake_venv = base / "venv"
+                    (fake_venv / "bin").mkdir(parents=True, exist_ok=True)
+                    shim = fake_venv / "bin/python"
+                    shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+                    shim.chmod(0o755)
                     variables.update({
-                        "py_phone_caller_venv_dir": str(Path(sys.executable).parent.parent),
+                        "py_phone_caller_venv_dir": str(fake_venv),
                         "py_phone_caller_uv_dir": str(role / "files"),
                         "py_phone_caller_keycloak_http_port": server.server_port,
                         "py_phone_caller_gateway_dashboard_port": server.server_port,

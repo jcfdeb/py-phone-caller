@@ -198,7 +198,7 @@ Records that the callee answered/heard the audio (`heard_at`) before entering th
 - **Query Parameters**: `asterisk_chan` (string, required).
 
 #### `GET /escalate` *(also accepts `POST`)*
-Triggered by Asterisk DTMF `'6'` in `advanced` call flow mode (`call_register_app_route_escalate = "escalate"`). Resolves active on-call contacts from `caller_address_book` (`GET /contacts_on_call`), filters out any phone already contacted for the same `msg_chk_sum` incident window, marks the current call escalated (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`), and asynchronously dispatches a brand-new `times_to_dial` retry cycle to the next responder via `asterisk_caller` (`POST /place_call`).
+Triggered by Asterisk DTMF `'6'` in `advanced` call flow mode (`call_register_app_route_escalate = "escalate"`). Resolves active on-call contacts from `caller_address_book` (`GET /contacts_on_call`), prevents multi-phone ping-pong loops across the active `msg_chk_sum` incident window while also stepping sequentially across distinct on-call contact entries sharing a phone number (e.g., lab/stage schedules) up to the distinct responder count, marks the current call escalated (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`), and asynchronously dispatches a brand-new `times_to_dial` retry cycle to the next responder via `asterisk_caller` (`POST /place_call`).
 - **Query Parameters**:
   - `asterisk_chan` (string, required): Active Asterisk channel unique ID.
   - `format` (string, optional): Set `format=text` for Asterisk `${CURL(...)}` dialplan integration (`"ESCALATED"` or `"NO_BACKUP"`).
@@ -315,10 +315,10 @@ Creates a new address book entry.
   }
   ```
 - **Validation**: `phone_number` accepts 3–18 digit SIP extensions or E.164 numbers (`^(\+|00)?[0-9]{3,18}$`); optional `sms_phone_number` accepts 5–18 digit E.164/mobile numbers (`^(\+|00)?[0-9]{5,18}$`).
-- **Response**: `201 Created` (`{"id": "<uuid>"}`).
+- **Response**: `201 Created` (`{"id": "<uuid>"}`), optionally including a non-blocking `"duplicate_phone_warning": [...]` array when `phone_number` or `sms_phone_number` is already used by another contact.
 
 #### `PUT /contact_modify/{id}`
-Updates an existing contact by UUID. Returns `{"updated": 1}`.
+Updates an existing contact by UUID. Returns `{"updated": 1}` (plus optional `"duplicate_phone_warning": [...]` when sharing a phone number with another contact).
 
 #### `DELETE /contact_delete`
 Deletes contacts by JSON body `{"ids": ["<uuid>", ...]}`. Returns `{"deleted": <count>}`.
@@ -337,6 +337,13 @@ Resolves the currently active on-call contact based on current UTC time and prio
 Returns all currently active on-call contacts sorted by ascending shift priority (`caller_address_book_route_on_call_contacts = "contacts_on_call"`), used by `caller_register` live escalation (`GET /escalate`) and backup retry selection.
 - **Response (`200 OK`)**: `{"contacts": [...], "count": 2}` (or `{"contacts": [], "count": 0}` if no contacts are currently active).
 
+#### `GET /contact_check_phone`
+Performs an $O(\log N)$ indexed check (`idx_address_book_phone_number`) to detect whether a phone number is already assigned to another contact (`caller_address_book_route_check_phone = "contact_check_phone"`).
+- **Query Parameters**:
+  - `phone` (string, required): Phone number or SIP extension to check.
+  - `exclude_id` (string, optional): Contact UUID to exclude when editing an existing contact.
+- **Response (`200 OK`)**: `{"exists": true, "matches": [{"id": "...", "name": "...", "surname": "...", "phone_number": "...", "sms_phone_number": "..."}]}` (or `{"exists": false, "matches": []}`).
+
 #### `GET /contacts_export_csv` & `POST /contacts_import_csv`
 Exports all contact records (including `sms_phone_number` and `on_call_availability`) to CSV or imports/upserts contacts with Pydantic (`ContactCSVRow`) validation.
 
@@ -349,10 +356,10 @@ Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` inter
 - **Blueprints & Capabilities**:
   - `home`: Main dashboard with quick action cards, live system status, Call Diagnostics, and interactive TTS audio preview (`POST /proxy_tts_preview`, `GET /proxy_languages`).
   - `login`: Operator authentication gate supporting Keycloak OIDC SSO (PKCE) and local PostgreSQL fallback.
-  - `calls`: Real-time call history table with search, pagination, bulk acknowledgment (`POST /proxy_acknowledge`), and incident audit reporting (`GET /calls/audit_report`).
+  - `calls`: Real-time call history table with search, pagination, `Advanced` / `Escalated` call-flow badges, bulk acknowledgment (`POST /proxy_acknowledge`), and incident audit reporting (`GET /calls/audit_report`).
   - `sms`: Managed SMS & SIP `MESSAGE` history table with carrier tags (`on_premise`, `asterisk_sip`, `twilio`), lifecycle stepper modal, and CSV export.
-  - `address_book`: Dual-channel contact editor (`phone_number` + `sms_phone_number`), on-call window creator, quick on-call toggle, CSV import/export, and coverage calendar.
-  - `schedule_call`: Scheduled call queue with creation modal and cancellation controls.
+  - `address_book`: Dual-channel contact editor (`phone_number` + `sms_phone_number`) with non-blocking shared-phone warning (`GET /address_book/api/check_phone`) and `Shared` badge, on-call window creator, quick on-call toggle, CSV import/export, and coverage calendar.
+  - `schedule_call`: Scheduled call queue with creation modal, `Call Flow Mode` (`basic` / `advanced`) selector, and cancellation controls.
   - `ws_events`: Live Asterisk WebSocket event log inspector with JSON modal.
   - `users`: User account administration, password reset, and role management.
 
@@ -381,9 +388,8 @@ Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` inter
 
 - **Connection**: Connects to `ws://<asterisk_host>:<port>/ari/events?app=py-phone-caller`.
 - **Events Processed**:
-  - `StasisStart`: Queries `POST /msg` on `caller_register`, triggers `POST /make_audio` on `generate_audio`, polls `GET /is_audio_ready`, and calls `POST /play` on `asterisk_caller`.
-  - `ChannelDtmfReceived`: Catches DTMF `'4'` (`GET /ack` + hangup) and `'5'` (repeat message).
-  - `StasisEnd`: Records call completion/heard state (`GET /heard`) in `caller_register`.
+  - Persists all incoming ARI WebSocket events to PostgreSQL (`asterisk_ws_events`) and broadcasts them over Redis Pub/Sub for live Web UI telemetry.
+  - **`StasisStart`** *(with `channel.state == "Up"`)*: Queries `POST /msg` on `caller_register`, triggers `POST /make_audio` and polls `GET /is_audio_ready` on `generate_audio`, and calls `POST /play` on `asterisk_caller` (which plays the synthesized WAV and resumes the `[py-phone-caller]` dialplan, where `GET /heard` and `basic_menu` [DTMF `'4'` ACK] or `adv_menu` [DTMF `'4'` ACK, `'5'` Repeat, `'6'` Escalate] execute via `${CURL(...)}`).
 
 ---
 

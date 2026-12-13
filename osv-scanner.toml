@@ -118,3 +118,8 @@ reason = "paste proc-macro unmaintained notice in sms_rust_backend; compile-time
 id = "RUSTSEC-2026-0441"
 ignoreUntil = 2027-06-01
 reason = "pin-utils 0.1 unmaintained notice in sms_rust_backend; zero-dependency macro crate with no upstream replacement."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+ignoreUntil = 2027-06-01
+reason = "curve25519-dalek 4.x AVX-512 advisory only affects nightly builds; openalertd compiles exclusively on stable rustc (official upstream workaround) while ed25519-dalek 2.2 / x25519-dalek 2.0 / snow 0.9 pin ^4."

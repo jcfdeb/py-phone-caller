@@ -174,9 +174,10 @@ tasks:
         src/
 
   sec:sast:rust:
-    desc: Rust static & correctness lints on openalertd (Cargo Clippy)
+    desc: Rust static & correctness lints on openalertd and sms_rust_backend (Cargo Clippy)
     cmds:
       - cargo clippy --manifest-path "{{.RUST_MANIFEST}}" --all-targets --locked -- -D warnings
+      - PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 cargo clippy --manifest-path "{{.SMS_RUST_MANIFEST}}" --locked -- -D warnings
 
   sec:sast:full:
     desc: Run all Python & Rust SAST checks
@@ -417,10 +418,12 @@ tasks:
       - python3 deploy/pages/build_pages.py --output-dir _site --serve --port 8008
 
   verify:rust:
-    desc: Full Rust non-regression gate (cargo clippy -D warnings + full openalertd test suite)
+    desc: Full Rust non-regression gate (cargo clippy -D warnings + test suites for openalertd and sms_rust_backend)
     cmds:
       - cargo clippy --manifest-path "{{.RUST_MANIFEST}}" --all-targets --locked -- -D warnings
       - cargo test --manifest-path "{{.RUST_MANIFEST}}" --locked
+      - PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 cargo clippy --manifest-path "{{.SMS_RUST_MANIFEST}}" --locked -- -D warnings
+      - PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 cargo test --manifest-path "{{.SMS_RUST_MANIFEST}}" --locked
 
   verify:all:
     desc: Complete non-regression & fast security verification across Python, Rust, and packaging

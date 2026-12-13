@@ -8,7 +8,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 
 CONTAINER_ENGINE="${CONTAINER_ENGINE:-podman}"
 CONTAINER_REGISTRY="${CONTAINER_REGISTRY:-quay.io/py-phone-caller}"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.1.0}"
 
 SERVICES=(
     "asterisk_caller"

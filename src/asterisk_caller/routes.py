@@ -213,12 +213,12 @@ async def root_catalog(request: web.Request) -> web.Response:
     catalog = create_service_catalog(
         service_name="asterisk_caller",
         description="Asterisk ARI Call Placement and Audio Dispatch Service for py-phone-caller",
-        version="1.0.1",
+        version="1.1.0",
         docs_url="/docs",
         openapi_spec="/docs/swagger.json",
         endpoints={
-            f"POST /{ASTERISK_CALL_APP_ROUTE_PLACE_CALL}": "Places immediate outbound call via ARI (phone, message, lang)",
-            f"POST /{ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE}": "Enqueues call for background worker (phone, message, lang)",
+            f"POST /{ASTERISK_CALL_APP_ROUTE_PLACE_CALL}": "Places immediate outbound call via ARI (phone, message, lang, call_flow)",
+            f"POST /{ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE}": "Enqueues call for background worker (phone, message, lang, call_flow)",
             f"POST /{ASTERISK_CALL_APP_ROUTE_PLAY}": "Plays audio to channel (asterisk_chan, msg_chk_sum, lang)",
             "GET /live": "Liveness health check",
             "GET /ready": "Readiness probe verifying Asterisk ARI and PJSIP trunk",
