@@ -1,14 +1,14 @@
-# Release Packaging Suite (`py-phone-caller` v1.1.0)
+# Release Packaging Suite (`py-phone-caller` v1.2.0)
 
 > **Centralized Step-by-Step Guides**: See **[`deploy/docs/08-release-packaging.md`](../docs/08-release-packaging.md)** and the **[Deployment Documentation Hub](../docs/README.md)** for full step-by-step installation guides across every pillar.
 
 This directory centralizes release packaging across all five distribution targets:
 
-1. **Ansible**: [`deploy/ansible/packaging/`](../ansible/packaging/README.md) — Deterministic, secret-scrubbed Ansible release tarball (`py-phone-caller-ansible-v1.1.0.tar.gz`) + optional offline Galaxy collections bundle (`-offline.tar.gz`).
+1. **Ansible**: [`deploy/ansible/packaging/`](../ansible/packaging/README.md) — Deterministic, secret-scrubbed Ansible release tarball (`py-phone-caller-ansible-v1.2.0.tar.gz`) + optional offline Galaxy collections bundle (`-offline.tar.gz`).
 2. **PyPI**: [`deploy/packaging/pypi/`](pypi/README.md) — `py-phone-caller` meta-package (`[all]`, `[services]`, `[audio]`, `[ui]` extras + unified CLI) and all 12 workspace packages (`py_phone_caller_utils` + 11 microservices with `ppc-*` CLI entrypoints).
 3. **RPM / DEB**: [`deploy/packaging/linux/`](linux/README.md) — Native `.deb` and `.rpm` system packages for `py-phone-caller` (`all`/`noarch`) and `openalertd` (`amd64`/`x86_64`, `arm64`/`aarch64`), plus `nfpm`, `.spec`, and `debian/` maintainer definitions.
 4. **Docker & Docker Compose**: [`docker-compose.yml`](../../docker-compose.yml) and [`deploy/compose/`](../compose/README.md) — Full stack, hardware passthrough overlay (`docker-compose.hardware.yml`), and pinned APISIX + Keycloak OIDC gateway overlay (`docker-compose.gateway.yml`).
-5. **Kubernetes & Helm**: [`deploy/k8s/`](../k8s/README.md), [`deploy/helm/py-phone-caller/`](../helm/py-phone-caller/README.md), and `deploy/packaging/k8s/` — Kustomize-ready raw manifests (with `Secret`, `openalertd`, and APISIX/Keycloak gateway) and packaged Helm v3 chart (`py-phone-caller-1.1.0.tgz`).
+5. **Kubernetes & Helm**: [`deploy/k8s/`](../k8s/README.md), [`deploy/helm/py-phone-caller/`](../helm/py-phone-caller/README.md), and `deploy/packaging/k8s/` — Kustomize-ready raw manifests (with `Secret`, `openalertd`, and APISIX/Keycloak gateway) and packaged Helm v3 chart (`py-phone-caller-1.2.0.tgz`).
 
 ## Build All Release Artifacts in One Command
 

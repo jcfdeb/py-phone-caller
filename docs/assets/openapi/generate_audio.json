@@ -3,7 +3,7 @@
   "info": {
     "title": "generate_audio",
     "description": "Multi-engine Text-to-Speech (Kokoro, Silero, Piper, MMS, Polly, gTTS) audio synthesis service",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "servers": [
     {
@@ -155,7 +155,7 @@
                 "example": {
                   "status": "healthy",
                   "service": "generate_audio",
-                  "version": "1.1.0"
+                  "version": "1.2.0"
                 }
               }
             }

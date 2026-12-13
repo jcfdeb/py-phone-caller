@@ -27,10 +27,10 @@ You can also invoke each pillar's deterministic builder independently:
 
 | Pillar | Builder Script | Output Directory | Generated Artifacts |
 | :--- | :--- | :--- | :--- |
-| **1. Ansible Release Bundle** | `deploy/ansible/packaging/build_ansible_bundle.py --force`<br>*(or `--with-collections`)* | `dist/ansible/` | • `py-phone-caller-ansible-v1.1.0.tar.gz`<br>• `py-phone-caller-ansible-v1.1.0.tar.gz.sha256`<br>• `py-phone-caller-ansible-v1.1.0-offline.tar.gz` *(when `.collections` is present)* |
+| **1. Ansible Release Bundle** | `deploy/ansible/packaging/build_ansible_bundle.py --force`<br>*(or `--with-collections`)* | `dist/ansible/` | • `py-phone-caller-ansible-v1.2.0.tar.gz`<br>• `py-phone-caller-ansible-v1.2.0.tar.gz.sha256`<br>• `py-phone-caller-ansible-v1.2.0-offline.tar.gz` *(when `.collections` is present)* |
 | **2. PyPI Wheels & Source Distributions** | `deploy/packaging/pypi/build_pypi_packages.py --force` | `dist/pypi/` | • 13 `.whl` wheels (`py_phone_caller` meta-package + 12 workspace packages)<br>• 13 `.tar.gz` source distributions<br>• `SHA256SUMS` & `release.json` |
-| **3. Native Linux Packages (`.deb` & `.rpm`)** | `deploy/packaging/linux/build_linux_packages.py --force` | `dist/linux/` | • `py-phone-caller_1.1.0-1_all.deb`<br>• `py-phone-caller-1.1.0-1.noarch.rpm`<br>• `openalertd_1.1.0-1_amd64.deb`<br>• `openalertd-1.1.0-1.x86_64.rpm`<br>• `SHA256SUMS` & `release.json` |
-| **4. Kubernetes & Helm v3 Bundle** | `deploy/packaging/k8s/build_k8s_bundle.py --force` | `dist/k8s/` | • `py-phone-caller-1.1.0.tgz` (Helm v3 chart)<br>• `py-phone-caller-k8s-manifests-v1.1.0.tar.gz`<br>• `SHA256SUMS` & `release.json` |
+| **3. Native Linux Packages (`.deb` & `.rpm`)** | `deploy/packaging/linux/build_linux_packages.py --force` | `dist/linux/` | • `py-phone-caller_1.2.0-1_all.deb`<br>• `py-phone-caller-1.2.0-1.noarch.rpm`<br>• `openalertd_1.2.0-1_amd64.deb`<br>• `openalertd-1.2.0-1.x86_64.rpm`<br>• `SHA256SUMS` & `release.json` |
+| **4. Kubernetes & Helm v3 Bundle** | `deploy/packaging/k8s/build_k8s_bundle.py --force` | `dist/k8s/` | • `py-phone-caller-1.2.0.tgz` (Helm v3 chart)<br>• `py-phone-caller-k8s-manifests-v1.2.0.tar.gz`<br>• `SHA256SUMS` & `release.json` |
 
 ---
 

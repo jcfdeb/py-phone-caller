@@ -25,12 +25,12 @@ class K8sAndComposePackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix=".test-k8s-") as tmp:
             out_dir = Path(tmp) / "k8s"
             manifest = K8S_BUILDER.build_all(Namespace(output_dir=str(out_dir), force=False))
-            self.assertEqual(manifest["version"], "1.1.0")
+            self.assertEqual(manifest["version"], "1.2.0")
             self.assertIn("04_caller_secrets.yml", manifest["kustomize_resources"])
             self.assertIn("17_openalertd.yml", manifest["kustomize_resources"])
             self.assertIn("18_gateway_apisix_keycloak.yml", manifest["kustomize_resources"])
 
-            chart_tgz = out_dir / "py-phone-caller-1.1.0.tgz"
+            chart_tgz = out_dir / "py-phone-caller-1.2.0.tgz"
             self.assertTrue(chart_tgz.is_file())
             with tarfile.open(chart_tgz, "r:gz") as tf:
                 names = set(tf.getnames())

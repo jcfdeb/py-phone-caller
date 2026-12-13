@@ -313,7 +313,7 @@ def setup_routes(app: web.Application) -> None:
         catalog = create_service_catalog(
             service_name="caller_address_book",
             description="Address book and on-call contact management service for py-phone-caller",
-            version="1.1.0",
+            version="1.2.0",
             docs_url="/docs",
             openapi_spec="/docs/swagger.json",
             endpoints={

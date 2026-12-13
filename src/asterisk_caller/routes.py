@@ -213,7 +213,7 @@ async def root_catalog(request: web.Request) -> web.Response:
     catalog = create_service_catalog(
         service_name="asterisk_caller",
         description="Asterisk ARI Call Placement and Audio Dispatch Service for py-phone-caller",
-        version="1.1.0",
+        version="1.2.0",
         docs_url="/docs",
         openapi_spec="/docs/swagger.json",
         endpoints={

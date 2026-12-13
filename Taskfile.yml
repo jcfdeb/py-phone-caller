@@ -13,7 +13,7 @@ vars:
   DIST_DIR: dist
   SEMGREP_PYTHON: '3.12'
   REGISTRY: '{{.MY_DOCKER_REGISTRY | default "localhost"}}'
-  VERSION: '{{.VERSION | default "1.1.0"}}'
+  VERSION: '{{.VERSION | default "1.2.0"}}'
   DEFAULT_IMAGE: '{{.REGISTRY}}/openalertd:{{.VERSION}}'
   CORE_SERVICES: openalertd caller_prometheus_webhook generate_audio py_phone_caller_ui
   ALL_SERVICES: >-
@@ -288,7 +288,7 @@ tasks:
         fi
 
   sec:image:
-    desc: Scan a single container image (task sec:image IMAGE=localhost/openalertd:1.1.0)
+    desc: Scan a single container image (task sec:image IMAGE=localhost/openalertd:1.2.0)
     deps: [sec:init]
     vars:
       TARGET_IMAGE: '{{.IMAGE | default .DEFAULT_IMAGE}}'

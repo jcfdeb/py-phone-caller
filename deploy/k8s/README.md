@@ -1,4 +1,4 @@
-### Kubernetes Deployment Guide (py-phone-caller 1.1.0)
+### Kubernetes Deployment Guide (py-phone-caller 1.2.0)
 
 > **Centralized Step-by-Step Guide**: See **[`deploy/docs/04-kubernetes-and-helm-deployment.md`](../docs/04-kubernetes-and-helm-deployment.md)** (and the **[Deployment Documentation Hub](../docs/README.md)**) for the complete, verified step-by-step Kubernetes and Helm v3 installation guide.
 

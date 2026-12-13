@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.2.0] - 2026-12-13
+
+### Added
+- **Dual-Mode Alerting Dialplan (`basic` & `advanced`)**:
+  - Added backward-compatible `call_flow` propagation (`"basic"` | `"advanced"`, default `"basic"` preserving legacy behavior) across `asterisk_caller` (`POST /place_call`, `POST /call_to_queue`), `caller_register` (`POST /register_call`, `POST /scheduled_call`), `asterisk_recaller`, `caller_scheduler`, `caller_prometheus_webhook` (query param, payload key, or alert label/annotation), Celery tasks, Web UI (`Home` & `Schedule Call`), and the `asterisk_py_phone_caller` Ansible role (`asterisk_call_flow_mode`, `asterisk_call_flow_max_repeats`).
+  - Extended Asterisk `[py-phone-caller]` dialplan (`extensions.conf.j2`) with `basic_menu` (DTMF `'4'` ACK) and `adv_menu` (DTMF `'4'` ACK, `'5'` Repeat alert audio without replaying greeting up to `PPC_MAX_REPEATS`, `'6'` Live Escalation with `NO_BACKUP` fallback to `basic_menu`), plus 8 kHz 16-bit mono PCM female-voice prompts (`acknowledgement-extended`, `escalating-to-next-contact`, `no-other-oncall-contact`).
+- **Live On-Call Responder Escalation & Full Retry-Cycle Reset**:
+  - Added `GET/POST /escalate` on `caller_register` (`format=text` returning `ESCALATED` or `NO_BACKUP`, plus structured JSON) and `GET /contacts_on_call` on `caller_address_book` (priority-sorted active responders).
+  - Closes the escalating responder's current call row (`cycle_done=true`, `escalated=true`, `escalated_to`) and asynchronously dispatches a brand-new `times_to_dial` retry cycle for the next available on-call contact via `asterisk_caller`, preventing multi-phone ping-pong loops while supporting multi-contact schedules sharing a phone number.
+  - Added Piccolo ORM PostgreSQL migration `2026-12-13T14:00:00` (`calls.{call_flow,escalated,escalated_to}`, `scheduled_calls.call_flow`, and B-tree index `idx_address_book_phone_number`).
+- **Indexed Shared-Phone Detection & Web UI Upgrades**:
+  - Added $O(\log N)$ `GET /contact_check_phone` on `caller_address_book` + BFF proxy `GET /address_book/api/check_phone` with non-blocking modal warnings, post-save `duplicate_phone_warning` toasts, and `Shared` contact badges in the Address Book.
+  - Added `Call Flow Mode` controls on Home & Schedule Call, `Advanced` and amber `Escalated` badges in Managed Calls & Incident Audit Report, and `-infinity` sentinel timestamp filtering (`< year 2000` → `-`).
+- **Silero Neural TTS Number Normalization**:
+  - Added `normalize_numbers_for_silero()` (`num2words` with digit-by-digit fallback for integers, decimals, and dotted IPv4/version tokens) in `src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_voices/silero_tts.py` so offline Silero V3 synthesis speaks numbers clearly.
+
+### Fixed & Changed
+- **Rust Cleanliness & Supply-Chain Security**: Removed unused `anyhow` from `src/openalert/Cargo.toml`, resolved all 15 `cargo clippy -- -D warnings` diagnostics in `sms_rust_backend/src/lib.rs`, added `sms_rust_backend` clippy + unit checks to `Taskfile.yml` (`sec:sast:rust`, `verify:rust`), upgraded `serde_json` (`1.0.157`), `snow` (`0.9.7`), `serde`/`serde_core`/`serde_derive` (`1.0.230`), and `pin-project-lite` (`0.2.19`) across Rust lockfiles, and recorded a time-boxed policy entry for upstream-pinned `RUSTSEC-2026-0620` (mitigated on stable `rustc`).
+- **Test Harness & Documentation Coherence**: Normalized `1.2.0` service catalogs, container defaults, active deployment guides, `docs/services-and-endpoints.md`, OpenAPI 3.0.3 specs, and portable Ansible gateway provisioning test shims (`deploy/ansible/tests/test_python_roles.py` and `tests/test_python_roles.py`).
+
+---
+
 ## [1.1.0] - 2026-11-28
 
 ### Added

@@ -3,7 +3,7 @@
   "info": {
     "title": "caller_scheduler",
     "description": "Call Scheduler Service powered by Celery background tasks",
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   "servers": [
     {
@@ -101,7 +101,7 @@
                 "example": {
                   "status": "healthy",
                   "service": "caller_scheduler",
-                  "version": "1.1.0"
+                  "version": "1.2.0"
                 }
               }
             }

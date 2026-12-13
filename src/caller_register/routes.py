@@ -233,7 +233,7 @@ async def root_catalog(request: web.Request) -> web.Response:
     catalog = create_service_catalog(
         service_name="caller_register",
         description="Call register and tracking service for py-phone-caller",
-        version="1.1.0",
+        version="1.2.0",
         docs_url="/docs",
         openapi_spec="/docs/swagger.json",
         endpoints={

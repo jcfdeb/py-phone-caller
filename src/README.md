@@ -328,13 +328,13 @@ See **[`deploy/docs/02-ansible-deployment.md`](../deploy/docs/02-ansible-deploym
 Build all images at once:
 
 ```bash
-CONTAINER_ENGINE=docker IMAGE_REGISTRY=localhost IMAGE_TAG=1.1.0 ./src/build_all_images.sh
+CONTAINER_ENGINE=docker IMAGE_REGISTRY=localhost IMAGE_TAG=1.2.0 ./src/build_all_images.sh
 ```
 
 Or build individual services:
 
 ```bash
-podman build -t localhost/asterisk_caller:1.1.0 -f src/asterisk_caller/Dockerfile .
+podman build -t localhost/asterisk_caller:1.2.0 -f src/asterisk_caller/Dockerfile .
 ```
 
 ---

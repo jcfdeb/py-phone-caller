@@ -1,6 +1,6 @@
 # Interactive Multi-Service OpenAPI 3.0 Explorer
 
-Explore every HTTP endpoint across all **8 `py-phone-caller` services** and **`openalertd` (`OpenAlert`)** in one place. Specifications and request/response payload examples are extracted directly from the `v1.1.0` source tree at build time, work **100% offline / air-gapped** with zero external CDNs, and include parameter tables, JSON/form payload previews, **`curl` command generation**, and downloadable **OpenAPI 3.0.3 JSON** schemas.
+Explore every HTTP endpoint across all **8 `py-phone-caller` services** and **`openalertd` (`OpenAlert`)** in one place. Specifications and request/response payload examples are extracted directly from the `v1.2.0` source tree at build time, work **100% offline / air-gapped** with zero external CDNs, and include parameter tables, JSON/form payload previews, **`curl` command generation**, and downloadable **OpenAPI 3.0.3 JSON** schemas.
 
 <style>
   .oas-shell {
@@ -323,7 +323,7 @@ Explore every HTTP endpoint across all **8 `py-phone-caller` services** and **`o
         return op.searchBlob.indexOf(q) !== -1;
       });
 
-      statusEl.textContent = "Showing " + filtered.length + " of " + allOps.length + " HTTP operations across 9 services (OpenAPI 3.0.3 · v" + (catalog ? catalog.version : "1.1.0") + ")";
+      statusEl.textContent = "Showing " + filtered.length + " of " + allOps.length + " HTTP operations across 9 services (OpenAPI 3.0.3 · v" + (catalog ? catalog.version : "1.2.0") + ")";
 
       if (!filtered.length) {
         listEl.innerHTML = '<div style="padding:1rem;color:var(--md-default-fg-color--light);">No endpoints match your current filter.</div>';

@@ -21,7 +21,7 @@
 #
 # Usage:
 #   ./src/build_all_images.sh
-#   CONTAINER_ENGINE=docker IMAGE_TAG=1.1.0 ./src/build_all_images.sh
+#   CONTAINER_ENGINE=docker IMAGE_TAG=1.2.0 ./src/build_all_images.sh
 # ==============================================================================
 
 export SUPPRESS_BOLTDB_WARNING="true"

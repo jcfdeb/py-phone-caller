@@ -1,8 +1,8 @@
 # 04. Kubernetes & Helm v3 Deployment Guide (`deploy/k8s` & `deploy/helm`)
 
 This guide provides step-by-step instructions for deploying **`py-phone-caller`** and **`openalertd`** onto any Kubernetes cluster (`GKE`, `EKS`, `AKS`, `k3s`, `OpenShift`, or `kubeadm`) using either:
-- **Option A: The Production Helm v3 Chart** (`deploy/helm/py-phone-caller` or `dist/k8s/py-phone-caller-1.1.0.tgz`) — *Recommended for parameterized installations and upgrades*.
-- **Option B: Raw Kustomize / Kubernetes Manifests** (`deploy/k8s/` or `dist/k8s/py-phone-caller-k8s-manifests-v1.1.0.tar.gz`) — *Recommended for GitOps (`ArgoCD` / `Flux`) or declarative manifest inspection*.
+- **Option A: The Production Helm v3 Chart** (`deploy/helm/py-phone-caller` or `dist/k8s/py-phone-caller-1.2.0.tgz`) — *Recommended for parameterized installations and upgrades*.
+- **Option B: Raw Kustomize / Kubernetes Manifests** (`deploy/k8s/` or `dist/k8s/py-phone-caller-k8s-manifests-v1.2.0.tar.gz`) — *Recommended for GitOps (`ArgoCD` / `Flux`) or declarative manifest inspection*.
 
 > [!NOTE]
 > **Live Kubernetes Qualification (`k3s` & Google Kubernetes Engine `GKE`)**
@@ -16,10 +16,10 @@ This guide provides step-by-step instructions for deploying **`py-phone-caller`*
 
 ## Step 1: Prepare Container Images for Your Cluster
 
-Prebuilt release images for all 12 services are published on **GitHub Container Registry (`ghcr.io/jcfdeb/<service>:1.1.0`)**:
-- **Public GHCR Images (Recommended Quick Install)**: Set `global.imageRegistry: "ghcr.io/jcfdeb"` and `global.imageTag: "1.1.0"` in `my-values.yaml` (or pass `--set global.imageRegistry=ghcr.io/jcfdeb`).
-- **Helm Chart Default (`values.yaml`)**: `global.imageRegistry: "quay.io/py-phone-caller"` and `global.imageTag: "1.1.0"`
-- **Raw Manifests (`deploy/k8s/*.yml`)**: `quay.io/py-phone-caller/<service>:1.1.0` (override with `sed -i 's|quay.io/py-phone-caller/|ghcr.io/jcfdeb/|g' deploy/k8s/*.yml` to pull directly from GHCR).
+Prebuilt release images for all 12 services are published on **GitHub Container Registry (`ghcr.io/jcfdeb/<service>:1.2.0`)**:
+- **Public GHCR Images (Recommended Quick Install)**: Set `global.imageRegistry: "ghcr.io/jcfdeb"` and `global.imageTag: "1.2.0"` in `my-values.yaml` (or pass `--set global.imageRegistry=ghcr.io/jcfdeb`).
+- **Helm Chart Default (`values.yaml`)**: `global.imageRegistry: "quay.io/py-phone-caller"` and `global.imageTag: "1.2.0"`
+- **Raw Manifests (`deploy/k8s/*.yml`)**: `quay.io/py-phone-caller/<service>:1.2.0` (override with `sed -i 's|quay.io/py-phone-caller/|ghcr.io/jcfdeb/|g' deploy/k8s/*.yml` to pull directly from GHCR).
 
 ### If Using a Private Container Registry (e.g. Google Artifact Registry, ECR, ACR, Harbor)
 Build and push all 12 images using `./src/build_all_images.sh`:
@@ -27,24 +27,24 @@ Build and push all 12 images using `./src/build_all_images.sh`:
 ```bash
 CONTAINER_ENGINE=docker \
 IMAGE_REGISTRY=registry.example.com/py-phone-caller \
-IMAGE_TAG=1.1.0 \
+IMAGE_TAG=1.2.0 \
 ./src/build_all_images.sh
 
 for svc in asterisk_caller asterisk_recaller asterisk_ws_monitor caller_prometheus_webhook \
            caller_register caller_scheduler caller_sms generate_audio caller_address_book \
            py_phone_caller_ui celery_worker openalertd; do
-  docker push "registry.example.com/py-phone-caller/${svc}:1.1.0"
+  docker push "registry.example.com/py-phone-caller/${svc}:1.2.0"
 done
 ```
 
 ### If Using a Single-Node `k3s` Cluster (Air-Gapped / Local Import)
-If you built the images locally on your `k3s` node with `IMAGE_REGISTRY=quay.io/py-phone-caller IMAGE_TAG=1.1.0`, import them directly into `k3s` `containerd` without needing an external registry:
+If you built the images locally on your `k3s` node with `IMAGE_REGISTRY=quay.io/py-phone-caller IMAGE_TAG=1.2.0`, import them directly into `k3s` `containerd` without needing an external registry:
 
 ```bash
 for svc in asterisk_caller asterisk_recaller asterisk_ws_monitor caller_prometheus_webhook \
            caller_register caller_scheduler caller_sms generate_audio caller_address_book \
            py_phone_caller_ui celery_worker openalertd; do
-  docker save "quay.io/py-phone-caller/${svc}:1.1.0" | sudo k3s ctr images import -
+  docker save "quay.io/py-phone-caller/${svc}:1.2.0" | sudo k3s ctr images import -
 done
 ```
 
@@ -61,7 +61,7 @@ done
 
 ## Step 2: Deploy via Option A — Helm v3 Chart (Recommended)
 
-The Helm chart lives in `deploy/helm/py-phone-caller/` and is also packaged as `dist/k8s/py-phone-caller-1.1.0.tgz`.
+The Helm chart lives in `deploy/helm/py-phone-caller/` and is also packaged as `dist/k8s/py-phone-caller-1.2.0.tgz`.
 
 ### 1. Create a Custom `my-values.yaml` (or use `--set`)
 
@@ -70,7 +70,7 @@ Create a `my-values.yaml` file (keep it outside Git if it contains credentials, 
 ```yaml
 global:
   imageRegistry: "quay.io/py-phone-caller"
-  imageTag: "1.1.0"
+  imageTag: "1.2.0"
   imagePullPolicy: IfNotPresent
   timezone: "Europe/Rome"
 
@@ -122,7 +122,7 @@ ingress:
 # Lint the chart first
 helm lint deploy/helm/py-phone-caller -f my-values.yaml
 
-# Install (or upgrade) from the directory or from dist/k8s/py-phone-caller-1.1.0.tgz
+# Install (or upgrade) from the directory or from dist/k8s/py-phone-caller-1.2.0.tgz
 helm upgrade --install py-phone-caller deploy/helm/py-phone-caller \
   --namespace py-phone-caller --create-namespace \
   -f my-values.yaml
@@ -132,7 +132,7 @@ helm upgrade --install py-phone-caller deploy/helm/py-phone-caller \
 > **Minimal One-Line Helm Install**
 > You can also install directly from the packaged archive using `--set` flags:
 > ```bash
-> helm upgrade --install py-phone-caller dist/k8s/py-phone-caller-1.1.0.tgz \
+> helm upgrade --install py-phone-caller dist/k8s/py-phone-caller-1.2.0.tgz \
 >   --namespace py-phone-caller --create-namespace \
 >   --set asterisk.externalIp="192.0.2.10" \
 >   --set secrets.asteriskPass="your-ari-secret" \

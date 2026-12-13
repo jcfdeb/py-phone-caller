@@ -11,7 +11,7 @@ Welcome to the official documentation library for **py-phone-caller** and **Open
 ```text
 docs/
 ├── README.md                                # 📍 You are here: Master Documentation Index
-├── ../CHANGELOG.md                          # 🏆 Unified Suite Changelog (v1.1.0)
+├── ../CHANGELOG.md                          # 🏆 Unified Suite Changelog (v1.2.0)
 ├── 1.0.1-release.md                         # 📋 v1.0.1 Enhancement Deep-Dive Notes
 │
 ├── 🏛️ Architecture & Technical Reference
@@ -52,7 +52,7 @@ docs/
   *The canonical, verified installation and operations hub.* Covers modular guides `01`–`10`:
   - Native **Ansible** (`site.yml`) for Debian 13 (AllStarLink), Ubuntu 26.04 LTS, Rocky Linux 10, and AlmaLinux 10 (Tucny Asterisk `22.9.0-1.el10`, `SELinux Enforcing`) with ready-to-use local SIP extension `1000` (`asterisk_sip_exten_1000_enabled`), backup/restore/rollback, and OpenAlert adoption.
   - **Docker / Podman Compose** (full stack + hardware passthrough + gateway overlays).
-  - **Kubernetes & Helm v3** (`43`-resource Kustomize manifests & `py-phone-caller-1.1.0.tgz` chart with `EndpointSlice`).
+  - **Kubernetes & Helm v3** (`43`-resource Kustomize manifests & `py-phone-caller-1.2.0.tgz` chart with `EndpointSlice`).
   - **Native Linux `.deb` / `.rpm` packages**, **PyPI wheels + `systemd`**, and **Release Packaging** (`build_all_releases.py`).
   - **Physical ARM64 & 100% Air-Gapped Appliances** (Orange Pi 5 Plus RK3588, offline signed `file:` APT mirror, offline TTS weights, `IPAddressDeny=any`).
   - **12-Gate End-to-End Validation Checklist** (`deploy/docs/10-end-to-end-installation-validation.md`).

@@ -251,10 +251,10 @@ sudo WIFI_IFACE=wlan0 \
 cd src/openalert
 
 # Using Docker:
-docker build -t openalertd:1.1.0 -f Dockerfile .
+docker build -t openalertd:1.2.0 -f Dockerfile .
 
 # Using Podman:
-podman build --format docker -t openalertd:1.1.0 -f Dockerfile .
+podman build --format docker -t openalertd:1.2.0 -f Dockerfile .
 ```
 
 ### 3.2 Build ARM64 (`aarch64`) Image (`Dockerfile.arm64`)
@@ -265,10 +265,10 @@ podman build --format docker -t openalertd:1.1.0 -f Dockerfile .
 cd src/openalert
 
 # Fast cross-compilation from an x86_64 workstation or CI runner into a linux/arm64 image:
-docker buildx build --platform linux/arm64 -f Dockerfile.arm64 -t openalertd:1.1.0-arm64 --load .
+docker buildx build --platform linux/arm64 -f Dockerfile.arm64 -t openalertd:1.2.0-arm64 --load .
 
 # Or build directly on an ARM64 SBC (Raspberry Pi / Orange Pi / Hetzner Ampere):
-docker build -f Dockerfile.arm64 -t openalertd:1.1.0-arm64 .
+docker build -f Dockerfile.arm64 -t openalertd:1.2.0-arm64 .
 ```
 
 ### 3.3 Run with Docker Compose (Software + Optional Hardware Overlay)

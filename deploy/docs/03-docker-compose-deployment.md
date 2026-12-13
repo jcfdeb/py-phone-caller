@@ -25,7 +25,7 @@ The Compose directory (`deploy/compose/`) provides three composable YAML files:
 
 ## Step 1: Pull Prebuilt GHCR Images or Build from Source
 
-All 12 application images (`asterisk_caller` … `py_phone_caller_ui` + `openalertd`) are published to **GitHub Container Registry (`ghcr.io/jcfdeb/<service>:1.1.0`)** on every tagged release. You can either pull them directly in seconds or build all 12 images locally from source.
+All 12 application images (`asterisk_caller` … `py_phone_caller_ui` + `openalertd`) are published to **GitHub Container Registry (`ghcr.io/jcfdeb/<service>:1.2.0`)** on every tagged release. You can either pull them directly in seconds or build all 12 images locally from source.
 
 ### Option A: Pull Official Prebuilt Images from GHCR (Fastest — Zero Build Disk Needed)
 
@@ -33,7 +33,7 @@ Set `MY_DOCKER_REGISTRY=ghcr.io/jcfdeb` (in your shell or `deploy/compose/.env`)
 
 ```bash
 export MY_DOCKER_REGISTRY=ghcr.io/jcfdeb
-export VERSION=1.1.0
+export VERSION=1.2.0
 docker compose -f deploy/compose/docker-compose.yml pull
 ```
 
@@ -59,14 +59,14 @@ docker compose build
 
 ### Option C: Build via `./src/build_all_images.sh` (Supports Podman & Docker)
 
-From the **repository root**, run the unified build script. Note that `deploy/compose/docker-compose.yml` defaults to image tag `1.1.0` (`${MY_DOCKER_REGISTRY:-localhost}/<service>:${VERSION:-1.1.0}`), so pass `IMAGE_TAG=1.1.0`:
+From the **repository root**, run the unified build script. Note that `deploy/compose/docker-compose.yml` defaults to image tag `1.2.0` (`${MY_DOCKER_REGISTRY:-localhost}/<service>:${VERSION:-1.2.0}`), so pass `IMAGE_TAG=1.2.0`:
 
 ```bash
 # Using Docker:
-CONTAINER_ENGINE=docker IMAGE_REGISTRY=localhost IMAGE_TAG=1.1.0 ./src/build_all_images.sh
+CONTAINER_ENGINE=docker IMAGE_REGISTRY=localhost IMAGE_TAG=1.2.0 ./src/build_all_images.sh
 
 # Or using Podman:
-CONTAINER_ENGINE=podman IMAGE_REGISTRY=localhost IMAGE_TAG=1.1.0 ./src/build_all_images.sh
+CONTAINER_ENGINE=podman IMAGE_REGISTRY=localhost IMAGE_TAG=1.2.0 ./src/build_all_images.sh
 ```
 
 > [!NOTE]
@@ -80,7 +80,7 @@ If you are building `openalertd` for an ARM64 SBC (such as Orange Pi 5 Plus or R
 ```bash
 docker buildx build --platform linux/arm64 \
   -f src/openalert/Dockerfile.arm64 \
-  -t localhost/openalertd:1.1.0 --load src/openalert
+  -t localhost/openalertd:1.2.0 --load src/openalert
 ```
 
 ---
@@ -132,7 +132,7 @@ CADDY_DOMAIN_NAME=py-phone-caller.lan
 
 # Image registry & version tag
 MY_DOCKER_REGISTRY=localhost
-VERSION=1.1.0
+VERSION=1.2.0
 ```
 
 ---
@@ -181,7 +181,7 @@ docker compose -f docker-compose.yml -f docker-compose.gateway.yml up -d
    ```
    Every service should return:
    ```json
-   {"status": "healthy", "version": "1.1.0"}
+   {"status": "healthy", "version": "1.2.0"}
    ```
 
 3. **Probe the Web UI (`:5000`) and OpenAlert Daemon (`:8090`)**:
