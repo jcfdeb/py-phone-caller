@@ -24,6 +24,8 @@ class RecallItem:
     phone: str
     message: str
     seconds_to_forget: int | float = 0
+    lang: str | None = None
+    call_flow: str | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> RecallItem:
@@ -36,10 +38,14 @@ class RecallItem:
         Returns:
             A validated immutable RecallItem instance.
         """
+        lang = data.get("lang")
+        call_flow = data.get("call_flow")
         return cls(
             phone=str(data.get("phone") or ""),
             message=str(data.get("message") or ""),
             seconds_to_forget=data.get("seconds_to_forget") or 0,
+            lang=str(lang).strip() if lang else None,
+            call_flow=str(call_flow).strip() if call_flow else None,
         )
 
 
@@ -53,12 +59,16 @@ class BackupCallItem:
         phone: Original target phone number.
         message: Alert message to deliver.
         backup_count: Number of previous backup attempts dispatched.
+        lang: Optional language override.
+        call_flow: Optional dialplan flow mode override.
     """
 
     call_id: str | int
     phone: str
     message: str
     backup_count: int = 0
+    lang: str | None = None
+    call_flow: str | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> BackupCallItem:
@@ -71,11 +81,15 @@ class BackupCallItem:
         Returns:
             A validated immutable BackupCallItem instance.
         """
+        lang = data.get("lang")
+        call_flow = data.get("call_flow")
         return cls(
             call_id=data.get("id") or "",
             phone=str(data.get("phone") or ""),
             message=str(data.get("message") or ""),
             backup_count=int(data.get("call_backup_callee_number_calls") or 0),
+            lang=str(lang).strip() if lang else None,
+            call_flow=str(call_flow).strip() if call_flow else None,
         )
 
 

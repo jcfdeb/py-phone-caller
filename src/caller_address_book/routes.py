@@ -7,6 +7,7 @@ Defines REST endpoints for contact CRUD, on-call lookup, and CSV import/export.
 from __future__ import annotations
 import logging
 import sys
+from typing import Any
 from aiohttp import web
 
 from py_phone_caller_utils.web import create_service_catalog, setup_swagger_routes
@@ -14,9 +15,11 @@ from py_phone_caller_utils.web.readiness import ReadinessRegistry, check_databas
 
 from caller_address_book.constants import (
     CALLER_ADDRESS_BOOK_ROUTE_ADD_CONTACT,
+    CALLER_ADDRESS_BOOK_ROUTE_CHECK_PHONE,
     CALLER_ADDRESS_BOOK_ROUTE_DELETE_CONTACT,
     CALLER_ADDRESS_BOOK_ROUTE_MODIFY_CONTACT,
     CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACT,
+    CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS,
 )
 from caller_address_book.exceptions import ContactValidationError
 from caller_address_book.services import AddressBookService
@@ -65,7 +68,16 @@ async def post_contact_add(
 
     try:
         contact_id = await svc.add_new_contact(payload)
-        return web.json_response({"id": contact_id}, status=201)
+        matches = await svc.find_duplicate_contacts(
+            payload.get("phone_number"), exclude_id=contact_id
+        )
+        resp_body: dict[str, Any] = {"id": contact_id}
+        if matches:
+            resp_body["duplicate_phone_warning"] = {
+                "phone_number": str(payload.get("phone_number") or ""),
+                "matches": matches,
+            }
+        return web.json_response(resp_body, status=201)
     except (ValueError, ContactValidationError) as ve:
         raise web.HTTPBadRequest(text=str(ve))
     except Exception as e:
@@ -102,7 +114,17 @@ async def put_contact_modify(
 
     try:
         updated = await svc.update_contact(contact_id, payload)
-        return web.json_response({"updated": int(updated)})
+        resp_body: dict[str, Any] = {"updated": int(updated)}
+        if payload.get("phone_number"):
+            matches = await svc.find_duplicate_contacts(
+                payload.get("phone_number"), exclude_id=contact_id
+            )
+            if matches:
+                resp_body["duplicate_phone_warning"] = {
+                    "phone_number": str(payload.get("phone_number") or ""),
+                    "matches": matches,
+                }
+        return web.json_response(resp_body)
     except Exception as e:
         logging.exception("Error modifying contact")
         raise web.HTTPInternalServerError(text=str(e))
@@ -171,6 +193,34 @@ async def get_contact_on_call(
         return web.json_response(payload)
     except Exception as e:
         logging.exception("Error getting on-call contact")
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def get_contacts_on_call(
+    request: web.Request, service: AddressBookService | None = None
+) -> web.Response:
+    """Returns all currently active on-call contacts sorted by shift priority."""
+    svc = _resolve_service(request, service)
+    try:
+        contacts = await svc.resolve_on_call_contacts()
+        return web.json_response({"contacts": contacts, "count": len(contacts)})
+    except Exception as e:
+        logging.exception("Error getting on-call contacts")
+        return web.json_response({"error": str(e)}, status=500)
+
+
+async def get_contact_check_phone(
+    request: web.Request, service: AddressBookService | None = None
+) -> web.Response:
+    """Checks via B-tree index whether a phone number is already assigned to another contact."""
+    svc = _resolve_service(request, service)
+    phone = (request.query.get("phone") or "").strip()
+    exclude_id = (request.query.get("exclude_id") or "").strip() or None
+    try:
+        matches = await svc.find_duplicate_contacts(phone, exclude_id=exclude_id) if phone else []
+        return web.json_response({"duplicate": bool(matches), "count": len(matches), "matches": matches})
+    except Exception as e:
+        logging.exception("Error checking duplicate phone")
         return web.json_response({"error": str(e)}, status=500)
 
 
@@ -271,6 +321,8 @@ def setup_routes(app: web.Application) -> None:
                 f"PUT /{CALLER_ADDRESS_BOOK_ROUTE_MODIFY_CONTACT}/{{id}}": "Modifies contact by ID (JSON body)",
                 f"DELETE /{CALLER_ADDRESS_BOOK_ROUTE_DELETE_CONTACT}": "Deletes contacts (JSON body: ids list)",
                 f"GET /{CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACT}": "Retrieves current on-call contact phone",
+                f"GET /{CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS}": "Retrieves priority-ordered list of all active on-call contacts",
+                f"GET /{CALLER_ADDRESS_BOOK_ROUTE_CHECK_PHONE}": "Checks if a phone number is shared with an existing contact (phone, exclude_id)",
                 "GET /contacts_export_csv": "Exports address book as CSV stream",
                 "POST /contacts_import_csv": "Imports contacts from CSV file or body",
                 "GET /live": "Liveness health check",
@@ -298,6 +350,16 @@ def setup_routes(app: web.Application) -> None:
         "GET",
         f"/{CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACT}",
         get_contact_on_call,
+    )
+    app.router.add_route(
+        "GET",
+        f"/{CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS}",
+        get_contacts_on_call,
+    )
+    app.router.add_route(
+        "GET",
+        f"/{CALLER_ADDRESS_BOOK_ROUTE_CHECK_PHONE}",
+        get_contact_check_phone,
     )
     app.router.add_route("GET", "/contacts_export_csv", get_contacts_export_csv)
     app.router.add_route("POST", "/contacts_import_csv", post_contacts_import_csv)
@@ -338,6 +400,24 @@ def setup_routes(app: web.Application) -> None:
                     "summary": "Resolve active on-call responder",
                     "description": "Returns the highest-priority responder whose shift covers the current UTC timestamp.",
                     "responses": {"200": {"description": "Current on-call contact JSON (phone_number, sms_phone_number, name)"}},
+                }
+            },
+            f"/{CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS}": {
+                "get": {
+                    "summary": "List active on-call responders in priority order",
+                    "description": "Returns all active on-call contacts sorted by priority, start window, creation time, and name for DTMF '6' escalation.",
+                    "responses": {"200": {"description": "Priority-ordered list of active on-call contacts"}},
+                }
+            },
+            f"/{CALLER_ADDRESS_BOOK_ROUTE_CHECK_PHONE}": {
+                "get": {
+                    "summary": "Check whether a phone number is shared by existing contacts",
+                    "description": "Performs a fast indexed lookup to warn operators before saving duplicate phone numbers.",
+                    "parameters": [
+                        {"name": "phone", "in": "query", "required": True, "schema": {"type": "string", "example": "+39000000000"}},
+                        {"name": "exclude_id", "in": "query", "required": False, "schema": {"type": "string", "example": "e3d81b40-8b22-4211-b0ef-63471c26b349"}},
+                    ],
+                    "responses": {"200": {"description": "Duplicate check summary (duplicate, count, matches)"}},
                 }
             },
             "/contacts_export_csv": {

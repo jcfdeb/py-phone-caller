@@ -105,6 +105,7 @@ Enqueues a phone call into the internal async worker queue. **Recommended endpoi
   - `phone` (string, required): Destination phone number (e.g. `00393341234567`, local SIP extension `1000`, or the reserved alias `oncall`).
   - `message` (string, required): The alert message to be synthesized to speech.
   - `lang` / `language` (string, optional): Override TTS language code for this call.
+  - `call_flow` (string, optional): Alerting DTMF menu mode — `"basic"` (press `4` to ACK) or `"advanced"` (`4` = ACK, `5` = Repeat, `6` = Escalate). Defaults to `[asterisk_call].call_flow_mode`.
 - **Behavior**: If `phone=oncall`, resolves the active on-call contact's `phone_number` from `caller_address_book`. If no contact is available, logs an operational warning and returns HTTP `400` without crashing.
 
 #### `POST /place_call`
@@ -113,7 +114,9 @@ Directly and synchronously initiates an outbound call via Asterisk ARI without q
   - `phone` (string, required): Phone number, SIP extension, or `oncall`.
   - `message` (string, required): Alert message.
   - `backup_callee` (boolean, optional, default: `false`): Indicates an automated backup retry from `asterisk_recaller`.
+  - `oncall` (boolean, optional): Explicit boolean override marking a resolved phone number as an on-call shift dispatch (used by escalated dispatches).
   - `lang` / `language` (string, optional): Override TTS language code.
+  - `call_flow` (string, optional): Override alerting call flow mode (`"basic"` or `"advanced"`).
 - **Response**: `200 OK` (`{"status": 200}`) or `503 Service Unavailable` if the Asterisk ARI circuit breaker is open.
 
 #### `POST /play`
@@ -173,7 +176,7 @@ Central state store and database initializer. Owns Piccolo ORM migrations and ca
 
 #### `POST /register_call`
 Records or updates an outbound call attempt in the `calls` table.
-- **Parameters**: `phone`, `message`, `asterisk_chan` (and optional metadata such as `lang`, `oncall`, `backup_callee`).
+- **Parameters**: `phone`, `message`, `asterisk_chan` (and optional metadata such as `lang`, `oncall`, `backup_callee`, `call_flow`).
 
 #### `POST /msg`
 Retrieves the voice message text and checksum associated with an active Asterisk channel (`call_register_app_route_voice_message = "msg"`).
@@ -184,15 +187,24 @@ Retrieves the voice message text and checksum associated with an active Asterisk
   ```
 
 #### `POST /scheduled_call`
-Persists a scheduled call audit record in `scheduled_calls`.
+Persists a scheduled call audit record in `scheduled_calls` (including optional `lang` and `call_flow`).
 
 #### `GET /ack`
 Marks a call as acknowledged (`acknowledge_at`, `cycle_done = true`) upon DTMF `'4'` receipt or Web UI operator acknowledgment.
 - **Query Parameters**: `asterisk_chan` (string, required).
 
 #### `GET /heard`
-Records that the callee answered/heard the audio (`heard_at`) before hanging up.
+Records that the callee answered/heard the audio (`heard_at`) before entering the DTMF menu or hanging up.
 - **Query Parameters**: `asterisk_chan` (string, required).
+
+#### `GET /escalate` *(also accepts `POST`)*
+Triggered by Asterisk DTMF `'6'` in `advanced` call flow mode (`call_register_app_route_escalate = "escalate"`). Resolves active on-call contacts from `caller_address_book` (`GET /contacts_on_call`), filters out any phone already contacted for the same `msg_chk_sum` incident window, marks the current call escalated (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`), and asynchronously dispatches a brand-new `times_to_dial` retry cycle to the next responder via `asterisk_caller` (`POST /place_call`).
+- **Query Parameters**:
+  - `asterisk_chan` (string, required): Active Asterisk channel unique ID.
+  - `format` (string, optional): Set `format=text` for Asterisk `${CURL(...)}` dialplan integration (`"ESCALATED"` or `"NO_BACKUP"`).
+- **Responses**:
+  - `format=text`: Plain text `"ESCALATED"` or `"NO_BACKUP"`.
+  - Default JSON: `{"status": 200, "escalated": true, "next_phone": "1001", "next_contact": "Bob", "reason": "escalated"}` (or `escalated: false, reason: "no_other_oncall_contact"`).
 
 ---
 
@@ -206,7 +218,7 @@ Default routes (configurable in `[caller_prometheus_webhook]`):
 - **`POST /call_and_sms`**: Simultaneously dispatches both a voice call and an SMS / SIP `MESSAGE`.
 - **`POST /sms_before_call`**: Dispatches an immediate SMS / SIP `MESSAGE`, waits `sms_before_call_wait_seconds` (or proceeds on fast failover), and then places a voice call. *(Default target for `openalertd` field-to-telephony bridge.)*
 
-Setting `prometheus_webhook_receivers = ["oncall"]` dynamically resolves targets through `caller_address_book`.
+Setting `prometheus_webhook_receivers = ["oncall"]` dynamically resolves targets through `caller_address_book`. Optional `call_flow` (`"basic"` | `"advanced"`) can be supplied as a query parameter (`?call_flow=advanced`), top-level payload key, or firing alert label/annotation.
 
 - **Request Body (Alertmanager JSON Payload)**:
   ```json
@@ -273,6 +285,7 @@ Schedules a call for execution at a specified local time.
   - `message` (string, required): Voice message text.
   - `scheduled_at` (string, required): Target timestamp in local time (`YYYY-MM-DD HH:MM`).
   - `lang` / `language` (string, optional): TTS language override.
+  - `call_flow` (string, optional): Alerting call flow mode (`"basic"` or `"advanced"`).
 - **Behavior**: Converts `scheduled_at` to UTC using `local_timezone`, records an audit row in `scheduled_calls`, and enqueues `do_this_call` with ETA in Redis.
 
 ---
@@ -319,6 +332,10 @@ Resolves the currently active on-call contact based on current UTC time and prio
     "sms_phone_number": "00393341234567"
   }
   ```
+
+#### `GET /contacts_on_call`
+Returns all currently active on-call contacts sorted by ascending shift priority (`caller_address_book_route_on_call_contacts = "contacts_on_call"`), used by `caller_register` live escalation (`GET /escalate`) and backup retry selection.
+- **Response (`200 OK`)**: `{"contacts": [...], "count": 2}` (or `{"contacts": [], "count": 0}` if no contacts are currently active).
 
 #### `GET /contacts_export_csv` & `POST /contacts_import_csv`
 Exports all contact records (including `sms_phone_number` and `on_call_availability`) to CSV or imports/upserts contacts with Pydantic (`ContactCSVRow`) validation.
@@ -434,10 +451,10 @@ The workspace shared library provides:
 ## 5. Database Models & Schemas (Piccolo ORM)
 
 All tables live in PostgreSQL (`src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_db/py_phone_caller_piccolo_app/tables.py`):
-- **`calls`**: Audit trail of originated calls (`phone`, `message`, `asterisk_chan`, `msg_chk_sum`, `times_to_dial`, `dialed_times`, `first_dial`, `last_dial`, `heard_at`, `acknowledge_at`, `cycle_done`, `oncall`, `backup_callee`, `lang`).
+- **`calls`**: Audit trail of originated calls (`phone`, `message`, `asterisk_chan`, `msg_chk_sum`, `times_to_dial`, `dialed_times`, `first_dial`, `last_dial`, `heard_at`, `acknowledge_at`, `cycle_done`, `oncall`, `backup_callee`, `lang`, `call_flow`, `escalated`, `escalated_to`).
 - **`sms`**: Outbound & inbound SMS / SIP `MESSAGE` audit log (`phone`, `message`, `carrier`, `status`, `created_at`, `error`).
 - **`address_book`**: Contact registry with dual-channel fields (`phone_number`, `sms_phone_number`), `on_call_availability` (JSONB schedule windows & priorities), `enabled`, and `annotations`.
-- **`scheduled_calls`**: Future call reservations (`phone`, `message`, `call_chk_sum`, `inserted_at`, `scheduled_at`, `lang`).
+- **`scheduled_calls`**: Future call reservations (`phone`, `message`, `call_chk_sum`, `inserted_at`, `scheduled_at`, `lang`, `call_flow`).
 - **`asterisk_ws_events`**: Raw Asterisk Stasis WebSocket event log (`asterisk_chan`, `event_type`, `json_data` JSONB).
 - **`users`**: Local Web UI operator credentials (`given_name`, `email`, password hash, `is_active`, `created_on`, `last_login`, `annotations`).
 - **`dead_letter_queue`**: Permanent Celery task failures (`task_id`, `task_name`, `queue`, `payload` JSONB, `exception`, `traceback`, `created_at`) isolated on `telephony.dlq`.

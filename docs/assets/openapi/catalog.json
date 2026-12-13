@@ -1,7 +1,7 @@
 {
   "version": "1.1.0",
   "service_count": 9,
-  "total_operations": 122,
+  "total_operations": 126,
   "services": [
     {
       "id": "py_phone_caller_ui",
@@ -10,7 +10,7 @@
       "gateway_prefix": "/",
       "source": "src/py_phone_caller_ui/openapi.py",
       "spec_file": "py_phone_caller_ui.json",
-      "operations": 53,
+      "operations": 54,
       "description": "Comprehensive OpenAPI 3.0 reference for the py-phone-caller Web Dashboard, telemetry streaming bus, diagnostic dispatches, call registries, scheduler queues, address book rosters, carrier SMS tracking, and administrative REST endpoints."
     },
     {
@@ -50,7 +50,7 @@
       "gateway_prefix": "/api/v1/registry",
       "source": "src/caller_register/routes.py",
       "spec_file": "caller_register.json",
-      "operations": 8,
+      "operations": 9,
       "description": "Call registration, lifecycle tracking, and DTMF acknowledgment registry"
     },
     {
@@ -90,7 +90,7 @@
       "gateway_prefix": "/api/v1/contacts",
       "source": "src/caller_address_book/routes.py",
       "spec_file": "caller_address_book.json",
-      "operations": 7,
+      "operations": 9,
       "description": "Address Book and On-Call Responder Directory Management Service"
     }
   ]

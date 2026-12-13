@@ -60,15 +60,15 @@ async def get_noc_dashboard_metrics() -> Dict[str, Any]:
         heard_dt = c.get("heard_at")
         is_heard = bool(heard_dt and getattr(heard_dt, "year", 0) > 2000 and not is_ack)
 
-        is_escalated = bool(c.get("backup_callee"))
+        is_escalated = bool(c.get("backup_callee") or c.get("escalated"))
         is_in_flight = not c.get("cycle_done", False) and not is_ack
 
         if is_ack:
             ack_count += 1
-        elif is_heard:
-            heard_count += 1
         elif is_escalated:
             escalated_count += 1
+        elif is_heard:
+            heard_count += 1
         elif is_in_flight:
             in_flight_count += 1
 

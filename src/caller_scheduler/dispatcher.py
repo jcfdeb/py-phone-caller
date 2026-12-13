@@ -21,6 +21,7 @@ class TaskDispatcherProtocol(Protocol):
         priority: int,
         queue: str,
         lang: str | None = None,
+        call_flow: str | None = None,
     ) -> Any:
         """Enqueues an asynchronous call task."""
         ...
@@ -46,6 +47,7 @@ class CeleryTaskDispatcher:
         priority: int,
         queue: str,
         lang: str | None = None,
+        call_flow: str | None = None,
     ) -> Any:
         """
         Dispatches a phone call task to Celery with ETA and priority routing.
@@ -57,6 +59,7 @@ class CeleryTaskDispatcher:
             priority: Integer priority level.
             queue: Celery queue name (e.g. telephony.p0 or telephony.p2).
             lang: Optional TTS language override.
+            call_flow: Optional alerting call flow mode ('basic' or 'advanced').
 
         Returns:
             The Celery AsyncResult or task execution outcome.
@@ -69,8 +72,13 @@ class CeleryTaskDispatcher:
             "queue": queue,
             "eta": eta,
         }
+        task_kwargs: dict[str, Any] = {}
         if lang:
-            apply_kwargs["kwargs"] = {"lang": lang}
+            task_kwargs["lang"] = lang
+        if call_flow:
+            task_kwargs["call_flow"] = call_flow
+        if task_kwargs:
+            apply_kwargs["kwargs"] = task_kwargs
 
         try:
             # Pass positional [phone, message] to maintain backward compatibility

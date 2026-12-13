@@ -25,8 +25,8 @@ except Exception:
 
 
 def localize_datetime(dt: Optional[datetime.datetime]) -> Optional[datetime.datetime]:
-    """Localizes a naive UTC datetime to the configured local timezone."""
-    if dt is None:
+    """Localizes a naive UTC datetime to the configured local timezone, filtering unset sentinel dates."""
+    if dt is None or getattr(dt, "year", 0) < 2000:
         return None
     if dt.tzinfo is None:
         dt = pytz.utc.localize(dt)

@@ -137,6 +137,7 @@ def get_ui_openapi_spec() -> dict[str, Any]:
                     "phone": {"type": "string", "example": "+34600112233", "description": "Target destination E.164 phone number"},
                     "message": {"type": "string", "example": "Diagnostic voice alert verification from py-phone-caller.", "description": "Alert notification text for TTS speech synthesis"},
                     "language": {"type": "string", "example": "es", "description": "Optional ISO/MMS language code for TTS engine"},
+                    "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic", "description": "Optional alerting call flow mode ('basic' = DTMF 4 ACK, 'advanced' = DTMF 4 ACK / 5 Repeat / 6 Escalate)"},
                 },
             },
             "TestSmsRequest": {
@@ -731,6 +732,7 @@ def get_ui_openapi_spec() -> dict[str, Any]:
                     {"name": "scheduled_date", "in": "query", "required": True, "description": "Date in YYYY-MM-DD format", "schema": {"type": "string", "example": "2026-10-15"}},
                     {"name": "scheduled_time", "in": "query", "required": True, "description": "Time in HH:MM format", "schema": {"type": "string", "example": "14:30"}},
                     {"name": "lang", "in": "query", "required": False, "description": "Language code for TTS audio synthesis", "schema": {"type": "string", "example": "en"}},
+                    {"name": "call_flow", "in": "query", "required": False, "description": "Alerting call flow mode ('basic' or 'advanced')", "schema": {"type": "string", "enum": ["basic", "advanced"], "example": "basic"}},
                 ],
                 "responses": {
                     "200": {"description": "Successfully enqueued ('Scheduled OK')."},
@@ -822,6 +824,22 @@ def get_ui_openapi_spec() -> dict[str, Any]:
                     "200": {"description": "Contacts deleted successfully."},
                     "400": {"description": "Missing or empty ids list."},
                     "500": {"description": "Error deleting contacts."},
+                },
+            }
+        },
+        "/address_book/api/check_phone": {
+            "get": {
+                "tags": ["Address Book & Duty Roster"],
+                "summary": "Check Shared Phone Number",
+                "description": "Fast indexed check returning existing contacts sharing a phone number so the UI can display a non-blocking warning.",
+                "operationId": "checkDuplicatePhone",
+                "security": [{"cookieAuth": []}, {"bearerAuth": []}],
+                "parameters": [
+                    {"name": "phone", "in": "query", "required": True, "description": "Destination phone number or SIP extension", "schema": {"type": "string", "example": "+34600112233"}},
+                    {"name": "exclude_id", "in": "query", "required": False, "description": "Optional contact UUID to exclude when editing", "schema": {"type": "string", "example": "e3d81b40-8b22-4211-b0ef-63471c26b349"}},
+                ],
+                "responses": {
+                    "200": {"description": "JSON duplicate check result (duplicate, count, matches)."},
                 },
             }
         },

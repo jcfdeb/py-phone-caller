@@ -151,6 +151,12 @@
                     {% if call.get("backup_callee") %}
                         <span class="badge bg-warning-subtle text-warning border border-warning-subtle" title="{{ _('Backup call') }}">{{ _('Backup') }}</span>
                     {% endif %}
+                    {% if call.get("call_flow") == "advanced" %}
+                        <span class="badge bg-info-subtle text-info border border-info-subtle" title="{{ _('DTMF 4=ACK, 5=Repeat, 6=Escalate') }}">{{ _('Advanced') }}</span>
+                    {% endif %}
+                    {% if call.get("escalated") %}
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" title="{{ _('Escalated to next on-call contact') }}">{% if call.get("escalated_to") %}{{ _('Escalated') }} &rarr; {{ call.get("escalated_to") }}{% else %}{{ _('Escalated') }}{% endif %}</span>
+                    {% endif %}
                 </td>
                 <td class="text-wrap small">
                     <div class="d-flex align-items-center justify-content-between gap-2">
@@ -174,7 +180,11 @@
                 <td class="small text-nowrap">{{ call.get("acknowledge_at").strftime("%d/%m/%Y %H:%M:%S") if call.get("acknowledge_at") else "-" }}</td>
                 <td class="text-center">
                     {% if call.get("cycle_done") == True %}
-                        <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-all me-1"></i>{{ _('Completed') }}</span>
+                        {% if call.get("escalated") and not call.get("acknowledge_at") %}
+                            <span class="badge bg-warning-subtle text-warning border border-warning-subtle" data-bs-toggle="tooltip" title="{{ (_('Escalated to') ~ ' ' ~ call.get('escalated_to')) if call.get('escalated_to') else _('Escalated to next on-call contact') }}"><i class="bi bi-arrow-up-right-circle me-1"></i>{{ _('Escalated') }}</span>
+                        {% else %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-all me-1"></i>{{ _('Completed') }}</span>
+                        {% endif %}
                     {% else %}
                         {% set first_dial = call.get("first_dial") %}
                         {% set seconds_to_forget = call.get("seconds_to_forget") %}

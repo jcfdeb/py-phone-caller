@@ -22,7 +22,7 @@ async def select_to_recall(
     """
 
     result = await Calls.select(
-        Calls.phone, Calls.message, Calls.seconds_to_forget
+        Calls.phone, Calls.message, Calls.seconds_to_forget, Calls.lang, Calls.call_flow
     ).where(
         (Calls.dialed_times < times_to_dial)
         & (Calls.first_dial >= lesser_seconds_to_forget)
@@ -52,7 +52,7 @@ async def select_backup_calls(max_backup_calls):
     # Select calls where the main retry window has expired (first_dial + seconds_to_forget < now)
     result = await Calls.raw(
         """
-        SELECT id, phone, message, call_backup_callee_number_calls, seconds_to_forget
+        SELECT id, phone, message, call_backup_callee_number_calls, seconds_to_forget, lang, call_flow
         FROM calls
         WHERE acknowledge_at = '-infinity'
           AND (first_dial + (seconds_to_forget || ' seconds')::interval) < NOW()

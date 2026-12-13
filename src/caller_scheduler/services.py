@@ -109,14 +109,17 @@ class CallSchedulerService:
         queue_name = PriorityQueue.from_priority(request.priority).value
 
         try:
-            self.dispatcher.dispatch(
-                phone=request.phone,
-                message=request.message,
-                eta=scheduled_at_utc,
-                priority=request.priority,
-                queue=queue_name,
-                lang=request.lang,
-            )
+            dispatch_kwargs: dict[str, object] = {
+                "phone": request.phone,
+                "message": request.message,
+                "eta": scheduled_at_utc,
+                "priority": request.priority,
+                "queue": queue_name,
+                "lang": request.lang,
+            }
+            if request.call_flow:
+                dispatch_kwargs["call_flow"] = request.call_flow
+            self.dispatcher.dispatch(**dispatch_kwargs)  # type: ignore[arg-type]
             return ScheduleCallResponse(status=200)
         except (TaskEnqueueError, Exception) as err:
             logging.exception(f"Unable to place the call due: {err}")

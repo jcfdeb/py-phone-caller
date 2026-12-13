@@ -16,6 +16,8 @@ class PlaceCallPayload:
     message: str
     backup_callee: str = "false"
     lang: str | None = None
+    call_flow: str | None = None
+    oncall_override: bool | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -25,6 +27,7 @@ class QueueCallPayload:
     phone: str
     message: str
     lang: str | None = None
+    call_flow: str | None = None
 
 
 @dataclass(slots=True, frozen=True)

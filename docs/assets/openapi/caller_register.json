@@ -49,6 +49,14 @@
                   "lang": {
                     "type": "string",
                     "example": "en"
+                  },
+                  "call_flow": {
+                    "type": "string",
+                    "enum": [
+                      "basic",
+                      "advanced"
+                    ],
+                    "example": "basic"
                   }
                 },
                 "required": [
@@ -63,7 +71,8 @@
                 "asterisk_chan": "PJSIP/trunk-00000001",
                 "oncall": false,
                 "backup_callee": false,
-                "lang": "en"
+                "lang": "en",
+                "call_flow": "basic"
               }
             }
           }
@@ -144,6 +153,43 @@
         }
       }
     },
+    "/escalate": {
+      "get": {
+        "summary": "Escalate live call to next on-call responder (DTMF '6')",
+        "description": "Closes current responder's cycle as escalated, skips responders already called for the active incident, and initiates a new retry cycle for the next available on-call contact. Returns ESCALATED or NO_BACKUP when format=text.",
+        "parameters": [
+          {
+            "name": "asterisk_chan",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "1732660000.42"
+            },
+            "example": "1732660000.42"
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "text"
+              ],
+              "example": "text"
+            },
+            "example": "text"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Escalation status (ESCALATED or NO_BACKUP / JSON)"
+          }
+        }
+      }
+    },
     "/scheduled_call": {
       "post": {
         "summary": "Record future scheduled call",
@@ -169,6 +215,14 @@
                   "lang": {
                     "type": "string",
                     "example": "en"
+                  },
+                  "call_flow": {
+                    "type": "string",
+                    "enum": [
+                      "basic",
+                      "advanced"
+                    ],
+                    "example": "basic"
                   }
                 },
                 "required": [
@@ -181,7 +235,8 @@
                 "phone": "1000",
                 "message": "Scheduled maintenance window starting in 15 minutes",
                 "scheduled_at": "2026-12-01 09:00:00",
-                "lang": "en"
+                "lang": "en",
+                "call_flow": "basic"
               }
             }
           }

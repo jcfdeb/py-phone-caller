@@ -41,6 +41,15 @@
                   "lang": {
                     "type": "string",
                     "example": "en"
+                  },
+                  "call_flow": {
+                    "type": "string",
+                    "enum": [
+                      "basic",
+                      "advanced"
+                    ],
+                    "example": "basic",
+                    "description": "Dialplan flow ('basic' = 4 ACK; 'advanced' = 4 ACK, 5 Repeat, 6 Escalate)"
                   }
                 },
                 "required": [
@@ -52,7 +61,8 @@
                 "phone": "0039123456789",
                 "message": "Critical alert",
                 "backup_callee": false,
-                "lang": "en"
+                "lang": "en",
+                "call_flow": "basic"
               }
             }
           }
@@ -87,6 +97,15 @@
                     "type": "string",
                     "example": "en",
                     "description": "Optional TTS language code"
+                  },
+                  "call_flow": {
+                    "type": "string",
+                    "enum": [
+                      "basic",
+                      "advanced"
+                    ],
+                    "example": "basic",
+                    "description": "Dialplan flow ('basic' = 4 ACK; 'advanced' = 4 ACK, 5 Repeat, 6 Escalate)"
                   }
                 },
                 "required": [
@@ -97,7 +116,8 @@
               "example": {
                 "phone": "1000",
                 "message": "Critical alert: PostgreSQL replication lag exceeded 30 seconds",
-                "lang": "en"
+                "lang": "en",
+                "call_flow": "basic"
               }
             }
           }

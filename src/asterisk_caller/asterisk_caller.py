@@ -45,6 +45,8 @@ from asterisk_caller.constants import (  # noqa: F401
     ASTERISK_PLAY_ERROR,
     ASTERISK_URL,
     ASTERISK_USER,
+    CALL_FLOW_MAX_REPEATS,
+    CALL_FLOW_MODE,
     CALL_QUEUE,
     CALL_REGISTER_APP_ROUTE_REGISTER_CALL,
     CALL_REGISTER_URL,
@@ -117,6 +119,8 @@ def _build_default_service() -> AsteriskCallerService:
         audio_service_url=GENERATE_AUDIO_URL,
         audio_folder=SERVING_AUDIO_FOLDER,
         timeout_total=CLIENT_TIMEOUT_TOTAL,
+        call_flow_mode=CALL_FLOW_MODE,
+        max_repeats=CALL_FLOW_MAX_REPEATS,
     )
 
 
@@ -150,6 +154,9 @@ async def initiate_asterisk_call(
     message: str,
     headers: dict[str, str],
     backup_callee: str = "false",
+    lang: str | None = None,
+    call_flow: str | None = None,
+    oncall_override: bool | None = None,
 ):
     """Initiates an ARI call and registers it in the call register service."""
     service = _build_default_service()
@@ -160,6 +167,9 @@ async def initiate_asterisk_call(
         message=message,
         headers=headers,
         backup_callee=backup_callee,
+        lang=lang,
+        call_flow=call_flow,
+        oncall_override=oncall_override,
     )
 
 
@@ -168,13 +178,23 @@ async def get_headers() -> dict[str, str]:
     return await gen_headers(f"{ASTERISK_USER}:{ASTERISK_PASS}")
 
 
-async def asterisk_call_start(phone: str, message: str, backup_callee: str = "false"):
+async def asterisk_call_start(
+    phone: str,
+    message: str,
+    backup_callee: str = "false",
+    lang: str | None = None,
+    call_flow: str | None = None,
+    oncall_override: bool | None = None,
+):
     """Initiates an outbound call using the Asterisk ARI API."""
     service = _build_default_service()
     payload = PlaceCallPayload(
         phone=phone,
         message=message,
         backup_callee=backup_callee,
+        lang=lang,
+        call_flow=call_flow,
+        oncall_override=oncall_override,
     )
     return await service.start_call(payload)
 

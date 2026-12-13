@@ -24,6 +24,8 @@ asterisk_call_port = "8081"
 asterisk_call_app_route_place_call = "place_call"
 asterisk_call_app_route_call_to_queue = "call_to_queue"
 asterisk_call_app_route_play = "play"
+call_flow_mode = "basic"
+call_flow_max_repeats = 3
 seconds_to_forget = 180
 client_timeout_total = 5 # For 'ClientTimeout(total=5)'
 
@@ -35,6 +37,7 @@ call_register_app_route_register_call = "register_call"
 call_register_app_route_voice_message = "msg"
 call_register_app_route_acknowledge = "ack"
 call_register_app_route_heard = "heard"
+call_register_app_route_escalate = "escalate"
 call_register_scheduled_call_app_route = "scheduled_call"
 
 [asterisk_ws_monitor]
@@ -195,6 +198,8 @@ caller_address_book_route_add_contact = "contact_add"
 caller_address_book_route_modify_contact = "contact_modify"
 caller_address_book_route_delete_contact = "contact_delete"
 caller_address_book_route_on_call_contact = "contact_on_call"
+caller_address_book_route_on_call_contacts = "contacts_on_call"
+caller_address_book_route_check_phone = "contact_check_phone"
 caller_address_book_service_export = "contacts_export_csv"
 caller_address_book_service_import = "contacts_import_csv"
 

@@ -35,3 +35,10 @@ async def run_migrations_if_any() -> None:
         await forwards(app_name=APP_CONFIG.app_name)
     except Exception as e:
         logging.info(f"Piccolo migrations not executed for caller_address_book: {e}")
+
+    try:
+        await DB.run_ddl(
+            "CREATE INDEX IF NOT EXISTS idx_address_book_phone_number ON address_book (phone_number);"
+        )
+    except Exception as e:
+        logging.info(f"Address book phone index creation skipped/deferred: {e}")

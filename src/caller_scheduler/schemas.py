@@ -41,6 +41,7 @@ class ScheduleCallRequest:
         scheduled_at: Raw requested timestamp string.
         priority: Task priority level (default 5).
         lang: Optional target language code for TTS audio.
+        call_flow: Optional alerting call flow mode ('basic' or 'advanced').
     """
 
     phone: str
@@ -48,6 +49,7 @@ class ScheduleCallRequest:
     scheduled_at: str
     priority: int = 5
     lang: str | None = None
+    call_flow: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ScheduleCallRequest:
@@ -79,6 +81,8 @@ class ScheduleCallRequest:
             priority = 5
 
         lang = data.get("lang") or data.get("language")
+        raw_call_flow = data.get("call_flow")
+        call_flow = str(raw_call_flow).strip().lower() if raw_call_flow else None
 
         return cls(
             phone=str(phone).strip(),
@@ -86,6 +90,7 @@ class ScheduleCallRequest:
             scheduled_at=str(scheduled_at).strip(),
             priority=priority,
             lang=str(lang).strip() if lang else None,
+            call_flow=call_flow,
         )
 
 

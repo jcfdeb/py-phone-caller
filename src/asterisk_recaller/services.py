@@ -11,6 +11,8 @@ import datetime
 import logging
 from typing import Any, Awaitable, Callable, Sequence
 
+from py_phone_caller_utils.py_phone_caller_db.db_caller_register import normalize_phone_digits
+
 from asterisk_recaller.client import AsteriskCallClient
 from asterisk_recaller.schemas import BackupCallItem, OnCallContact, RecallItem
 
@@ -107,7 +109,16 @@ class RecallerService:
                 f"'{item.message}' - Total retry period: '{item.seconds_to_forget}' seconds"
             )
 
-            await self.call_client_fn(item.phone, item.message)
+            extra_kwargs: dict[str, Any] = {}
+            if item.lang:
+                extra_kwargs["lang"] = item.lang
+            if item.call_flow and item.call_flow != "basic":
+                extra_kwargs["call_flow"] = item.call_flow
+
+            if extra_kwargs:
+                await self.call_client_fn(item.phone, item.message, **extra_kwargs)
+            else:
+                await self.call_client_fn(item.phone, item.message)
             action_count += 1
             await asyncio.sleep(self.sleep_and_retry)
 
@@ -145,6 +156,13 @@ class RecallerService:
             backup_idx = (call.backup_count + 1) % num_contacts
             contact_data = on_call_contacts[backup_idx]
             contact = OnCallContact.from_dict(contact_data)
+            if num_contacts > 1 and normalize_phone_digits(contact.phone_number) == normalize_phone_digits(call.phone):
+                for alt_offset in range(1, num_contacts):
+                    alt_data = on_call_contacts[(backup_idx + alt_offset) % num_contacts]
+                    alt_contact = OnCallContact.from_dict(alt_data)
+                    if normalize_phone_digits(alt_contact.phone_number) != normalize_phone_digits(call.phone):
+                        contact = alt_contact
+                        break
             backup_phone = contact.phone_number
 
             logging.info(
@@ -153,10 +171,17 @@ class RecallerService:
                 f"Initiating backup call to '{backup_phone}'."
             )
 
+            extra_kwargs: dict[str, Any] = {}
+            if call.lang:
+                extra_kwargs["lang"] = call.lang
+            if call.call_flow and call.call_flow != "basic":
+                extra_kwargs["call_flow"] = call.call_flow
+
             await self.call_client_fn(
                 backup_phone,
                 call.message,
                 backup_callee="true",
+                **extra_kwargs,
             )
             await self.increment_backup_call_count_fn(call.call_id)
             action_count += 1

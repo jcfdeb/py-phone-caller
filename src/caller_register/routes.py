@@ -21,6 +21,7 @@ from py_phone_caller_utils.web.readiness import (
 from caller_register.constants import (
     ACKNOWLEDGE_ERROR,
     CALL_REGISTER_APP_ROUTE_ACKNOWLEDGE,
+    CALL_REGISTER_APP_ROUTE_ESCALATE,
     CALL_REGISTER_APP_ROUTE_HEARD,
     CALL_REGISTER_APP_ROUTE_REGISTER_CALL,
     CALL_REGISTER_APP_ROUTE_VOICE_MESSAGE,
@@ -67,6 +68,8 @@ async def extract_registration_payload(request: web.Request) -> CallRegistration
     )
 
     lang = params.get("lang") or params.get("language")
+    raw_flow = params.get("call_flow")
+    call_flow = str(raw_flow).strip().lower() if raw_flow is not None and str(raw_flow).strip() != "" else None
 
     if not phone or not message or not asterisk_chan:
         logging.exception(
@@ -81,6 +84,7 @@ async def extract_registration_payload(request: web.Request) -> CallRegistration
         oncall=oncall,
         backup_callee=backup_callee,
         lang=str(lang).strip() if lang else None,
+        call_flow=call_flow,
     )
 
 
@@ -132,6 +136,36 @@ async def heard(
     return web.json_response({"status": 200})
 
 
+async def escalate(
+    request: web.Request, service: CallRegistrationService | None = None
+) -> web.Response:
+    """Handles GET/POST /escalate requests (DTMF '6') to scale alerts to the next on-call responder."""
+    srv = service or request.app.get("service") or CallRegistrationService()
+    params = await extract_params(request)
+    asterisk_chan = params.get("asterisk_chan")
+
+    if not asterisk_chan:
+        logging.exception(f"No 'asterisk_chan' parameter passed on: '{request.rel_url}'")
+        raise web.HTTPBadRequest(reason=ACKNOWLEDGE_ERROR)
+
+    result = await srv.escalate_channel(str(asterisk_chan))
+    if str(params.get("format", "")).strip().lower() == "text":
+        return web.Response(
+            text="ESCALATED" if result.escalated else "NO_BACKUP",
+            content_type="text/plain",
+        )
+
+    return web.json_response(
+        {
+            "status": 200,
+            "escalated": result.escalated,
+            "next_phone": result.next_phone,
+            "next_contact_name": result.next_contact_name,
+            "reason": result.reason,
+        }
+    )
+
+
 async def voice_message(
     request: web.Request, service: CallRegistrationService | None = None
 ) -> web.Response:
@@ -165,18 +199,29 @@ async def scheduled_call(
     message = params.get("message")
     scheduled_at_str = params.get("scheduled_at")
     lang = params.get("lang") or params.get("language")
+    raw_flow = params.get("call_flow")
+    call_flow = str(raw_flow).strip().lower() if raw_flow is not None and str(raw_flow).strip() != "" else None
 
     if not phone or not message or not scheduled_at_str:
         logging.exception(f"Missing required parameters on '{request.rel_url}'")
         raise web.HTTPBadRequest(reason=LOST_PARAMETERS_ERROR)
 
     try:
-        await srv.parse_and_schedule_call(
-            phone=str(phone),
-            message=str(message),
-            scheduled_at_str=str(scheduled_at_str),
-            lang=str(lang).strip() if lang else None,
-        )
+        try:
+            await srv.parse_and_schedule_call(
+                phone=str(phone),
+                message=str(message),
+                scheduled_at_str=str(scheduled_at_str),
+                lang=str(lang).strip() if lang else None,
+                call_flow=call_flow,
+            )
+        except TypeError:
+            await srv.parse_and_schedule_call(
+                phone=str(phone),
+                message=str(message),
+                scheduled_at_str=str(scheduled_at_str),
+                lang=str(lang).strip() if lang else None,
+            )
         return web.json_response({"status": 200})
     except InvalidScheduledDateError as err:
         logging.exception(f"Date conversion error: {err}")
@@ -197,6 +242,7 @@ async def root_catalog(request: web.Request) -> web.Response:
             f"POST /{CALL_REGISTER_SCHEDULED_CALL_APP_ROUTE}": "Records scheduled call (phone, message, scheduled_at, lang)",
             f"GET /{CALL_REGISTER_APP_ROUTE_ACKNOWLEDGE}": "Marks call as acknowledged (asterisk_chan)",
             f"GET /{CALL_REGISTER_APP_ROUTE_HEARD}": "Marks call as heard (asterisk_chan)",
+            f"GET /{CALL_REGISTER_APP_ROUTE_ESCALATE}": "Escalates advanced call flow to next on-call contact (asterisk_chan)",
             "GET /live": "Liveness health check",
             "GET /ready": "Readiness probe",
             "GET /metrics": "Prometheus telemetry metrics",
@@ -221,6 +267,8 @@ def setup_routes(app: web.Application, service: CallRegistrationService) -> None
     )
     app.router.add_route("GET", f"/{CALL_REGISTER_APP_ROUTE_ACKNOWLEDGE}", acknowledge)
     app.router.add_route("GET", f"/{CALL_REGISTER_APP_ROUTE_HEARD}", heard)
+    app.router.add_route("GET", f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}", escalate)
+    app.router.add_route("POST", f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}", escalate)
 
     registry = ReadinessRegistry("caller_register")
     registry.register("postgres_pool", check_database_pool)
@@ -253,6 +301,7 @@ def setup_routes(app: web.Application, service: CallRegistrationService) -> None
                                         "oncall": {"type": "boolean", "default": False},
                                         "backup_callee": {"type": "boolean", "default": False},
                                         "lang": {"type": "string", "example": "en"},
+                                        "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic"},
                                     },
                                     "required": ["phone", "message", "asterisk_chan"],
                                 }
@@ -292,6 +341,17 @@ def setup_routes(app: web.Application, service: CallRegistrationService) -> None
                     "responses": {"200": {"description": "Call acknowledged"}},
                 }
             },
+            f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}": {
+                "get": {
+                    "summary": "Escalate live call to next on-call responder (DTMF '6')",
+                    "description": "Closes current responder's cycle as escalated, skips responders already called for the active incident, and initiates a new retry cycle for the next available on-call contact. Returns ESCALATED or NO_BACKUP when format=text.",
+                    "parameters": [
+                        {"name": "asterisk_chan", "in": "query", "required": True, "schema": {"type": "string", "example": "1732660000.42"}},
+                        {"name": "format", "in": "query", "required": False, "schema": {"type": "string", "enum": ["json", "text"], "example": "text"}},
+                    ],
+                    "responses": {"200": {"description": "Escalation status (ESCALATED or NO_BACKUP / JSON)"}},
+                }
+            },
             f"/{CALL_REGISTER_SCHEDULED_CALL_APP_ROUTE}": {
                 "post": {
                     "summary": "Record future scheduled call",
@@ -306,6 +366,7 @@ def setup_routes(app: web.Application, service: CallRegistrationService) -> None
                                         "message": {"type": "string", "example": "Scheduled maintenance window starting in 15 minutes"},
                                         "scheduled_at": {"type": "string", "example": "2026-12-01 09:00:00"},
                                         "lang": {"type": "string", "example": "en"},
+                                        "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic"},
                                     },
                                     "required": ["phone", "message", "scheduled_at"],
                                 }

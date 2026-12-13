@@ -31,6 +31,7 @@ class ScheduledCalls(Table):
     inserted_at = Timestamp(default=TimestampNow())
     scheduled_at = Timestamp(default=TimestampNow())
     lang = Varchar(length=32, default="")
+    call_flow = Varchar(length=16, default="basic")
 
 
 class Users(Table):
@@ -76,6 +77,9 @@ class Calls(Table):
     backup_callee = Boolean(default=False)
     call_backup_callee_number_calls = SmallInt(default=0)
     lang = Varchar(length=32, default="")
+    call_flow = Varchar(length=16, default="basic")
+    escalated = Boolean(default=False)
+    escalated_to = Varchar(length=64, default="")
 
 
 class AddressBook(Table):

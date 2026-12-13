@@ -39,7 +39,7 @@ from asterisk_caller.schemas import (
     PlayAudioPayload,
     QueueCallPayload,
 )
-from asterisk_caller.services import AsteriskCallerService
+from asterisk_caller.services import AsteriskCallerService, normalize_call_flow
 
 
 def _resolve_service(service: AsteriskCallerService | None, app: web.Application) -> AsteriskCallerService:
@@ -68,12 +68,30 @@ async def extract_place_call_payload(request: web.Request) -> PlaceCallPayload:
 
     backup_callee = str(params.get("backup_callee", "false")).lower()
     lang = params.get("lang") or params.get("language")
+    raw_flow = params.get("call_flow")
+    call_flow: str | None = None
+    if raw_flow is not None and str(raw_flow).strip() != "":
+        try:
+            call_flow = normalize_call_flow(str(raw_flow), default_flow=None)
+        except ValueError as err:
+            raise web.HTTPBadRequest(reason=str(err)) from err
+
+    oncall_raw = params.get("oncall")
+    oncall_override: bool | None = None
+    if oncall_raw is not None:
+        oncall_override = (
+            oncall_raw
+            if isinstance(oncall_raw, bool)
+            else str(oncall_raw).strip().lower() in ("1", "true", "yes")
+        )
 
     return PlaceCallPayload(
         phone=str(phone),
         message=str(message),
         backup_callee=backup_callee,
         lang=str(lang).strip() if lang else None,
+        call_flow=call_flow,
+        oncall_override=oncall_override,
     )
 
 
@@ -87,11 +105,19 @@ async def extract_queue_call_payload(request: web.Request) -> QueueCallPayload:
         raise web.HTTPBadRequest(reason=ASTERISK_CALL_ERROR)
 
     lang = params.get("lang") or params.get("language")
+    raw_flow = params.get("call_flow")
+    call_flow: str | None = None
+    if raw_flow is not None and str(raw_flow).strip() != "":
+        try:
+            call_flow = normalize_call_flow(str(raw_flow), default_flow=None)
+        except ValueError as err:
+            raise web.HTTPBadRequest(reason=str(err)) from err
 
     return QueueCallPayload(
         phone=str(phone),
         message=str(message),
         lang=str(lang).strip() if lang else None,
+        call_flow=call_flow,
     )
 
 
@@ -256,6 +282,7 @@ def setup_routes(app: web.Application, service: AsteriskCallerService) -> None:
                                         "message": {"type": "string", "example": "Critical alert"},
                                         "backup_callee": {"type": "boolean", "default": False},
                                         "lang": {"type": "string", "example": "en"},
+                                        "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic", "description": "Dialplan flow ('basic' = 4 ACK; 'advanced' = 4 ACK, 5 Repeat, 6 Escalate)"},
                                     },
                                     "required": ["phone", "message"],
                                 }
@@ -278,6 +305,7 @@ def setup_routes(app: web.Application, service: AsteriskCallerService) -> None:
                                         "phone": {"type": "string", "example": "1000", "description": "Destination number, SIP extension, or 'oncall' alias"},
                                         "message": {"type": "string", "example": "Critical alert: PostgreSQL replication lag exceeded 30 seconds"},
                                         "lang": {"type": "string", "example": "en", "description": "Optional TTS language code"},
+                                        "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic", "description": "Dialplan flow ('basic' = 4 ACK; 'advanced' = 4 ACK, 5 Repeat, 6 Escalate)"},
                                     },
                                     "required": ["phone", "message"],
                                 }

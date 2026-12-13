@@ -35,12 +35,17 @@ asterisk_sip_bindaddr: "0.0.0.0:5060"
 # src/config/settings.toml.
 asterisk_context: "py-phone-caller"
 asterisk_extension: "3216"
+asterisk_call_flow_mode: "basic"
+asterisk_call_flow_max_repeats: 3
 
 # --- Custom Audio ---
 # These files must exist in roles/asterisk_py_phone_caller/files/sounds/
 custom_audio_files:
   - greeting-message.wav
   - press-4-for-acknowledgement.wav
+  - acknowledgement-extended.wav
+  - no-other-oncall-contact.wav
+  - escalating-to-next-contact.wav
 
 # RedHat fallback only: supply a trusted digest before downloading missing core sounds.
 asterisk_core_sounds_version: "1.6.1"

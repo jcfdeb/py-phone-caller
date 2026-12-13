@@ -19,6 +19,7 @@ class CallRegistrationPayload:
     oncall: bool = False
     backup_callee: bool = False
     lang: str | None = None
+    call_flow: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -50,3 +51,14 @@ class ScheduledCallPayload:
     inserted_at: datetime
     scheduled_at_utc: datetime
     lang: str | None = None
+    call_flow: str | None = None
+
+
+@dataclass(slots=True, frozen=True)
+class EscalationResult:
+    """Outcome of a DTMF '6' live escalation request for an active channel."""
+
+    escalated: bool
+    next_phone: str = ""
+    next_contact_name: str = ""
+    reason: str = ""

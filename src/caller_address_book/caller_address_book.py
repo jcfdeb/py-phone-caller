@@ -24,7 +24,9 @@ from py_phone_caller_utils.py_phone_caller_db.piccolo_conf import DB
 from py_phone_caller_utils.py_phone_caller_db.db_address_book import (
     add_contact,
     delete_contacts,
+    find_contacts_by_phone,
     get_on_call_contact,
+    get_on_call_contacts,
     modify_contact,
 )
 from py_phone_caller_utils.py_phone_caller_db.py_phone_caller_piccolo_app.tables import (
@@ -82,6 +84,8 @@ def _get_active_service() -> AddressBookService:
         modify_contact_fn=globals().get("modify_contact", modify_contact),
         delete_contacts_fn=globals().get("delete_contacts", delete_contacts),
         get_on_call_contact_fn=globals().get("get_on_call_contact", get_on_call_contact),
+        get_on_call_contacts_fn=globals().get("get_on_call_contacts", get_on_call_contacts),
+        find_contacts_by_phone_fn=globals().get("find_contacts_by_phone", find_contacts_by_phone),
         address_book_table=globals().get("AddressBook", AddressBook),
     )
 

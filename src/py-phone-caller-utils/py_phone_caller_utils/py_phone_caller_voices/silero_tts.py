@@ -3,6 +3,7 @@ import argparse
 import importlib.util
 import logging
 import os
+import re
 import sys
 import threading
 from pathlib import Path
@@ -14,6 +15,11 @@ try:
     import scipy.signal
 except ImportError:
     scipy = None
+
+try:
+    from num2words import num2words as _num2words
+except ImportError:
+    _num2words = None
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("silero_tts")
@@ -182,6 +188,79 @@ def resample_audio(audio_data: np.ndarray, original_rate: int, target_rate: int 
         return np.interp(new_indices, orig_indices, audio_data)
 
 
+_SILERO_N2W_LANG_MAP = {
+    "en": "en",
+    "ru": "ru",
+    "de": "de",
+    "es": "es",
+    "fr": "fr",
+    "indic": "hi",
+}
+
+_DECIMAL_SEPARATOR_WORDS = {
+    "en": "point",
+    "ru": "точка",
+    "de": "Punkt",
+    "es": "punto",
+    "fr": "point",
+    "hi": "दशमलव",
+}
+
+_FALLBACK_DIGITS = {
+    "0": "zero",
+    "1": "one",
+    "2": "two",
+    "3": "three",
+    "4": "four",
+    "5": "five",
+    "6": "six",
+    "7": "seven",
+    "8": "eight",
+    "9": "nine",
+}
+
+
+def _int_to_words(segment: str, n2w_lang: str) -> str:
+    if _num2words is not None:
+        try:
+            return str(_num2words(int(segment), lang=n2w_lang))
+        except Exception:
+            try:
+                return str(_num2words(int(segment), lang="en"))
+            except Exception:
+                pass
+    return " ".join(_FALLBACK_DIGITS.get(ch, ch) for ch in segment)
+
+
+def normalize_numbers_for_silero(text: str, lang: str = "en") -> str:
+    """Expand ASCII numerals into spoken words because Silero models strip digits 0-9."""
+    clean_lang = (lang or "en").lower().strip()
+    n2w_lang = _SILERO_N2W_LANG_MAP.get(clean_lang, "en")
+    point_word = _DECIMAL_SEPARATOR_WORDS.get(n2w_lang, "point")
+
+    def _replace_multi_dot(match: re.Match[str]) -> str:
+        return f" {point_word} ".join(_int_to_words(seg, n2w_lang) for seg in match.group(0).split("."))
+
+    def _replace_number(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if _num2words is not None:
+            try:
+                val = float(token) if "." in token else int(token)
+                return str(_num2words(val, lang=n2w_lang))
+            except Exception:
+                try:
+                    val = float(token) if "." in token else int(token)
+                    return str(_num2words(val, lang="en"))
+                except Exception:
+                    pass
+        if "." in token:
+            return f" {point_word} ".join(_int_to_words(seg, n2w_lang) for seg in token.split("."))
+        return _int_to_words(token, n2w_lang)
+
+    expanded = re.sub(r"\b\d+(?:\.\d+){2,}\b", _replace_multi_dot, text)
+    return re.sub(r"\b\d+(?:\.\d+)?\b", _replace_number, expanded)
+
+
 def text_to_speech_silero(
     message: str,
     output_path: str,
@@ -227,6 +306,7 @@ def text_to_speech_silero(
     # Silero native sample rates are 8000, 24000, 48000.
     native_sr = sample_rate if sample_rate in (8000, 24000, 48000) else 8000
 
+    normalized_message = normalize_numbers_for_silero(message, clean_lang)
     logger.info(
         f"Synthesizing Silero speech: lang={clean_lang}, speaker={target_speaker}, "
         f"native_sr={native_sr}, target_sr={sample_rate}, speed={speed}, device={actual_device}"
@@ -234,7 +314,7 @@ def text_to_speech_silero(
 
     try:
         audio = model.apply_tts(
-            text=message,
+            text=normalized_message,
             speaker=target_speaker,
             sample_rate=native_sr,
         )

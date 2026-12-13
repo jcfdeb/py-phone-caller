@@ -464,3 +464,129 @@ async def test_allocation_failed_does_not_trip_circuit_breaker(aiohttp_client, m
     assert ari_circuit_breaker.fail_counter == 0
 
 
+def test_normalize_call_flow():
+    from src.asterisk_caller.services import normalize_call_flow
+
+    assert normalize_call_flow(None, "basic") == "basic"
+    assert normalize_call_flow("", "advanced") == "advanced"
+    assert normalize_call_flow("ADVANCED", "basic") == "advanced"
+    assert normalize_call_flow("Basic", "advanced") == "basic"
+    with pytest.raises(ValueError, match="Unsupported call_flow"):
+        normalize_call_flow("invalid", "basic")
+
+
+@pytest.mark.asyncio
+async def test_place_call_advanced_flow_injects_ari_variables_and_registers_call(
+    aiohttp_client, monkeypatch
+):
+    from src.asterisk_caller.asterisk_caller import ari_circuit_breaker, init_app
+
+    ari_circuit_breaker.close()
+    captured_ari: list[dict[str, object]] = []
+    captured_reg: list[dict[str, str]] = []
+
+    mock_app = web.Application()
+
+    async def ari_channels(request):
+        raw_body = await request.read()
+        captured_ari.append(
+            {
+                "query": dict(request.query),
+                "json": await request.json() if raw_body else None,
+            }
+        )
+        return web.json_response({"id": "chan-adv-01"}, status=200)
+
+    async def register_call(request):
+        captured_reg.append(dict(request.query))
+        return web.json_response({"status": 200}, status=200)
+
+    mock_app.router.add_route("POST", "/ari/channels", ari_channels)
+    mock_app.router.add_route("POST", "/register_call", register_call)
+    mock_srv = await aiohttp_client(mock_app)
+    base_url = str(mock_srv.make_url("")).rstrip("/")
+
+    monkeypatch.setenv("PPC_PREWARM_AUDIO", "0")
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_URL", base_url)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_ARI_CHANNELS", "ari/channels")
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.CALL_REGISTER_URL", base_url)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.CALL_REGISTER_APP_ROUTE_REGISTER_CALL", "register_call")
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    resp = await caller_client.post(
+        "/place_call",
+        json={
+            "phone": "1001",
+            "message": "Advanced test alert",
+            "call_flow": "advanced",
+            "oncall": True,
+        },
+    )
+    assert resp.status == 200
+    assert len(captured_ari) == 1
+    assert captured_ari[0]["json"] == {
+        "variables": {"PPC_CALL_FLOW": "advanced", "PPC_MAX_REPEATS": "3"}
+    }
+    assert len(captured_reg) == 1
+    assert captured_reg[0]["call_flow"] == "advanced"
+    assert captured_reg[0]["oncall"] == "true"
+
+
+@pytest.mark.asyncio
+async def test_place_call_default_basic_flow_leaves_ari_body_empty(
+    aiohttp_client, monkeypatch
+):
+    from src.asterisk_caller.asterisk_caller import ari_circuit_breaker, init_app
+
+    ari_circuit_breaker.close()
+    captured_ari: list[bytes] = []
+
+    mock_app = web.Application()
+
+    async def ari_channels(request):
+        captured_ari.append(await request.read())
+        return web.json_response({"id": "chan-basic-01"}, status=200)
+
+    async def register_call(request):
+        return web.json_response({"status": 200}, status=200)
+
+    mock_app.router.add_route("POST", "/ari/channels", ari_channels)
+    mock_app.router.add_route("POST", "/register_call", register_call)
+    mock_srv = await aiohttp_client(mock_app)
+    base_url = str(mock_srv.make_url("")).rstrip("/")
+
+    monkeypatch.setenv("PPC_PREWARM_AUDIO", "0")
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_URL", base_url)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_ARI_CHANNELS", "ari/channels")
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.CALL_REGISTER_URL", base_url)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.CALL_REGISTER_APP_ROUTE_REGISTER_CALL", "register_call")
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.CALL_FLOW_MODE", "basic")
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    resp = await caller_client.post(
+        "/place_call",
+        json={"phone": "1000", "message": "Basic test alert"},
+    )
+    assert resp.status == 200
+    assert captured_ari == [b""]
+
+
+@pytest.mark.asyncio
+async def test_place_call_invalid_call_flow_returns_400(aiohttp_client):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    resp = await caller_client.post(
+        "/place_call",
+        json={"phone": "1000", "message": "Invalid flow", "call_flow": "bogus"},
+    )
+    assert resp.status == 400
+
+
+

@@ -34,6 +34,8 @@ from asterisk_caller.constants import (
     CALL_REGISTER_URL,
     CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACT,
     CALLER_ADDRESS_BOOK_URL,
+    CALL_FLOW_MAX_REPEATS,
+    CALL_FLOW_MODE,
     CLIENT_TIMEOUT_TOTAL,
     GENERATE_AUDIO_APP_ROUTE,
     GENERATE_AUDIO_URL,
@@ -65,6 +67,15 @@ def format_phone(phone: str) -> str:
     if isinstance(phone, str) and phone.startswith("+"):
         return "00" + phone[1:]
     return phone
+
+
+def normalize_call_flow(flow: str | None, default_flow: str | None = "basic") -> str:
+    """Validate and normalize the dialplan call flow mode ('basic' or 'advanced')."""
+    candidate = flow if (flow is not None and str(flow).strip() != "") else default_flow
+    normalized = str(candidate or "basic").strip().lower()
+    if normalized not in ("basic", "advanced"):
+        raise ValueError(f"Unsupported call_flow '{flow}'; expected 'basic' or 'advanced'.")
+    return normalized
 
 
 async def resolve_oncall_phone(
@@ -158,6 +169,8 @@ class AsteriskCallerService:
         audio_service_url: str = GENERATE_AUDIO_URL,
         audio_folder: str = SERVING_AUDIO_FOLDER,
         timeout_total: float = CLIENT_TIMEOUT_TOTAL,
+        call_flow_mode: str = CALL_FLOW_MODE,
+        max_repeats: int = CALL_FLOW_MAX_REPEATS,
     ) -> None:
         self.ari_client = ari_client
         self.asterisk_url = asterisk_url
@@ -171,7 +184,15 @@ class AsteriskCallerService:
         self.audio_folder = audio_folder
         self.audio_app_route = GENERATE_AUDIO_APP_ROUTE
         self.timeout_total = timeout_total
+        self.call_flow_mode = call_flow_mode
+        self.max_repeats = max(1, int(max_repeats))
         self._background_tasks: set[asyncio.Task[Any]] = set()
+
+    @property
+    def current_call_flow_mode(self) -> str:
+        mod = sys.modules.get("src.asterisk_caller.asterisk_caller") or sys.modules.get("asterisk_caller.asterisk_caller")
+        raw = getattr(mod, "CALL_FLOW_MODE", self.call_flow_mode) if mod else self.call_flow_mode
+        return str(raw or "basic").strip().lower()
 
     @property
     def current_asterisk_url(self) -> str:
@@ -241,6 +262,8 @@ class AsteriskCallerService:
         headers: dict[str, str],
         backup_callee: str = "false",
         lang: str | None = None,
+        call_flow: str | None = None,
+        oncall_override: bool | None = None,
     ) -> ClientResponse:
         """Originates an ARI call and immediately records it with the call_register service.
 
@@ -252,6 +275,8 @@ class AsteriskCallerService:
             headers: Authorization headers.
             backup_callee: Backup callee flag.
             lang: Optional target voice language code.
+            call_flow: Optional dialplan flow override ('basic' or 'advanced').
+            oncall_override: Explicit boolean override marking a resolved direct target as an on-call shift call.
 
         Returns:
             ClientResponse: Response from Asterisk ARI.
@@ -260,10 +285,22 @@ class AsteriskCallerService:
             web.HTTPServiceUnavailable: If circuit breaker is open.
             web.HTTPBadRequest: If PBX or call register connection fails.
         """
-        oncall = "true" if phone.lower() == "oncall" else "false"
+        is_oncall = phone.lower() == "oncall" or bool(oncall_override)
+        oncall = "true" if is_oncall else "false"
+        effective_flow = normalize_call_flow(call_flow, self.current_call_flow_mode)
+        ari_variables: dict[str, str] | None = None
+        if effective_flow == "advanced":
+            ari_variables = {
+                "PPC_CALL_FLOW": "advanced",
+                "PPC_MAX_REPEATS": str(self.max_repeats),
+            }
+        elif self.current_call_flow_mode != "basic":
+            ari_variables = {"PPC_CALL_FLOW": "basic"}
 
         try:
-            call_resp = await self.ari_client.originate_channel(asterisk_call_init, headers)
+            call_resp = await self.ari_client.originate_channel(
+                asterisk_call_init, headers, variables=ari_variables
+            )
         except CircuitBreakerOpenError as err:
             raise web.HTTPServiceUnavailable(
                 reason="Asterisk ARI Circuit Breaker OPEN (PBX outage)",
@@ -296,6 +333,8 @@ class AsteriskCallerService:
             if lang:
                 reg_params["lang"] = lang
                 reg_params["language"] = lang
+            if call_flow is not None or effective_flow == "advanced":
+                reg_params["call_flow"] = effective_flow
 
             async with session_cls(
                 timeout=ClientTimeout(total=self.timeout_total)
@@ -343,13 +382,15 @@ class AsteriskCallerService:
             headers,
             payload.backup_callee,
             lang=payload.lang,
+            call_flow=payload.call_flow,
+            oncall_override=payload.oncall_override,
         )
 
     def enqueue_call(self, payload: QueueCallPayload, queue: Any = None) -> None:
         """Puts a call item onto the multiprocessing queue for worker execution.
 
         Args:
-            payload: Queue item with phone, message, and optional lang.
+            payload: Queue item with phone, message, and optional lang/call_flow.
             queue: The worker queue.
         """
         mod = sys.modules.get("src.asterisk_caller.asterisk_caller") or sys.modules.get("asterisk_caller.asterisk_caller")
@@ -357,6 +398,8 @@ class AsteriskCallerService:
         data = {"phone": payload.phone, "message": payload.message}
         if payload.lang:
             data["lang"] = payload.lang
+        if payload.call_flow:
+            data["call_flow"] = payload.call_flow
         target_queue.put_nowait(data)
 
     async def play_audio_to_channel(self, payload: PlayAudioPayload) -> int:
@@ -438,18 +481,24 @@ def manage_call_queue(
         phone = call_payload.get("phone")
         message = call_payload.get("message")
         lang = call_payload.get("lang")
+        call_flow = call_payload.get("call_flow")
 
         async def _call() -> None:
+            kwargs: dict[str, Any] = {}
+            if lang:
+                kwargs["lang"] = lang
+            if call_flow:
+                kwargs["call_flow"] = call_flow
             if call_start_fn is not None:
                 try:
-                    await call_start_fn(phone, message, lang=lang)
+                    await call_start_fn(phone, message, **kwargs)
                 except TypeError:
                     await call_start_fn(phone, message)
             else:
                 caller_mod = sys.modules.get("src.asterisk_caller.asterisk_caller") or sys.modules.get("asterisk_caller.asterisk_caller")
                 if caller_mod and hasattr(caller_mod, "asterisk_call_start"):
                     try:
-                        await caller_mod.asterisk_call_start(phone, message, lang=lang)
+                        await caller_mod.asterisk_call_start(phone, message, **kwargs)
                     except TypeError:
                         await caller_mod.asterisk_call_start(phone, message)
 

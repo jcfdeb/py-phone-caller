@@ -27,6 +27,23 @@ py_phone_caller_config_overrides:
   queue:
     queue_host: "127.0.0.1"
     queue_url: "redis://127.0.0.1:6379/7"
+  generate_audio:
+    tts_engine: "piper_tts"
+    facebook_mms_language_code: "eng"
+    facebook_mms_num2words_language_code: "en"
+    kokoro_lang: "en"
+    preload:
+      facebook_mms:
+        - "eng"
+        - "spa"
+      piper_tts:
+        - "it_IT"
+        - "en_US"
+      kokoro_tts:
+        - "default"
+      silero_tts:
+        - "en"
+        - "ru"
 
 # --- Reverse proxy -----------------------------------------------------------
 # This host already runs Nginx Proxy Manager (rootless Podman, published on
@@ -123,3 +140,12 @@ py_phone_caller_gateway_dashboard_port: 9001
 
 # Do not open internal container ports to the public WAN; Apache forwards :443 -> :9080
 py_phone_caller_gateway_firewall_ports: []
+
+# --- Toolchain & Container Image Pins (aligned with stage openalert host) ---
+py_phone_caller_python_version: "3.14.4"
+py_phone_caller_uv_version: "0.12.12"
+py_phone_caller_uv_installer_checksum: "sha256:f4f45f7f5f213d96efc1978b8772b2c037d495d9161ffa7468f8167c6b031033"
+py_phone_caller_etcd_image: "quay.io/coreos/etcd@sha256:8429758911821e36a15e2fe6ae75cfd563a501c97af0b3d119c74921f5fb6f19"
+py_phone_caller_apisix_image: "docker.io/apache/apisix@sha256:4f58c405ddfddb97f65c6c68038fa3204af5b641bfc495584181a2552c90dab8"
+py_phone_caller_apisix_dashboard_image: "docker.io/apache/apisix-dashboard@sha256:b5fafc11b76f998269375192ac33efc992d72aa69bfd7f3eb2ca377906cdbb6d"
+py_phone_caller_keycloak_image: "quay.io/keycloak/keycloak@sha256:b0f60d489d51c5d113390bdf5461d4c06e6051be026c05549f2e1e10ec352bcc"

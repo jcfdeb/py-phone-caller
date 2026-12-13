@@ -7,9 +7,11 @@ state transitions.
 """
 
 from datetime import UTC, datetime, timedelta
+import asyncio
 import logging
 import sys
 from typing import Any
+from aiohttp import ClientSession, ClientTimeout
 import pytz
 from dateutil import parser
 
@@ -18,9 +20,14 @@ from py_phone_caller_utils.checksums import (
     gen_msg_chk_sum,
     gen_unique_chk_sum,
 )
+from py_phone_caller_utils.py_phone_caller_db import db_address_book as default_db_address_book
 from py_phone_caller_utils.py_phone_caller_db import db_caller_register as default_db_register
 from py_phone_caller_utils.py_phone_caller_db import db_scheduled_calls as default_db_scheduled
 from caller_register.constants import (
+    ASTERISK_CALL_APP_ROUTE_PLACE_CALL,
+    ASTERISK_CALL_URL,
+    CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS,
+    CALLER_ADDRESS_BOOK_URL,
     LOCAL_TIMEZONE,
     SECONDS_TO_FORGET,
     TIMES_TO_DIAL,
@@ -31,6 +38,7 @@ from caller_register.exceptions import (
 from caller_register.schemas import (
     CallChecksums,
     CallRegistrationPayload,
+    EscalationResult,
     ScheduledCallPayload,
     VoiceMessagePayload,
 )
@@ -48,6 +56,8 @@ class DatabaseAdapter:
             return getattr(default_db_register, name)
         if hasattr(default_db_scheduled, name):
             return getattr(default_db_scheduled, name)
+        if hasattr(default_db_address_book, name):
+            return getattr(default_db_address_book, name)
         raise AttributeError(f"DatabaseAdapter has no attribute '{name}'")
 
 
@@ -65,6 +75,7 @@ class CallRegistrationService:
         self.times_to_dial = times_to_dial
         self.local_timezone = local_timezone
         self.db = db or DatabaseAdapter()
+        self._background_tasks: set[asyncio.Task[Any]] = set()
 
     async def compute_checksums(self, phone: str, message: str) -> CallChecksums:
         """Computes call, message, and unique hash checksums with UTC timestamp.
@@ -120,20 +131,40 @@ class CallRegistrationService:
         """
         logging.info(f"No active call cycles for '{payload.phone}' with message '{payload.message}'.")
         try:
-            await self.db.insert_into_db(
-                payload.phone,
-                payload.message,
-                payload.asterisk_chan,
-                checksums.msg_chk_sum,
-                checksums.call_chk_sum,
-                checksums.unique_chk_sum,
-                checksums.first_dial,
-                self.seconds_to_forget,
-                self.times_to_dial,
-                oncall=payload.oncall,
-                backup_callee=payload.backup_callee,
-                lang=payload.lang or "",
-            )
+            insert_kwargs: dict[str, Any] = {
+                "oncall": payload.oncall,
+                "backup_callee": payload.backup_callee,
+                "lang": payload.lang or "",
+            }
+            if payload.call_flow:
+                insert_kwargs["call_flow"] = payload.call_flow
+            try:
+                await self.db.insert_into_db(
+                    payload.phone,
+                    payload.message,
+                    payload.asterisk_chan,
+                    checksums.msg_chk_sum,
+                    checksums.call_chk_sum,
+                    checksums.unique_chk_sum,
+                    checksums.first_dial,
+                    self.seconds_to_forget,
+                    self.times_to_dial,
+                    **insert_kwargs,
+                )
+            except TypeError:
+                insert_kwargs.pop("call_flow", None)
+                await self.db.insert_into_db(
+                    payload.phone,
+                    payload.message,
+                    payload.asterisk_chan,
+                    checksums.msg_chk_sum,
+                    checksums.call_chk_sum,
+                    checksums.unique_chk_sum,
+                    checksums.first_dial,
+                    self.seconds_to_forget,
+                    self.times_to_dial,
+                    **insert_kwargs,
+                )
         except Exception as err:
             logging.exception(
                 f"Error creating initial DB record for phone={payload.phone} message={payload.message}: {err}"
@@ -188,33 +219,66 @@ class CallRegistrationService:
                 current_dialed_times = await self.db.get_dialed_times(
                     self.seconds_to_forget, checksums.call_chk_sum
                 )
-                await self.db.update_the_call_db_record(
-                    checksums.call_chk_sum,
-                    current_call_id,
-                    current_dialed_times,
-                    payload.asterisk_chan,
-                    payload.phone,
-                    payload.message,
-                    lang=payload.lang,
-                )
+                update_kwargs: dict[str, Any] = {"lang": payload.lang}
+                if payload.call_flow:
+                    update_kwargs["call_flow"] = payload.call_flow
+                try:
+                    await self.db.update_the_call_db_record(
+                        checksums.call_chk_sum,
+                        current_call_id,
+                        current_dialed_times,
+                        payload.asterisk_chan,
+                        payload.phone,
+                        payload.message,
+                        **update_kwargs,
+                    )
+                except TypeError:
+                    update_kwargs.pop("call_flow", None)
+                    await self.db.update_the_call_db_record(
+                        checksums.call_chk_sum,
+                        current_call_id,
+                        current_dialed_times,
+                        payload.asterisk_chan,
+                        payload.phone,
+                        payload.message,
+                        **update_kwargs,
+                    )
                 return
             except Exception as err:
                 logging.info(
                     f"Update failed, fallback creating new record for phone={payload.phone}: {err}"
                 )
 
-        await self.db.insert_into_db(
-            payload.phone,
-            payload.message,
-            payload.asterisk_chan,
-            checksums.msg_chk_sum,
-            checksums.call_chk_sum,
-            checksums.unique_chk_sum,
-            checksums.first_dial,
-            self.seconds_to_forget,
-            self.times_to_dial,
-            lang=payload.lang or "",
-        )
+        fallback_kwargs: dict[str, Any] = {"lang": payload.lang or ""}
+        if payload.call_flow:
+            fallback_kwargs["call_flow"] = payload.call_flow
+        try:
+            await self.db.insert_into_db(
+                payload.phone,
+                payload.message,
+                payload.asterisk_chan,
+                checksums.msg_chk_sum,
+                checksums.call_chk_sum,
+                checksums.unique_chk_sum,
+                checksums.first_dial,
+                self.seconds_to_forget,
+                self.times_to_dial,
+                **fallback_kwargs,
+            )
+        except TypeError:
+            fallback_kwargs.pop("call_flow", None)
+            await self.db.insert_into_db(
+                payload.phone,
+                payload.message,
+                payload.asterisk_chan,
+                checksums.msg_chk_sum,
+                checksums.call_chk_sum,
+                checksums.unique_chk_sum,
+                checksums.first_dial,
+                self.seconds_to_forget,
+                self.times_to_dial,
+                **fallback_kwargs,
+            )
 
     async def process_call_registration(self, payload: CallRegistrationPayload) -> None:
         """Processes an incoming call registration request through the state machine.
@@ -298,7 +362,12 @@ class CallRegistrationService:
             return VoiceMessagePayload(message="", msg_chk_sum="", lang=None)
 
     async def parse_and_schedule_call(
-        self, phone: str, message: str, scheduled_at_str: str, lang: str | None = None
+        self,
+        phone: str,
+        message: str,
+        scheduled_at_str: str,
+        lang: str | None = None,
+        call_flow: str | None = None,
     ) -> ScheduledCallPayload:
         """Parses scheduled time, converts to UTC, and stores scheduled call record.
 
@@ -307,12 +376,14 @@ class CallRegistrationService:
             message: Message text.
             scheduled_at_str: Date/time string in local timezone format.
             lang: Optional target voice language code.
+            call_flow: Optional dialplan flow mode ('basic' or 'advanced').
 
         Returns:
             ScheduledCallPayload: Recorded schedule details.
 
         Raises:
-            InvalidScheduledDateError: If the date cannot be parsed or localized.\n        """
+            InvalidScheduledDateError: If the date cannot be parsed or localized.
+        """
         try:
             scheduled_at = parser.parse(scheduled_at_str)
             tz = pytz.timezone(self.local_timezone)
@@ -330,15 +401,23 @@ class CallRegistrationService:
         call_chk_sum = await gen_call_chk_sum(phone, message)
         inserted_at = datetime.now(UTC).replace(tzinfo=None)
 
+        sched_kwargs: dict[str, Any] = {"lang": lang or ""}
+        if call_flow:
+            sched_kwargs["call_flow"] = call_flow
         try:
             await self.db.insert_scheduled_call(
-                phone, message, call_chk_sum, inserted_at, scheduled_at_utc, lang=lang or ""
+                phone, message, call_chk_sum, inserted_at, scheduled_at_utc, **sched_kwargs
             )
         except TypeError:
-            # Fallback for mock objects without lang parameter
-            await self.db.insert_scheduled_call(
-                phone, message, call_chk_sum, inserted_at, scheduled_at_utc
-            )
+            try:
+                sched_kwargs.pop("call_flow", None)
+                await self.db.insert_scheduled_call(
+                    phone, message, call_chk_sum, inserted_at, scheduled_at_utc, **sched_kwargs
+                )
+            except TypeError:
+                await self.db.insert_scheduled_call(
+                    phone, message, call_chk_sum, inserted_at, scheduled_at_utc
+                )
 
         return ScheduledCallPayload(
             phone=phone,
@@ -347,4 +426,168 @@ class CallRegistrationService:
             inserted_at=inserted_at,
             scheduled_at_utc=scheduled_at_utc,
             lang=lang,
+            call_flow=call_flow,
+        )
+
+    async def _fetch_on_call_contacts(self) -> list[dict[str, Any]]:
+        """Fetches active on-call contacts via caller_address_book HTTP API, with DB fallback."""
+        legacy_mod = sys.modules.get("src.caller_register.caller_register") or sys.modules.get("caller_register.caller_register")
+        base_url = (getattr(legacy_mod, "CALLER_ADDRESS_BOOK_URL", None) if legacy_mod else None) or CALLER_ADDRESS_BOOK_URL
+        route = (
+            (getattr(legacy_mod, "CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS", None) if legacy_mod else None)
+            or CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS
+        )
+        url = f"{str(base_url).rstrip('/')}/{str(route).lstrip('/')}"
+
+        try:
+            async with ClientSession(timeout=ClientTimeout(total=5.0)) as session:
+                async with session.get(url) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        contacts = data.get("contacts") if isinstance(data, dict) else None
+                        if isinstance(contacts, list):
+                            return contacts
+        except Exception as err:
+            logging.debug(f"Address book HTTP lookup failed ({url}): {err}; falling back to DB")
+
+        try:
+            rows = await self.db.get_on_call_contacts()
+            return list(rows or [])
+        except Exception as err:
+            logging.error(f"Failed fetching on-call contacts from DB fallback: {err}")
+            return []
+
+    async def _dispatch_escalated_call(
+        self,
+        next_phone: str,
+        message: str,
+        lang: str | None,
+        call_flow: str | None,
+    ) -> None:
+        """Calls asterisk_caller POST /place_call to start a fresh retry cycle for the next on-call contact."""
+        legacy_mod = sys.modules.get("src.caller_register.caller_register") or sys.modules.get("caller_register.caller_register")
+        base_url = (getattr(legacy_mod, "ASTERISK_CALL_URL", None) if legacy_mod else None) or ASTERISK_CALL_URL
+        route = (
+            (getattr(legacy_mod, "ASTERISK_CALL_APP_ROUTE_PLACE_CALL", None) if legacy_mod else None)
+            or ASTERISK_CALL_APP_ROUTE_PLACE_CALL
+        )
+        url = f"{str(base_url).rstrip('/')}/{str(route).lstrip('/')}"
+        payload: dict[str, Any] = {
+            "phone": next_phone,
+            "message": message,
+            "oncall": True,
+            "backup_callee": False,
+            "call_flow": call_flow or "advanced",
+        }
+        if lang:
+            payload["lang"] = lang
+
+        try:
+            async with ClientSession(timeout=ClientTimeout(total=15.0)) as session:
+                async with session.post(url, json=payload) as resp:
+                    if resp.status >= 400:
+                        body = await resp.text()
+                        logging.error(
+                            f"Escalation dispatch to '{next_phone}' failed with HTTP {resp.status}: {body[:200]}"
+                        )
+                    else:
+                        logging.info(f"Escalated call dispatched to '{next_phone}' (HTTP {resp.status})")
+        except Exception as err:
+            logging.error(f"Failed dispatching escalated call to '{next_phone}': {err}")
+
+    def _schedule_escalated_call(
+        self,
+        next_phone: str,
+        message: str,
+        lang: str | None,
+        call_flow: str | None,
+    ) -> None:
+        """Schedules the next responder's call asynchronously so /escalate returns immediately to Asterisk."""
+        try:
+            task = asyncio.create_task(
+                self._dispatch_escalated_call(next_phone, message, lang, call_flow)
+            )
+            self._background_tasks.add(task)
+            task.add_done_callback(self._background_tasks.discard)
+        except RuntimeError:
+            pass
+
+    async def escalate_channel(self, asterisk_chan: str) -> EscalationResult:
+        """Handles DTMF '6' live escalation to the next untried active on-call responder."""
+        ctx = await self.db.get_call_context_by_channel(asterisk_chan)
+        if not ctx or ctx.get("cycle_done"):
+            return EscalationResult(escalated=False, reason="call_not_active")
+
+        msg_chk_sum = str(ctx.get("msg_chk_sum") or "")
+        seconds_to_forget = int(ctx.get("seconds_to_forget") or self.seconds_to_forget or 180)
+        window_seconds = max(seconds_to_forget * 4, 3600)
+
+        contacts = await self._fetch_on_call_contacts()
+        if not contacts:
+            return EscalationResult(escalated=False, reason="no_other_oncall_contact")
+
+        if hasattr(self.db, "get_active_incident_escalation_state"):
+            tried_raw, escalations_by_phone = await self.db.get_active_incident_escalation_state(
+                msg_chk_sum, window_seconds
+            )
+            tried_phones = set(tried_raw)
+        else:
+            tried_phones = set(await self.db.get_active_incident_phones(msg_chk_sum, window_seconds))
+            escalations_by_phone = {}
+
+        tried_phones = {
+            norm
+            for p in tried_phones
+            if (norm := default_db_register.normalize_phone_digits(p))
+        }
+        current_norm = default_db_register.normalize_phone_digits(ctx.get("phone"))
+        if current_norm:
+            tried_phones.add(current_norm)
+
+        selected_contact: dict[str, Any] | None = None
+        for contact in contacts:
+            candidate_phone = str(contact.get("phone_number") or "").strip()
+            candidate_norm = default_db_register.normalize_phone_digits(candidate_phone)
+            if candidate_phone and candidate_norm and candidate_norm not in tried_phones:
+                selected_contact = contact
+                break
+
+        # Support multiple active on-call roster entries sharing the same phone number (e.g. stage testing).
+        if selected_contact is None and current_norm:
+            same_phone_contacts = [
+                c
+                for c in contacts
+                if default_db_register.normalize_phone_digits(c.get("phone_number")) == current_norm
+            ]
+            used_escalations = int(escalations_by_phone.get(current_norm, 0))
+            if used_escalations + 1 < len(same_phone_contacts):
+                selected_contact = same_phone_contacts[used_escalations + 1]
+
+        if not selected_contact:
+            logging.info(
+                f"No remaining untried on-call contacts for channel '{asterisk_chan}' (msg_chk_sum={msg_chk_sum})."
+            )
+            return EscalationResult(escalated=False, reason="no_other_oncall_contact")
+
+        next_phone = str(selected_contact.get("phone_number") or "").strip()
+        next_name = (
+            f"{selected_contact.get('name', '')} {selected_contact.get('surname', '')}".strip()
+            or next_phone
+        )
+
+        marked = await self.db.mark_call_escalated(asterisk_chan, next_phone)
+        if not marked:
+            return EscalationResult(escalated=False, reason="call_not_active")
+
+        self._schedule_escalated_call(
+            next_phone=next_phone,
+            message=str(ctx.get("message") or ""),
+            lang=str(ctx.get("lang") or "").strip() or None,
+            call_flow=str(ctx.get("call_flow") or "advanced").strip() or "advanced",
+        )
+        return EscalationResult(
+            escalated=True,
+            next_phone=next_phone,
+            next_contact_name=next_name,
+            reason="escalated",
         )

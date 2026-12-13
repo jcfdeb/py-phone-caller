@@ -74,10 +74,12 @@ class WebhookPayload:
     Attributes:
         alerts: Sequence of parsed PrometheusAlert instances.
         receiver: Target Alertmanager receiver name.
+        call_flow: Optional alerting call flow override ('basic' or 'advanced').
     """
 
     alerts: Sequence[PrometheusAlert]
     receiver: str = ""
+    call_flow: str | None = None
 
     @property
     def firing_descriptions(self) -> list[str]:
@@ -107,9 +109,18 @@ class WebhookPayload:
         parsed_alerts = [
             PrometheusAlert.from_dict(a) for a in raw_alerts if isinstance(a, dict)
         ]
+        raw_flow = data.get("call_flow")
+        if not raw_flow:
+            for alert in parsed_alerts:
+                if alert.is_firing:
+                    raw_flow = alert.labels.get("call_flow") or alert.annotations.get("call_flow")
+                    if raw_flow:
+                        break
+        call_flow = str(raw_flow).strip().lower() if raw_flow else None
         return cls(
             alerts=parsed_alerts,
             receiver=str(data.get("receiver") or ""),
+            call_flow=call_flow,
         )
 
 

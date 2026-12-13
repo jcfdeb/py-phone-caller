@@ -19,6 +19,7 @@ import asyncio
 from .constants import (
     CALLER_ADDR_BOOK_BASE,
     ROUTE_ADD,
+    ROUTE_CHECK_PHONE,
     ROUTE_MODIFY,
     ROUTE_DELETE,
     SERVICE_EXPORT,
@@ -27,7 +28,10 @@ from .constants import (
 from py_phone_caller_utils.py_phone_caller_db.py_phone_caller_piccolo_app.tables import (
     AddressBook,
 )
-from py_phone_caller_utils.py_phone_caller_db.db_address_book import modify_contact
+from py_phone_caller_utils.py_phone_caller_db.db_address_book import (
+    modify_contact,
+    normalize_phone_key,
+)
 
 
 address_book_blueprint = Blueprint(
@@ -109,6 +113,16 @@ async def address_book():
         rows.sort(key=lambda r: 1 if r.get("enabled") else 0, reverse=reverse)
     else:  # created_time
         rows.sort(key=lambda r: r.get("created_time") or "", reverse=reverse)
+
+    # Single O(N) pass over already-loaded table rows to tag shared phone numbers cleanly.
+    phone_counts: dict[str, int] = {}
+    for row in rows:
+        key = normalize_phone_key(row.get("phone_number"))
+        if key:
+            phone_counts[key] = phone_counts.get(key, 0) + 1
+    for row in rows:
+        key = normalize_phone_key(row.get("phone_number"))
+        row["shared_phone_count"] = phone_counts.get(key, 0) if key else 0
 
     return render_template(
         "address_book.html",
@@ -687,6 +701,32 @@ async def import_contacts_csv():
         return jsonify(data), resp.status_code
     except Exception as e:
         return jsonify({"status": 500, "message": str(e)}), 500
+
+
+@address_book_blueprint.route("/address_book/api/check_phone", methods=["GET"])
+@login_required
+def api_check_duplicate_phone():
+    """Fast indexed check returning contacts sharing the provided phone number."""
+    phone = (request.args.get("phone") or "").strip()
+    exclude_id = (request.args.get("exclude_id") or "").strip()
+    if len(normalize_phone_key(phone)) < 3:
+        return jsonify({"duplicate": False, "count": 0, "matches": []}), 200
+
+    params = {"phone": phone}
+    if exclude_id:
+        params["exclude_id"] = exclude_id
+
+    try:
+        resp = requests.get(
+            f"{CALLER_ADDR_BOOK_BASE}/{ROUTE_CHECK_PHONE}",
+            params=params,
+            timeout=3,
+        )
+        if resp.ok and resp.content:
+            return jsonify(resp.json()), 200
+    except Exception:
+        pass
+    return jsonify({"duplicate": False, "count": 0, "matches": []}), 200
 
 
 @address_book_blueprint.route("/address_book/api/add", methods=["POST"])

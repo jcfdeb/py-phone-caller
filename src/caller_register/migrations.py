@@ -155,18 +155,22 @@ async def repair_existing_schema() -> bool:
                 ADD COLUMN IF NOT EXISTS call_backup_callee_number_calls smallint DEFAULT 0 NOT NULL,
                 ADD COLUMN IF NOT EXISTS oncall boolean DEFAULT false NOT NULL,
                 ADD COLUMN IF NOT EXISTS backup_callee boolean DEFAULT false NOT NULL,
-                ADD COLUMN IF NOT EXISTS lang varchar(32) DEFAULT '' NOT NULL;
+                ADD COLUMN IF NOT EXISTS lang varchar(32) DEFAULT '' NOT NULL,
+                ADD COLUMN IF NOT EXISTS call_flow varchar(16) DEFAULT 'basic' NOT NULL,
+                ADD COLUMN IF NOT EXISTS escalated boolean DEFAULT false NOT NULL,
+                ADD COLUMN IF NOT EXISTS escalated_to varchar(64) DEFAULT '' NOT NULL;
             """
         )
-        logging.info("Ensured legacy Calls table contains backup, oncall, and lang columns")
+        logging.info("Ensured legacy Calls table contains backup, oncall, lang, call_flow, and escalation columns")
 
         await DB.run_ddl(
             """
             ALTER TABLE scheduled_calls
-                ADD COLUMN IF NOT EXISTS lang varchar(32) DEFAULT '' NOT NULL;
+                ADD COLUMN IF NOT EXISTS lang varchar(32) DEFAULT '' NOT NULL,
+                ADD COLUMN IF NOT EXISTS call_flow varchar(16) DEFAULT 'basic' NOT NULL;
             """
         )
-        logging.info("Ensured ScheduledCalls table contains lang column")
+        logging.info("Ensured ScheduledCalls table contains lang and call_flow columns")
 
         await DB.run_ddl(
             """
@@ -206,6 +210,11 @@ async def repair_existing_schema() -> bool:
             """
         )
         logging.info("Ensured DeadLetterQueue table exists")
+
+        await DB.run_ddl(
+            "CREATE INDEX IF NOT EXISTS idx_address_book_phone_number ON address_book (phone_number);"
+        )
+        logging.info("Ensured B-tree index idx_address_book_phone_number exists on address_book")
         return True
     except Exception as err:
         logging.error(f"Error repairing existing database schema: {err}")

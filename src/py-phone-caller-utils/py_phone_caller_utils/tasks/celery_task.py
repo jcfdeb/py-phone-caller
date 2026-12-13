@@ -61,6 +61,9 @@ def do_this_call(self, phone, message, priority=5, **kwargs):
     if lang:
         data["lang"] = lang
         data["language"] = lang
+    call_flow = kwargs.get("call_flow")
+    if call_flow:
+        data["call_flow"] = str(call_flow).strip().lower()
     try:
         response = requests.post(URL, params=data, headers=inject_trace_context(), timeout=30)
         return response.status_code

@@ -7,6 +7,8 @@ from src.caller_address_book.caller_address_book import (
 )
 from src.caller_address_book.constants import (
     CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACT,
+    CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS,
+    CALLER_ADDRESS_BOOK_ROUTE_CHECK_PHONE,
     CALLER_ADDRESS_BOOK_ROUTE_ADD_CONTACT,
     CALLER_ADDRESS_BOOK_ROUTE_MODIFY_CONTACT,
     CALLER_ADDRESS_BOOK_ROUTE_DELETE_CONTACT,
@@ -213,4 +215,108 @@ def test_contact_csv_row_accepts_sip_extension_and_optional_sms_phone():
     with pytest.raises(Exception) as exc_info:
         ContactCSVRow(name="Bad SMS", phone_number="1000", sms_phone_number="not-a-phone")
     assert "sms phone number" in str(exc_info.value).lower()
+
+
+@pytest.mark.asyncio
+async def test_get_on_call_contacts_sorted_and_serialized(cli):
+    from datetime import datetime, timezone
+
+    with patch(
+        "src.caller_address_book.caller_address_book.get_on_call_contacts",
+        new_callable=AsyncMock,
+    ) as mock_get_list:
+        mock_get_list.return_value = [
+            {
+                "id": "c1",
+                "name": "Alice",
+                "phone_number": "1000",
+                "created_time": datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc),
+            },
+            {
+                "id": "c2",
+                "name": "Bob",
+                "phone_number": "1001",
+                "created_time": datetime(2026, 12, 13, 12, 5, tzinfo=timezone.utc),
+            },
+        ]
+        resp = await cli.get(f"/{CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS}")
+        assert resp.status == 200
+        data = await resp.json()
+        assert data["count"] == 2
+        assert [c["phone_number"] for c in data["contacts"]] == ["1000", "1001"]
+        assert isinstance(data["contacts"][0]["created_time"], str)
+
+
+@pytest.mark.asyncio
+async def test_get_on_call_contacts_empty(cli):
+    with patch(
+        "src.caller_address_book.caller_address_book.get_on_call_contacts",
+        new_callable=AsyncMock,
+    ) as mock_get_list:
+        mock_get_list.return_value = []
+        resp = await cli.get(f"/{CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS}")
+        assert resp.status == 200
+        assert await resp.json() == {"contacts": [], "count": 0}
+
+
+def test_phone_lookup_variants():
+    from py_phone_caller_utils.py_phone_caller_db.db_address_book import (
+        phone_lookup_variants,
+    )
+
+    variants = phone_lookup_variants("+39 334-111-222")
+    assert "+39334111222" in variants
+    assert "0039334111222" in variants
+    assert "39334111222" in variants
+    assert phone_lookup_variants("1000") == ["1000"]
+    assert phone_lookup_variants("12") == []
+
+
+@pytest.mark.asyncio
+async def test_check_phone_and_add_contact_duplicate_warning(cli):
+    with patch(
+        "src.caller_address_book.caller_address_book.find_contacts_by_phone",
+        new_callable=AsyncMock,
+    ) as mock_find:
+        mock_find.return_value = [
+            {"id": "uuid-existing", "name": "Alice Primary", "phone_number": "+39334111222"}
+        ]
+        resp = await cli.get(
+            f"/{CALLER_ADDRESS_BOOK_ROUTE_CHECK_PHONE}?phone=%2B39334111222"
+        )
+        assert resp.status == 200
+        data = await resp.json()
+        assert data["duplicate"] is True
+        assert data["count"] == 1
+        assert data["matches"][0]["name"] == "Alice Primary"
+
+        with patch(
+            "src.caller_address_book.caller_address_book.add_contact",
+            new_callable=AsyncMock,
+            return_value="uuid-new-2",
+        ):
+            add_resp = await cli.post(
+                f"/{CALLER_ADDRESS_BOOK_ROUTE_ADD_CONTACT}",
+                json={"name": "Alice Backup", "phone_number": "+39334111222"},
+            )
+            assert add_resp.status == 201
+            add_data = await add_resp.json()
+            assert add_data["id"] == "uuid-new-2"
+            assert add_data["duplicate_phone_warning"]["matches"][0]["id"] == "uuid-existing"
+
+        mock_find.return_value = []
+        with patch(
+            "src.caller_address_book.caller_address_book.add_contact",
+            new_callable=AsyncMock,
+            return_value="uuid-unique",
+        ):
+            unique_resp = await cli.post(
+                f"/{CALLER_ADDRESS_BOOK_ROUTE_ADD_CONTACT}",
+                json={"name": "Bob", "phone_number": "+39334999888"},
+            )
+            assert unique_resp.status == 201
+            unique_data = await unique_resp.json()
+            assert unique_data == {"id": "uuid-unique"}
+
+
 

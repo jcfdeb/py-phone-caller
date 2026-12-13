@@ -18,7 +18,9 @@ from pydantic import ValidationError
 from py_phone_caller_utils.py_phone_caller_db.db_address_book import (
     add_contact as db_add_contact,
     delete_contacts as db_delete_contacts,
+    find_contacts_by_phone as db_find_contacts_by_phone,
     get_on_call_contact as db_get_on_call_contact,
+    get_on_call_contacts as db_get_on_call_contacts,
     modify_contact as db_modify_contact,
 )
 from py_phone_caller_utils.py_phone_caller_db.py_phone_caller_piccolo_app.tables import (
@@ -72,12 +74,22 @@ class AddressBookService:
         delete_contacts_fn: Callable[[Sequence[str]], Awaitable[int]] = db_delete_contacts,
         get_on_call_contact_fn: Callable[[], Awaitable[Mapping[str, Any] | None]] = db_get_on_call_contact,
         address_book_table: Any = AddressBook,
+        get_on_call_contacts_fn: Callable[[], Awaitable[Sequence[Mapping[str, Any]]]] = db_get_on_call_contacts,
+        find_contacts_by_phone_fn: Callable[..., Awaitable[list[dict[str, str]]]] = db_find_contacts_by_phone,
     ) -> None:
         self.add_contact_fn = add_contact_fn
         self.modify_contact_fn = modify_contact_fn
         self.delete_contacts_fn = delete_contacts_fn
         self.get_on_call_contact_fn = get_on_call_contact_fn
+        self.get_on_call_contacts_fn = get_on_call_contacts_fn
+        self.find_contacts_by_phone_fn = find_contacts_by_phone_fn
         self.address_book_table = address_book_table
+
+    async def find_duplicate_contacts(
+        self, phone_number: str | None, exclude_id: str | None = None
+    ) -> list[dict[str, str]]:
+        """Returns matching contacts sharing the given phone number."""
+        return await self.find_contacts_by_phone_fn(phone_number, exclude_id=exclude_id)
 
     async def add_new_contact(self, payload: Mapping[str, Any]) -> str:
         """
@@ -132,6 +144,27 @@ class AddressBookService:
             Contact record mapping or None.
         """
         return await self.get_on_call_contact_fn()
+
+    async def resolve_on_call_contacts(self) -> list[dict[str, Any]]:
+        """Retrieves all active on-call contacts ordered by priority as JSON-safe dicts."""
+        rows = await self.get_on_call_contacts_fn()
+        serialized: list[dict[str, Any]] = []
+        for row in rows or []:
+            item: dict[str, Any] = {
+                "id": str(row.get("id") or ""),
+                "name": row.get("name") or "",
+                "surname": row.get("surname") or "",
+                "phone_number": row.get("phone_number") or "",
+                "sms_phone_number": (row.get("sms_phone_number") or "").strip(),
+                "priority": row.get("priority", 0),
+            }
+            created_time = row.get("created_time")
+            if hasattr(created_time, "isoformat"):
+                item["created_time"] = created_time.isoformat()
+            elif created_time is not None:
+                item["created_time"] = str(created_time)
+            serialized.append(item)
+        return serialized
 
     async def export_csv(self) -> str:
         """

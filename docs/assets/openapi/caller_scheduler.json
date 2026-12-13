@@ -46,6 +46,15 @@
                     "type": "string",
                     "example": "spa",
                     "description": "Optional target language code for TTS audio"
+                  },
+                  "call_flow": {
+                    "type": "string",
+                    "enum": [
+                      "basic",
+                      "advanced"
+                    ],
+                    "example": "basic",
+                    "description": "Optional alerting call flow mode ('basic' or 'advanced')"
                   }
                 },
                 "required": [
@@ -59,7 +68,8 @@
                 "message": "Scheduled notification",
                 "scheduled_at": "2026-10-01 15:30:00",
                 "priority": 5,
-                "lang": "spa"
+                "lang": "spa",
+                "call_flow": "basic"
               }
             }
           }

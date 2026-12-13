@@ -686,3 +686,24 @@ async def test_generate_audio_openapi_spec_and_root_catalog(cli):
     catalog = await resp_root.json()
     assert catalog["service"] == "generate_audio"
     assert catalog["openapi_spec"] == "/docs/swagger.json"
+
+
+def test_silero_number_normalization():
+    import re
+    from py_phone_caller_utils.py_phone_caller_voices.silero_tts import (
+        normalize_numbers_for_silero,
+    )
+
+    dtmf_out = normalize_numbers_for_silero("To acknowledge press 4, repeat 5, escalate 6", "en")
+    dtmf_lower = dtmf_out.lower()
+    assert "four" in dtmf_lower
+    assert "five" in dtmf_lower
+    assert "six" in dtmf_lower
+    assert not re.search(r"\d", dtmf_out)
+
+    ip_out = normalize_numbers_for_silero("Node 10.0.18.1 exceeded 42.5 degrees", "en")
+    ip_lower = ip_out.lower()
+    assert "ten" in ip_lower
+    assert "eighteen" in ip_lower
+    assert "forty-two" in ip_lower
+    assert not re.search(r"\d", ip_out)

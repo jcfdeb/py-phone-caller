@@ -122,21 +122,42 @@ Click **Submit** and **Apply Config**.
 Asterisk needs a dialplan context that routes answered calls into the **Stasis** application managed by `asterisk_ws_monitor`.
 
 ### Step 5.1: Configure `extensions_custom.conf`
-Log into your Asterisk/FreePBX server via SSH and edit `/etc/asterisk/extensions_custom.conf` (replacing `<PY_PHONE_CALLER_HOST>` with the IP or hostname of your `py-phone-caller` `caller_register` service):
+Log into your Asterisk/FreePBX server via SSH and copy the 5 custom prompt WAV files from `deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/` (`greeting-message.wav`, `press-4-for-acknowledgement.wav`, `acknowledgement-extended.wav`, `no-other-oncall-contact.wav`, `escalating-to-next-contact.wav`) into `/var/lib/asterisk/sounds/en/` (owned by `asterisk:asterisk`). Then edit `/etc/asterisk/extensions_custom.conf` (replacing `<PY_PHONE_CALLER_HOST>` with the IP or hostname of your `py-phone-caller` `caller_register` service):
 
 ```ini
 [py-phone-caller-custom]
 exten => s,1,NoOp(Starting py-phone-caller Stasis Application)
  same => n,Answer()
+ same => n,Set(FLOW_MODE=${IF($["${PPC_CALL_FLOW}"!=""]?${PPC_CALL_FLOW}:basic)})
+ same => n,Set(MAX_REPEATS=${IF($["${PPC_MAX_REPEATS}"!=""]?${PPC_MAX_REPEATS}:3)})
+ same => n,Set(REPEAT_COUNT=0)
+ same => n,Set(INVALID_COUNT=0)
  same => n,Playback(greeting-message)
- same => n,Stasis(py-phone-caller)
+ same => n(play_alert),Stasis(py-phone-caller)
  same => n,Set(RES=${CURL(http://<PY_PHONE_CALLER_HOST>:8083/heard?asterisk_chan=${CHANNEL(uniqueid)})})
- same => n,Playback(press-4-for-acknowledgement)
+ same => n,GotoIf($["${FLOW_MODE}" = "advanced"]?adv_menu)
+ same => n(basic_menu),Playback(press-4-for-acknowledgement)
  same => n,Playback(beep)
- same => n,Read(get,"silence/1",,,,2)
- same => n,GotoIf($["${get}" = "4"]?ack:done)
- same => n(ack),Set(RES=${CURL(http://<PY_PHONE_CALLER_HOST>:8083/ack?asterisk_chan=${CHANNEL(uniqueid)})})
- same => n(done),Playback(vm-goodbye)
+ same => n,Read(get,"silence/1",1,,,5)
+ same => n,GotoIf($["${get}" = "4"]?ack_ok:no_ack)
+ same => n(adv_menu),Playback(acknowledgement-extended)
+ same => n,Playback(beep)
+ same => n,Read(get,"silence/1",1,,,5)
+ same => n,GotoIf($["${get}" = "4"]?ack_ok)
+ same => n,GotoIf($["${get}" = "5"]?repeat_req)
+ same => n,GotoIf($["${get}" = "6"]?escalate_req)
+ same => n,Set(INVALID_COUNT=$[${INVALID_COUNT} + 1])
+ same => n,GotoIf($[ ${INVALID_COUNT} <= 1 ]?adv_menu:no_ack)
+ same => n(repeat_req),Set(REPEAT_COUNT=$[${REPEAT_COUNT} + 1])
+ same => n,GotoIf($[ ${REPEAT_COUNT} <= ${MAX_REPEATS} ]?play_alert:basic_menu)
+ same => n(escalate_req),Set(ESC_RES=${CURL(http://<PY_PHONE_CALLER_HOST>:8083/escalate?asterisk_chan=${CHANNEL(uniqueid)}&format=text)})
+ same => n,GotoIf($["${ESC_RES}" = "ESCALATED"]?escalated_ok)
+ same => n,Playback(no-other-oncall-contact)
+ same => n,Goto(basic_menu)
+ same => n(escalated_ok),Playback(escalating-to-next-contact)
+ same => n,Goto(no_ack)
+ same => n(ack_ok),Set(RES=${CURL(http://<PY_PHONE_CALLER_HOST>:8083/ack?asterisk_chan=${CHANNEL(uniqueid)})})
+ same => n(no_ack),Playback(vm-goodbye)
  same => n,Hangup()
 ```
 

@@ -271,10 +271,22 @@
                         </div>
 
                         <div class="mb-3">
+                            <label class="form-label small fw-semibold text-body-secondary" for="diagCallFlow">
+                                <i class="bi bi-diagram-3 me-1 text-info"></i>{{ _('Call Flow Mode') }}
+                            </label>
+                            <select class="form-select" id="diagCallFlow">
+                                <option value="">{{ _('Default (server configuration)') }}</option>
+                                <option value="basic">{{ _('Basic (4 = Acknowledge)') }}</option>
+                                <option value="advanced">{{ _('Advanced (4 = ACK, 5 = Repeat, 6 = Escalate)') }}</option>
+                            </select>
+                            <div class="form-text small">{{ _('Choose DTMF menu complexity or inherit global call_flow_mode.') }}</div>
+                        </div>
+
+                        <div class="mb-3">
                             <label class="form-label small fw-semibold text-body-secondary">
                                 <i class="bi bi-soundwave me-1 text-info"></i>{{ _('Speech Audio Message') }}
                             </label>
-                            <textarea class="form-control" id="diagCallMessage" rows="3" required>This is an automated diagnostic test call from py-phone-caller. Press 1 to acknowledge.</textarea>
+                            <textarea class="form-control" id="diagCallMessage" rows="3" required>This is an automated diagnostic test call from py-phone-caller. Press 4 to acknowledge.</textarea>
                             <div class="form-text small">{{ _('Synthesized into speech via Silero Neural TTS and played to the SIP channel.') }}</div>
                         </div>
 
@@ -425,8 +437,8 @@
                 <div id="collapseCalls" class="accordion-collapse collapse" aria-labelledby="headingCalls" data-bs-parent="#helpAccordion">
                     <div class="accordion-body small text-secondary">
                         <p class="mb-2"><strong>{{ _('Asterisk ARI Integration:') }}</strong> {{ _('Channels are initiated via Asterisk REST Interface and placed in Stasis bridge.') }}</p>
-                        <p class="mb-2"><strong>{{ _('DTMF 4 Acknowledgment:') }}</strong> {{ _('The recipient presses 4 to acknowledge the alert, marking it acknowledged and terminating retries.') }}</p>
-                        <p class="mb-0"><strong>{{ _('Automatic Retries:') }}</strong> {{ _('Unanswered calls automatically retry according to retry count and backoff configuration.') }}</p>
+                        <p class="mb-2"><strong>{{ _('Basic & Advanced DTMF Menus:') }}</strong> {{ _('In Basic mode, press 4 after the beep to acknowledge. In Advanced mode, press 4 to acknowledge, 5 to repeat the alert message (up to 3 times), or 6 to escalate immediately to the next on-call contact (falling back to Basic ACK if no other contact is available).') }}</p>
+                        <p class="mb-0"><strong>{{ _('Automatic Retries:') }}</strong> {{ _('Unanswered calls automatically retry according to retry count and backoff configuration, and an escalated call starts a fresh retry cycle for the next responder.') }}</p>
                     </div>
                 </div>
             </div>
@@ -665,13 +677,18 @@
         const phone = document.getElementById('diagCallPhone').value.trim();
         const message = document.getElementById('diagCallMessage').value.trim();
         const language = document.getElementById('diagCallLanguage') ? document.getElementById('diagCallLanguage').value : '';
+        const call_flow = document.getElementById('diagCallFlow') ? document.getElementById('diagCallFlow').value : '';
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Placing Call...';
         try {
+            const payload = {phone, message, language};
+            if (call_flow) {
+                payload.call_flow = call_flow;
+            }
             const resp = await fetch("{{ url_for('home_blueprint.test_call_dispatch') }}", {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({phone, message, language})
+                body: JSON.stringify(payload)
             });
             const res = await resp.json();
             if (res.success) {

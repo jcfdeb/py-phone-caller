@@ -140,10 +140,15 @@
                         {% else %}
                         <span class="badge bg-secondary-subtle text-secondary border">Direct</span>
                         {% endif %}
+                        {% if call.call_flow == "advanced" %}
+                        <span class="badge bg-info-subtle text-info border border-info-subtle">Advanced</span>
+                        {% endif %}
                     </td>
                     <td>
                         {% if call.acknowledge_at %}
                         <span class="badge bg-success text-white"><i class="bi bi-check2-circle me-1"></i>ACK_CONFIRMED</span>
+                        {% elif call.escalated %}
+                        <span class="badge bg-danger text-white" title="{{ call.escalated_to or '' }}"><i class="bi bi-arrow-up-right-circle me-1"></i>ESCALATED{% if call.escalated_to %} &rarr; {{ call.escalated_to }}{% endif %}</span>
                         {% elif call.heard_at %}
                         <span class="badge bg-warning text-dark"><i class="bi bi-soundwave me-1"></i>HEARD</span>
                         {% elif call.cycle_done %}

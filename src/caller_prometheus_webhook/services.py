@@ -150,16 +150,24 @@ class AlertNotificationService:
             NotificationMode.CALL_AND_SMS.value: self.do_call_and_sms,
         }
 
-    async def do_call_only(self, receiver: str, message: str) -> None:
+    async def do_call_only(
+        self, receiver: str, message: str, call_flow: str | None = None
+    ) -> None:
         """
         Dispatches a voice phone call.
 
         Args:
             receiver: Phone destination.
             message: Text-to-speech message content.
+            call_flow: Optional alerting call flow override.
         """
+        coro = (
+            self.call_client.place_call(receiver, message, call_flow=call_flow)
+            if call_flow
+            else self.call_client.place_call(receiver, message)
+        )
         results = await asyncio.gather(
-            self.call_client.place_call(receiver, message),
+            coro,
             return_exceptions=True,
         )
         if any(isinstance(r, Exception) or r is False for r in results):
@@ -178,7 +186,9 @@ class AlertNotificationService:
         """
         return bool(await self.sms_client.send_sms(receiver, message))
 
-    async def _schedule_sms_before_call(self, receiver: str, message: str) -> None:
+    async def _schedule_sms_before_call(
+        self, receiver: str, message: str, call_flow: str | None = None
+    ) -> None:
         """
         Internal worker that sends SMS, waits for interval, then triggers call.
 
@@ -188,6 +198,7 @@ class AlertNotificationService:
         Args:
             receiver: Phone destination.
             message: Notification content.
+            call_flow: Optional alerting call flow override.
         """
         sms_ok = await self.do_sms_only(receiver, message)
         if sms_ok:
@@ -197,30 +208,44 @@ class AlertNotificationService:
                 f"SMS/SIP text delivery failed for '{receiver}'; "
                 f"bypassing {self.sms_wait_seconds}s wait and placing voice call immediately."
             )
-        await self.do_call_only(receiver, message)
+        await self.do_call_only(receiver, message, call_flow=call_flow)
 
-    async def do_sms_before_call(self, receiver: str, message: str) -> None:
+    async def do_sms_before_call(
+        self, receiver: str, message: str, call_flow: str | None = None
+    ) -> None:
         """
         Schedules asynchronous background task to send SMS followed by phone call.
 
         Args:
             receiver: Phone destination.
             message: Notification content.
+            call_flow: Optional alerting call flow override.
         """
-        asyncio.create_task(self._schedule_sms_before_call(receiver, message))
+        asyncio.create_task(
+            self._schedule_sms_before_call(receiver, message, call_flow=call_flow)
+        )
 
-    async def do_call_and_sms(self, receiver: str, message: str) -> None:
+    async def do_call_and_sms(
+        self, receiver: str, message: str, call_flow: str | None = None
+    ) -> None:
         """
         Dispatches both SMS and phone call.
 
         Args:
             receiver: Phone destination.
             message: Notification content.
+            call_flow: Optional alerting call flow override.
         """
         await self.do_sms_only(receiver, message)
-        await self.do_call_only(receiver, message)
+        await self.do_call_only(receiver, message, call_flow=call_flow)
 
-    async def execute_action(self, receiver: str, message: str, action_mode: str) -> None:
+    async def execute_action(
+        self,
+        receiver: str,
+        message: str,
+        action_mode: str,
+        call_flow: str | None = None,
+    ) -> None:
         """
         Executes the configured notification action using dictionary strategy dispatch.
 
@@ -228,15 +253,20 @@ class AlertNotificationService:
             receiver: Phone number destination.
             message: Alert message.
             action_mode: Mode key ('call_only', 'sms_only', etc.).
+            call_flow: Optional alerting call flow override.
         """
         handler = self._action_dispatch.get(action_mode, self.do_call_only)
-        await handler(receiver, message)
+        if call_flow and action_mode != NotificationMode.SMS_ONLY.value:
+            await handler(receiver, message, call_flow=call_flow)
+        else:
+            await handler(receiver, message)
 
     async def process_queue(
         self,
         message: str,
         receivers: Sequence[str],
         action_mode: str,
+        call_flow: str | None = None,
     ) -> None:
         """
         Distributes notifications across multiple receivers using an asyncio.Queue.
@@ -245,6 +275,7 @@ class AlertNotificationService:
             message: Voice/SMS alert content.
             receivers: List of destination numbers.
             action_mode: Action mode string.
+            call_flow: Optional alerting call flow override.
         """
         queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
 
@@ -255,7 +286,7 @@ class AlertNotificationService:
                 logging.info(
                     f"Call/Message '{msg}' for '{rcv}' through the endpoint '{action_mode}'"
                 )
-                await self.execute_action(rcv, msg, action_mode)
+                await self.execute_action(rcv, msg, action_mode, call_flow=call_flow)
                 queue.task_done()
 
         producer_tasks = [
@@ -274,6 +305,7 @@ class AlertNotificationService:
         action_mode: str,
         receivers: Sequence[str],
         dedup_window: int = 180,
+        call_flow: str | None = None,
     ) -> bool:
         """
         Processes an incoming webhook payload from Alertmanager.
@@ -317,15 +349,20 @@ class AlertNotificationService:
         if not unique_firing:
             return False
 
+        effective_call_flow = call_flow or webhook.call_flow
         dispatched = False
         if coalesce_enabled and len(unique_firing) > 1:
             incident = self.coalescer.coalesce_descriptions(unique_firing)
             msg_to_send = incident.detailed_sms if action_mode == NotificationMode.SMS_ONLY.value else incident.summary_message
-            await self.process_queue(msg_to_send, receivers, action_mode)
+            await self.process_queue(
+                msg_to_send, receivers, action_mode, call_flow=effective_call_flow
+            )
             dispatched = True
         else:
             for msg in unique_firing:
-                await self.process_queue(msg, receivers, action_mode)
+                await self.process_queue(
+                    msg, receivers, action_mode, call_flow=effective_call_flow
+                )
                 dispatched = True
 
         return dispatched

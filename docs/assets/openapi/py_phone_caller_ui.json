@@ -489,7 +489,8 @@
               "example": {
                 "phone": "+34600112233",
                 "message": "Diagnostic voice alert verification from py-phone-caller.",
-                "language": "es"
+                "language": "es",
+                "call_flow": "basic"
               }
             },
             "application/x-www-form-urlencoded": {
@@ -499,7 +500,8 @@
               "example": {
                 "phone": "+34600112233",
                 "message": "Diagnostic voice alert verification from py-phone-caller.",
-                "language": "es"
+                "language": "es",
+                "call_flow": "basic"
               }
             }
           }
@@ -1185,6 +1187,21 @@
               "example": "en"
             },
             "example": "en"
+          },
+          {
+            "name": "call_flow",
+            "in": "query",
+            "required": false,
+            "description": "Alerting call flow mode ('basic' or 'advanced')",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "basic",
+                "advanced"
+              ],
+              "example": "basic"
+            },
+            "example": "basic"
           }
         ],
         "responses": {
@@ -1404,6 +1421,53 @@
           },
           "500": {
             "description": "Error deleting contacts."
+          }
+        }
+      }
+    },
+    "/address_book/api/check_phone": {
+      "get": {
+        "tags": [
+          "Address Book & Duty Roster"
+        ],
+        "summary": "Check Shared Phone Number",
+        "description": "Fast indexed check returning existing contacts sharing a phone number so the UI can display a non-blocking warning.",
+        "operationId": "checkDuplicatePhone",
+        "security": [
+          {
+            "cookieAuth": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "phone",
+            "in": "query",
+            "required": true,
+            "description": "Destination phone number or SIP extension",
+            "schema": {
+              "type": "string",
+              "example": "+34600112233"
+            },
+            "example": "+34600112233"
+          },
+          {
+            "name": "exclude_id",
+            "in": "query",
+            "required": false,
+            "description": "Optional contact UUID to exclude when editing",
+            "schema": {
+              "type": "string",
+              "example": "e3d81b40-8b22-4211-b0ef-63471c26b349"
+            },
+            "example": "e3d81b40-8b22-4211-b0ef-63471c26b349"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON duplicate check result (duplicate, count, matches)."
           }
         }
       }
@@ -2892,6 +2956,15 @@
             "type": "string",
             "example": "es",
             "description": "Optional ISO/MMS language code for TTS engine"
+          },
+          "call_flow": {
+            "type": "string",
+            "enum": [
+              "basic",
+              "advanced"
+            ],
+            "example": "basic",
+            "description": "Optional alerting call flow mode ('basic' = DTMF 4 ACK, 'advanced' = DTMF 4 ACK / 5 Repeat / 6 Escalate)"
           }
         }
       },

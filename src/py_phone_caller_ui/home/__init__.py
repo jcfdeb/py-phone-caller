@@ -287,6 +287,7 @@ async def test_call_dispatch():
     phone = (data.get("phone") or "").strip()
     message = (data.get("message") or "This is a diagnostic test call from py-phone-caller.").strip()
     lang = (data.get("language") or data.get("lang") or "").strip()
+    call_flow = (data.get("call_flow") or "").strip().lower()
 
     if not phone:
         return jsonify({"success": False, "error": "Phone number is required."}), 400
@@ -317,6 +318,8 @@ async def test_call_dispatch():
     if lang:
         payload["lang"] = lang
         payload["language"] = lang
+    if call_flow:
+        payload["call_flow"] = call_flow
 
     try:
         async with aiohttp.ClientSession() as session_http:

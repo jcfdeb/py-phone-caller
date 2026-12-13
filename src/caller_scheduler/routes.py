@@ -121,6 +121,12 @@ def setup_routes(app: web.Application) -> None:
                                             "example": "spa",
                                             "description": "Optional target language code for TTS audio",
                                         },
+                                        "call_flow": {
+                                            "type": "string",
+                                            "enum": ["basic", "advanced"],
+                                            "example": "basic",
+                                            "description": "Optional alerting call flow mode ('basic' or 'advanced')",
+                                        },
                                     },
                                     "required": ["phone", "message", "scheduled_at"],
                                 }

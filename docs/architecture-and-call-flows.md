@@ -9,7 +9,7 @@ This document provides the technical architecture and sequence flow specificatio
 1. [High-Level Platform Architecture](#1-high-level-platform-architecture)
 2. [Domain-Driven Data & Service Boundaries](#2-domain-driven-data--service-boundaries)
 3. [The Core Call Lifecycle & Asterisk ARI Pipeline](#3-the-core-call-lifecycle--asterisk-ari-pipeline)
-4. [Real-Time DTMF Acknowledgment & Interactive Dialplan Flow](#4-real-time-dtmf-acknowledgment--interactive-dialplan-flow)
+4. [Real-Time DTMF Acknowledgment & Interactive Dialplan Flow (`basic` vs `advanced`)](#4-real-time-dtmf-acknowledgment--interactive-dialplan-flow-basic-vs-advanced)
 5. [Intelligent Recaller & Backup Contact Escalation Flow](#5-intelligent-recaller--backup-contact-escalation-flow)
 6. [Dual-Channel SMS & SIP MESSAGE Architecture (USB GSM, Asterisk SIP & Twilio)](#6-dual-channel-sms--sip-message-architecture-usb-gsm-asterisk-sip--twilio)
 7. [Prometheus Alertmanager & OpenAlert Webhook Pipeline](#7-prometheus-alertmanager--openalert-webhook-pipeline)
@@ -123,8 +123,8 @@ Each stateful service in `py-phone-caller` encapsulates its specific business do
 
 | Service | Domain Responsibility | Owned Database Tables | Primary HTTP Endpoints |
 | :--- | :--- | :--- | :--- |
-| **`caller_register`** | Central call registry, state tracker, and Piccolo ORM migration engine | `calls`<br>`scheduled_calls`<br>`asterisk_ws_events`<br>`dead_letter_queue` | `POST /register_call`<br>`POST /msg`<br>`POST /scheduled_call`<br>`GET /heard`<br>`GET /ack` |
-| **`caller_address_book`** | Dual-channel contact directory (`phone_number` + `sms_phone_number`) and time-based on-call availability | `address_book` | `POST /contact_add`<br>`PUT /contact_modify/{id}`<br>`DELETE /contact_delete`<br>`GET /contact_on_call`<br>`GET /contacts_export_csv`<br>`POST /contacts_import_csv` |
+| **`caller_register`** | Central call registry, state tracker, live escalation orchestrator, and Piccolo ORM migration engine | `calls`<br>`scheduled_calls`<br>`asterisk_ws_events`<br>`dead_letter_queue` | `POST /register_call`<br>`POST /msg`<br>`POST /scheduled_call`<br>`GET /heard`<br>`GET /ack`<br>`GET /escalate` |
+| **`caller_address_book`** | Dual-channel contact directory (`phone_number` + `sms_phone_number`) and time-based on-call availability | `address_book` | `POST /contact_add`<br>`PUT /contact_modify/{id}`<br>`DELETE /contact_delete`<br>`GET /contact_on_call`<br>`GET /contacts_on_call`<br>`GET /contacts_export_csv`<br>`POST /contacts_import_csv` |
 | **`caller_sms`** | Smart dual-channel SMS & RFC 3428 SIP `MESSAGE` dispatch, inbound ACK correlation, and delivery tracking | `sms` | `POST /send_sms`<br>`GET /get_sms`<br>`POST /sms/inbound` |
 | **`py_phone_caller_ui`** | Multilingual Flask-Babel (RTL) operator console, live TTS preview, diagnostics, auth, and audit reporting | `users` | `GET /`<br>`GET /calls`<br>`GET /address_book`<br>`GET /sms`<br>`POST /login`<br>`GET /oauth2/login` |
 | **`generate_audio`** | Strategy-pattern multi-engine offline TTS synthesis (Kokoro, Silero, Piper, MMS) & cloud fallbacks | *Stateless (Language-Scoped Audio Cache)* | `POST /make_audio`<br>`GET /is_audio_ready`<br>`GET /languages`<br>`GET /audio/{filename}` |
@@ -190,41 +190,41 @@ sequenceDiagram
 
 ---
 
-## 4. Real-Time DTMF Acknowledgment & Interactive Dialplan Flow
+## 4. Real-Time DTMF Acknowledgment & Interactive Dialplan Flow (`basic` vs `advanced`)
 
-When the call is in progress, the operator can interact with the call using their phone keypad:
+`py-phone-caller` supports two dialplan interaction profiles controlled globally via `[asterisk_call].call_flow_mode` (`"basic"` default) or per call via the `call_flow` parameter (`"basic"` | `"advanced"`), which injects `PPC_CALL_FLOW` and `PPC_MAX_REPEATS` onto the Asterisk ARI channel:
+
+- **`basic` flow** *(default, backward compatible)*: Plays `greeting-message` → `Stasis(py-phone-caller)` (TTS alert WAV) → `GET /heard` → `press-4-for-acknowledgement` → `beep`. Pressing **`4`** calls `GET /ack` (`acknowledge_at`, `cycle_done = true`) and hangs up cleanly; silence or any other key hangs up for `asterisk_recaller` retry.
+- **`advanced` flow (`4` = ACK, `5` = Repeat, `6` = Escalate)**: Plays `greeting-message` → `Stasis(py-phone-caller)` → `GET /heard` → `acknowledgement-extended` → `beep`:
+  - **DTMF `4` (Acknowledge)**: Calls `GET /ack`, plays `vm-goodbye`, and terminates retries.
+  - **DTMF `5` (Repeat Alert)**: Jumps directly to `(play_alert),Stasis(...)` without replaying `greeting-message`, capped at `call_flow_max_repeats` (`3` by default). Once repeats are exhausted, the dialplan falls back to `basic_menu` (`press-4-for-acknowledgement`).
+  - **DTMF `6` (Live Escalation)**: Invokes `GET /escalate?asterisk_chan=<id>&format=text` on `caller_register`:
+    - **`ESCALATED`**: Closes Responder #1's record (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`, leaving `acknowledge_at` unset so retries stop for #1 and telemetry reflects Escalated), plays `escalating-to-next-contact`, and asynchronously dispatches a **brand-new retry cycle** (`dialed_times = 1`, `times_to_dial = 3+` configured attempts) via `POST /place_call` (`oncall = true`, `backup_callee = false`, `call_flow = "advanced"`) to the next highest-priority untried active on-call responder (skipping all phones already called for the active `msg_chk_sum` incident window).
+    - **`NO_BACKUP`**: When no other untried active on-call responder exists in `caller_address_book`, leaves Responder #1's call active (`cycle_done = false`), plays `no-other-oncall-contact`, and falls back to `basic_menu` (`press-4-for-acknowledgement`) so Responder #1 still has the opportunity to press `4` and acknowledge.
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    actor Operator as On-Call Engineer
-    participant AST as Asterisk PBX
-    participant WSM as asterisk_ws_monitor
-    participant CR as caller_register (:8083)
-    participant AC as asterisk_caller (:8081)
+flowchart TD
+    START(["Channel Answered"]) --> GREET["Playback(greeting-message)"]
+    GREET --> PLAY["(play_alert): Stasis(py-phone-caller)<br/>Plays synthesized TTS WAV + /continue"]
+    PLAY --> HEARD["CURL GET /heard?asterisk_chan=..."]
+    HEARD --> MODE{"FLOW_MODE ==<br/>'advanced'?"}
 
-    alt Operator Presses '4' (Acknowledge Alert)
-        Operator->>AST: Presses DTMF '4'
-        AST->>WSM: WebSocket Event: ChannelDtmfReceived (digit='4')
-        WSM->>CR: GET /ack?asterisk_chan=channel_1786970067.10
-        CR->>CR: Update `calls` Table: acknowledge_at=NOW, cycle_done=true
-        WSM->>AC: POST /play (generic acknowledgement tone/message)
-        WSM->>AST: DELETE /ari/channels/channel_1786970067.10 (Hangup)
-        AST->>Operator: Call Terminated (Alert Resolved)
+    MODE -- "No (basic)" --> BASIC["(basic_menu): Playback(press-4-for-acknowledgement) + beep<br/>Read DTMF (1 digit, 5s timeout)"]
+    BASIC -- "'4'" --> ACK["CURL GET /ack -> Playback(vm-goodbye) -> Hangup()"]
+    BASIC -- "Timeout / other key" --> NOACK["Playback(vm-goodbye) -> Hangup()<br/>(Recaller retries remaining attempts)"]
 
-    else Operator Presses '5' (Repeat Message)
-        Operator->>AST: Presses DTMF '5'
-        AST->>WSM: WebSocket Event: ChannelDtmfReceived (digit='5')
-        WSM->>AC: POST /play?asterisk_chan=channel_1786970067.10&msg_chk_sum=1e971032
-        AST->>Operator: Replays Audio Message
+    MODE -- "Yes (advanced)" --> ADV["(adv_menu): Playback(acknowledgement-extended) + beep<br/>Read DTMF (1 digit, 5s timeout)"]
+    ADV -- "'4'" --> ACK
+    ADV -- "'5' (Repeat)" --> RCHK{"REPEAT_COUNT <= MAX_REPEATS (3)?"}
+    RCHK -- "Yes" --> PLAY
+    RCHK -- "No (cap reached)" --> BASIC
 
-    else Operator Hangs Up Without Acknowledging
-        Operator->>AST: Hangs Up Call
-        AST->>WSM: WebSocket Event: StasisEnd (channel_1786970067.10)
-        WSM->>CR: GET /heard?asterisk_chan=channel_1786970067.10
-        CR->>CR: Update `calls` Table: heard_at=NOW, cycle_done=false
-        Note over CR: Call is flagged for Recaller retry!
-    end
+    ADV -- "'6' (Escalate)" --> ESCREQ["CURL GET /escalate?asterisk_chan=...&format=text"]
+    ESCREQ -- "'ESCALATED'" --> ESCOK["Playback(escalating-to-next-contact) + vm-goodbye<br/>New 3+ attempt cycle started for Responder #N+1"]
+    ESCREQ -- "'NO_BACKUP'" --> NOBKP["Playback(no-other-oncall-contact)"] --> BASIC
+
+    ADV -- "First invalid key" --> ADV
+    ADV -- "Timeout / second invalid key" --> NOACK
 ```
 
 ---

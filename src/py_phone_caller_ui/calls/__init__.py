@@ -19,8 +19,8 @@ local_tz = pytz.timezone(LOCAL_TIMEZONE)
 
 
 def localize_datetime(dt):
-    """Localizes a naive UTC datetime to the configured local timezone."""
-    if dt is None:
+    """Localizes a naive UTC datetime to the configured local timezone, filtering unset sentinel dates."""
+    if dt is None or getattr(dt, "year", 0) < 2000:
         return None
     if dt.tzinfo is None:
         dt = pytz.utc.localize(dt)
@@ -77,8 +77,7 @@ async def export_csv():
     filtered_calls = []
     for call in all_calls:
         for key in ["first_dial", "last_dial", "heard_at", "acknowledge_at"]:
-            if call.get(key):
-                call[key] = localize_datetime(call[key])
+            call[key] = localize_datetime(call.get(key))
 
         first_dial = call["first_dial"]
         if first_dial and start_date <= first_dial < end_date:
@@ -106,6 +105,9 @@ async def export_csv():
             "Cycle Done",
             "On Call",
             "Backup Callee",
+            "Call Flow",
+            "Escalated",
+            "Escalated To",
         ]
     )
 
@@ -129,6 +131,9 @@ async def export_csv():
                 call["cycle_done"],
                 call.get("oncall", False),
                 call.get("backup_callee", False),
+                call.get("call_flow", "basic"),
+                call.get("escalated", False),
+                call.get("escalated_to", "") or "",
             ]
         )
 
@@ -176,8 +181,7 @@ async def audit_report():
 
     for call in all_calls:
         for key in ["first_dial", "last_dial", "heard_at", "acknowledge_at"]:
-            if call.get(key):
-                call[key] = localize_datetime(call[key])
+            call[key] = localize_datetime(call.get(key))
 
         first_dial = call.get("first_dial")
         if start_date and end_date:
@@ -187,10 +191,10 @@ async def audit_report():
         total_calls += 1
         if call.get("acknowledge_at"):
             ack_count += 1
+        elif call.get("backup_callee") or call.get("escalated"):
+            escalated_count += 1
         elif call.get("heard_at"):
             heard_count += 1
-        elif call.get("backup_callee"):
-            escalated_count += 1
 
         filtered_calls.append(call)
 
@@ -233,8 +237,7 @@ async def calls():
 
     for call in all_calls:
         for key in ["first_dial", "last_dial", "heard_at", "acknowledge_at"]:
-            if call.get(key):
-                call[key] = localize_datetime(call[key])
+            call[key] = localize_datetime(call.get(key))
 
     selected_calls = dict(enumerate(all_calls))
 

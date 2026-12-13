@@ -71,6 +71,7 @@ async def raw_post_ari_call(
     asterisk_call_init: str,
     headers: dict[str, str],
     timeout_total: float = CLIENT_TIMEOUT_TOTAL,
+    variables: dict[str, str] | None = None,
 ) -> ClientResponse:
     """Executes raw HTTP POST to initiate an ARI channel.
 
@@ -78,6 +79,7 @@ async def raw_post_ari_call(
         asterisk_call_init: Full ARI channel endpoint URL with query parameters.
         headers: Authorization headers.
         timeout_total: HTTP timeout in seconds.
+        variables: Optional Asterisk channel variables injected on creation.
 
     Returns:
         ClientResponse: The HTTP response.
@@ -86,7 +88,14 @@ async def raw_post_ari_call(
         ClientResponseError: If server responds with 5xx status code.
     """
     async with ClientSession(timeout=ClientTimeout(total=timeout_total)) as session:
-        resp = await session.post(url=asterisk_call_init, data=None, headers=headers)
+        if variables:
+            resp = await session.post(
+                url=asterisk_call_init,
+                json={"variables": variables},
+                headers=headers,
+            )
+        else:
+            resp = await session.post(url=asterisk_call_init, data=None, headers=headers)
         if resp.status >= 500:
             detail = ""
             try:
@@ -185,13 +194,17 @@ class AriClient:
         return gen_headers_sync(f"{self.user}:{self.password}")
 
     async def originate_channel(
-        self, asterisk_call_init: str, headers: dict[str, str]
+        self,
+        asterisk_call_init: str,
+        headers: dict[str, str],
+        variables: dict[str, str] | None = None,
     ) -> ClientResponse:
         """Originates a new Asterisk channel wrapped by the circuit breaker.
 
         Args:
             asterisk_call_init: Full ARI endpoint URL with query parameters.
             headers: HTTP authorization headers.
+            variables: Optional Asterisk channel variables injected on creation.
 
         Returns:
             ClientResponse: Raw aiohttp client response.
@@ -201,6 +214,13 @@ class AriClient:
             AriConnectionError: If network connection to Asterisk fails.
         """
         try:
+            if variables:
+                return await self.circuit_breaker.call_async(
+                    raw_post_ari_call,
+                    asterisk_call_init,
+                    headers,
+                    variables=variables,
+                )
             return await self.circuit_breaker.call_async(
                 raw_post_ari_call, asterisk_call_init, headers
             )

@@ -39,25 +39,31 @@ class AsteriskCallClient:
         """Full URL for the call placement endpoint."""
         return f"{self.base_url}/{self.route}"
 
-    async def place_call(self, phone: str, message: str) -> bool:
+    async def place_call(
+        self, phone: str, message: str, call_flow: str | None = None
+    ) -> bool:
         """
         Sends an HTTP POST to place an outbound phone call.
 
         Args:
             phone: Target phone number.
             message: Voice prompt message.
+            call_flow: Optional call flow override ('basic' or 'advanced').
 
         Returns:
             True if the call was accepted, False otherwise.
         """
         formatted_phone = phone.replace("+", "00") if isinstance(phone, str) else str(phone)
+        params: dict[str, str] = {"phone": formatted_phone, "message": message}
+        if call_flow:
+            params["call_flow"] = str(call_flow).strip().lower()
         try:
             async with ClientSession(
                 timeout=ClientTimeout(total=self.timeout_total)
             ) as session:
                 async with session.post(
                     url=self.target_url,
-                    params={"phone": formatted_phone, "message": message},
+                    params=params,
                     data=None,
                     headers=inject_trace_context(),
                 ) as resp:

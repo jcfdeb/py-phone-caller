@@ -92,11 +92,13 @@ async def handle_webhook_request(request: web.Request, action_mode: str) -> web.
         svc = _resolve_service(request)
         receivers = getattr(mod, "PROMETHEUS_WEBHOOK_RECEIVERS", PROMETHEUS_WEBHOOK_RECEIVERS)
         dedup_window = int(settings.get("DEDUPLICATION_WINDOW_SECONDS", 180))
+        query_call_flow = request.query.get("call_flow")
         await svc.handle_alert_payload(
             payload_data=payload,
             action_mode=action_mode,
             receivers=receivers,
             dedup_window=dedup_window,
+            call_flow=str(query_call_flow).strip().lower() if query_call_flow else None,
         )
 
     return await response_for_alert_manager()

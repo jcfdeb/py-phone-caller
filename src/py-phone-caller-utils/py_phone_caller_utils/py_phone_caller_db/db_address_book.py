@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -267,3 +268,79 @@ async def get_on_call_contact(
     """
     contacts = await get_on_call_contacts(now)
     return contacts[0] if contacts else None
+
+
+def normalize_phone_key(phone: Optional[str]) -> str:
+    """Normalize a phone string so +39..., 0039..., and 39... share a comparison key."""
+    raw = re.sub(r"[\s\-\(\)\.]", "", str(phone or "").strip())
+    if raw.startswith("+"):
+        return raw[1:]
+    if raw.startswith("00") and len(raw) > 4:
+        return raw[2:]
+    return raw
+
+
+def phone_lookup_variants(phone: Optional[str]) -> List[str]:
+    """Build exact B-tree index lookup variants (+/00/raw) for an input phone or SIP extension."""
+    raw_stripped = str(phone or "").strip()
+    cleaned = re.sub(r"[\s\-\(\)\.]", "", raw_stripped)
+    norm = normalize_phone_key(raw_stripped)
+    if len(norm) < 3:
+        return []
+
+    candidates: List[str] = [raw_stripped, cleaned, norm]
+    if len(norm) > 4:
+        candidates.extend([f"+{norm}", f"00{norm}"])
+
+    deduped: List[str] = []
+    for item in candidates:
+        if item and item not in deduped:
+            deduped.append(item)
+    return deduped
+
+
+async def find_contacts_by_phone(
+    phone_number: Optional[str],
+    exclude_id: Optional[str] = None,
+    limit: int = 4,
+) -> List[Dict[str, str]]:
+    """Find up to `limit` contacts sharing `phone_number` using the indexed IN lookup."""
+    variants = phone_lookup_variants(phone_number)
+    if not variants:
+        return []
+
+    max_rows = max(1, int(limit))
+    try:
+        rows = (
+            await AddressBook.select(
+                AddressBook.id,
+                AddressBook.name,
+                AddressBook.surname,
+                AddressBook.phone_number,
+            )
+            .where(AddressBook.phone_number.is_in(variants))
+            .limit(max_rows + 1)
+        )
+    except Exception as err:
+        logging.debug(f"Duplicate phone lookup failed cleanly: {err}")
+        return []
+
+    matches: List[Dict[str, str]] = []
+    for row in rows:
+        row_id = str(row.get("id") or "")
+        if exclude_id and row_id == str(exclude_id):
+            continue
+        display_name = (
+            f"{row.get('name') or ''} {row.get('surname') or ''}".strip()
+            or str(row.get("phone_number") or "")
+        )
+        matches.append(
+            {
+                "id": row_id,
+                "name": display_name,
+                "phone_number": str(row.get("phone_number") or ""),
+            }
+        )
+        if len(matches) >= max_rows:
+            break
+    return matches

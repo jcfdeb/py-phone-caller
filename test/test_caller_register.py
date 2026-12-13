@@ -20,6 +20,7 @@ from aiohttp.test_utils import make_mocked_request
 from src.caller_register import caller_register
 from src.caller_register.constants import (
     CALL_REGISTER_APP_ROUTE_ACKNOWLEDGE,
+    CALL_REGISTER_APP_ROUTE_ESCALATE,
     CALL_REGISTER_APP_ROUTE_HEARD,
     CALL_REGISTER_APP_ROUTE_REGISTER_CALL,
     CALL_REGISTER_APP_ROUTE_VOICE_MESSAGE,
@@ -243,3 +244,308 @@ async def test_endpoint_ready_probe(aiohttp_client):
         assert resp.status == 200
         data = await resp.json()
         assert data["ready"] is True
+
+
+@pytest.mark.asyncio
+async def test_endpoint_escalate_dispatches_next_oncall_contact(aiohttp_client, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    caller_app = web.Application()
+    dispatched_calls: list[dict[str, object]] = []
+
+    async def place_call_handler(request):
+        dispatched_calls.append(await request.json())
+        return web.json_response({"status": 200})
+
+    caller_app.router.add_route("POST", "/place_call", place_call_handler)
+    mock_caller_srv = await aiohttp_client(caller_app)
+
+    ab_app = web.Application()
+
+    async def contacts_on_call_handler(request):
+        return web.json_response(
+            {
+                "contacts": [
+                    {"phone_number": "1000", "name": "Alice", "surname": "Primary"},
+                    {"phone_number": "1001", "name": "Bob", "surname": "Secondary"},
+                ],
+                "count": 2,
+            }
+        )
+
+    ab_app.router.add_route("GET", "/contacts_on_call", contacts_on_call_handler)
+    mock_ab_srv = await aiohttp_client(ab_app)
+
+    monkeypatch.setattr(
+        caller_register,
+        "ASTERISK_CALL_URL",
+        str(mock_caller_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        caller_register,
+        "CALLER_ADDRESS_BOOK_URL",
+        str(mock_ab_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+
+    reg_app = await caller_register.init_app()
+    mock_mark = AsyncMock(return_value=True)
+    reg_app["service"].db = SimpleNamespace(
+        get_call_context_by_channel=AsyncMock(
+            return_value={
+                "phone": "1000",
+                "message": "Database primary down",
+                "msg_chk_sum": "chk-db-down",
+                "seconds_to_forget": 300,
+                "lang": "en",
+                "call_flow": "advanced",
+                "cycle_done": False,
+            }
+        ),
+        get_active_incident_phones=AsyncMock(return_value=["1000"]),
+        mark_call_escalated=mock_mark,
+    )
+    reg_client = await aiohttp_client(reg_app)
+
+    resp = await reg_client.get(
+        f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}?asterisk_chan=chan-1000&format=text"
+    )
+    assert resp.status == 200
+    assert await resp.text() == "ESCALATED"
+    mock_mark.assert_awaited_once_with("chan-1000", "1001")
+
+    # Let background escalation dispatch coroutine finish
+    await asyncio.sleep(0.05)
+    assert len(dispatched_calls) == 1
+    assert dispatched_calls[0]["phone"] == "1001"
+    assert dispatched_calls[0]["oncall"] is True
+    assert dispatched_calls[0]["backup_callee"] is False
+    assert dispatched_calls[0]["call_flow"] == "advanced"
+
+
+@pytest.mark.asyncio
+async def test_endpoint_escalate_chained_anti_ping_pong_json(aiohttp_client, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    caller_app = web.Application()
+    dispatched_calls: list[dict[str, object]] = []
+
+    async def place_call_handler(request):
+        dispatched_calls.append(await request.json())
+        return web.json_response({"status": 200})
+
+    caller_app.router.add_route("POST", "/place_call", place_call_handler)
+    mock_caller_srv = await aiohttp_client(caller_app)
+
+    ab_app = web.Application()
+
+    async def contacts_on_call_handler(request):
+        return web.json_response(
+            {
+                "contacts": [
+                    {"phone_number": "1000", "name": "Alice"},
+                    {"phone_number": "1001", "name": "Bob"},
+                    {"phone_number": "+393341234567", "name": "Carol"},
+                ],
+                "count": 3,
+            }
+        )
+
+    ab_app.router.add_route("GET", "/contacts_on_call", contacts_on_call_handler)
+    mock_ab_srv = await aiohttp_client(ab_app)
+
+    monkeypatch.setattr(
+        caller_register,
+        "ASTERISK_CALL_URL",
+        str(mock_caller_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        caller_register,
+        "CALLER_ADDRESS_BOOK_URL",
+        str(mock_ab_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+
+    reg_app = await caller_register.init_app()
+    mock_mark = AsyncMock(return_value=True)
+    # Responder #2 ("1001") presses 6; #1 ("1000") and #2 ("1001") were already tried
+    reg_app["service"].db = SimpleNamespace(
+        get_call_context_by_channel=AsyncMock(
+            return_value={
+                "phone": "1001",
+                "message": "Database primary down",
+                "msg_chk_sum": "chk-db-down",
+                "seconds_to_forget": 300,
+                "call_flow": "advanced",
+                "cycle_done": False,
+            }
+        ),
+        get_active_incident_phones=AsyncMock(return_value=["1000", "1001"]),
+        mark_call_escalated=mock_mark,
+    )
+    reg_client = await aiohttp_client(reg_app)
+
+    resp = await reg_client.get(
+        f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}?asterisk_chan=chan-1001"
+    )
+    assert resp.status == 200
+    body = await resp.json()
+    assert body["escalated"] is True
+    assert body["next_phone"] == "+393341234567"
+    mock_mark.assert_awaited_once_with("chan-1001", "+393341234567")
+
+    await asyncio.sleep(0.05)
+    assert len(dispatched_calls) == 1
+    assert dispatched_calls[0]["phone"] == "+393341234567"
+
+
+@pytest.mark.asyncio
+async def test_endpoint_escalate_no_backup_leaves_call_unclosed_for_ack(aiohttp_client, monkeypatch):
+    from types import SimpleNamespace
+
+    ab_app = web.Application()
+
+    async def contacts_on_call_handler(request):
+        return web.json_response(
+            {"contacts": [{"phone_number": "1000", "name": "Alice"}], "count": 1}
+        )
+
+    ab_app.router.add_route("GET", "/contacts_on_call", contacts_on_call_handler)
+    mock_ab_srv = await aiohttp_client(ab_app)
+
+    monkeypatch.setattr(
+        caller_register,
+        "CALLER_ADDRESS_BOOK_URL",
+        str(mock_ab_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+
+    reg_app = await caller_register.init_app()
+    mock_mark = AsyncMock(return_value=True)
+    reg_app["service"].db = SimpleNamespace(
+        get_call_context_by_channel=AsyncMock(
+            return_value={
+                "phone": "1000",
+                "message": "Database primary down",
+                "msg_chk_sum": "chk-db-down",
+                "seconds_to_forget": 300,
+                "call_flow": "advanced",
+                "cycle_done": False,
+            }
+        ),
+        get_active_incident_phones=AsyncMock(return_value=["1000"]),
+        mark_call_escalated=mock_mark,
+    )
+    reg_client = await aiohttp_client(reg_app)
+
+    resp = await reg_client.get(
+        f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}?asterisk_chan=chan-1000&format=text"
+    )
+    assert resp.status == 200
+    assert await resp.text() == "NO_BACKUP"
+    mock_mark.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_endpoint_escalate_same_phone_two_contacts_advances_then_stops(aiohttp_client, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    caller_app = web.Application()
+    dispatched_calls: list[dict[str, object]] = []
+
+    async def place_call_handler(request):
+        dispatched_calls.append(await request.json())
+        return web.json_response({"status": 200})
+
+    caller_app.router.add_route("POST", "/place_call", place_call_handler)
+    mock_caller_srv = await aiohttp_client(caller_app)
+
+    ab_app = web.Application()
+
+    async def contacts_on_call_handler(request):
+        return web.json_response(
+            {
+                "contacts": [
+                    {"phone_number": "+393349246425", "name": "Alice", "surname": "Primary"},
+                    {"phone_number": "+393349246425", "name": "Alice", "surname": "Backup"},
+                ],
+                "count": 2,
+            }
+        )
+
+    ab_app.router.add_route("GET", "/contacts_on_call", contacts_on_call_handler)
+    mock_ab_srv = await aiohttp_client(ab_app)
+
+    monkeypatch.setattr(
+        caller_register,
+        "ASTERISK_CALL_URL",
+        str(mock_caller_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        caller_register,
+        "CALLER_ADDRESS_BOOK_URL",
+        str(mock_ab_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+
+    reg_app = await caller_register.init_app()
+    mock_mark = AsyncMock(return_value=True)
+    mock_state = AsyncMock(side_effect=[
+        ({"393349246425"}, {}),
+        ({"393349246425"}, {"393349246425": 1}),
+    ])
+    reg_app["service"].db = SimpleNamespace(
+        get_call_context_by_channel=AsyncMock(
+            side_effect=[
+                {
+                    "phone": "00393349246425",
+                    "message": "Same-number escalation test",
+                    "msg_chk_sum": "chk-same-phone",
+                    "seconds_to_forget": 300,
+                    "lang": "en",
+                    "call_flow": "advanced",
+                    "cycle_done": False,
+                },
+                {
+                    "phone": "00393349246425",
+                    "message": "Same-number escalation test",
+                    "msg_chk_sum": "chk-same-phone",
+                    "seconds_to_forget": 300,
+                    "lang": "en",
+                    "call_flow": "advanced",
+                    "cycle_done": False,
+                },
+            ]
+        ),
+        get_active_incident_escalation_state=mock_state,
+        mark_call_escalated=mock_mark,
+    )
+    reg_client = await aiohttp_client(reg_app)
+
+    # Call #1: escalates from Alice Primary to Alice Backup (shares number)
+    resp1 = await reg_client.get(
+        f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}?asterisk_chan=chan-1&format=text"
+    )
+    assert resp1.status == 200
+    assert await resp1.text() == "ESCALATED"
+    mock_mark.assert_awaited_once_with("chan-1", "+393349246425")
+    await asyncio.sleep(0.05)
+    assert len(dispatched_calls) == 1
+    assert dispatched_calls[0]["phone"] == "+393349246425"
+
+    # Call #2: no 3rd contact exists -> NO_BACKUP without closing Call #2
+    mock_mark.reset_mock()
+    resp2 = await reg_client.get(
+        f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}?asterisk_chan=chan-2&format=text"
+    )
+    assert resp2.status == 200
+    assert await resp2.text() == "NO_BACKUP"
+    mock_mark.assert_not_awaited()
+
+

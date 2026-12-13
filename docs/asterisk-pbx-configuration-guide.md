@@ -20,7 +20,7 @@ All secret values in the examples below use the placeholder `<PASSWORD>` (and `<
     - [4.1 Built-in HTTP & WebSocket Server (`http.conf`)](#41-built-in-http--websocket-server-httpconf)
     - [4.2 Asterisk REST Interface (`ari.conf` & `ari_py_phone_caller.conf`)](#42-asterisk-rest-interface-ariconf--ari_py_phone_callerconf)
     - [4.3 PJSIP Transport, VoIP Trunk & Local Extensions (`pjsip_py_phone_caller.conf`)](#43-pjsip-transport-voip-trunk--local-extensions-pjsip_py_phone_callerconf)
-    - [4.4 Stasis, TTS Playback & DTMF `4` ACK Dialplan (`extensions_py_phone_caller.conf`)](#44-stasis-tts-playback--dtmf-4-ack-dialplan-extensions_py_phone_callerconf)
+    - [4.4 Dual-Mode Stasis, TTS Playback & DTMF Dialplan (`extensions_py_phone_caller.conf`)](#44-dual-mode-stasis-tts-playback--dtmf-dialplan-extensions_py_phone_callerconf)
     - [4.5 Optional Private IAX2 Extension (`iax.conf` & `iax_py_phone_caller.conf`)](#45-optional-private-iax2-extension-iaxconf--iax_py_phone_callerconf)
     - [4.6 Required Modules & Hardened Allowlist (`modules.conf`)](#46-required-modules--hardened-allowlist-modulesconf)
 5. [Audio Prompts, Codec Format & SELinux Policies](#5-audio-prompts-codec-format--selinux-policies)
@@ -277,7 +277,7 @@ qualify_frequency = 0
 
 ---
 
-### 4.4 Stasis, TTS Playback & DTMF `4` ACK Dialplan (`extensions_py_phone_caller.conf`)
+### 4.4 Dual-Mode Stasis, TTS Playback & DTMF Dialplan (`extensions_py_phone_caller.conf`)
 
 Append `#include extensions_py_phone_caller.conf` to `/etc/asterisk/extensions.conf`:
 
@@ -286,37 +286,66 @@ grep -q '^#include extensions_py_phone_caller.conf' /etc/asterisk/extensions.con
   || echo '#include extensions_py_phone_caller.conf' | sudo tee -a /etc/asterisk/extensions.conf
 ```
 
-Create `/etc/asterisk/extensions_py_phone_caller.conf`:
+Create `/etc/asterisk/extensions_py_phone_caller.conf` (supports both **`basic`** — DTMF `4` ACK — and **`advanced`** — DTMF `4` ACK, `5` Repeat up to `PPC_MAX_REPEATS`, `6` Live Escalation with fallback to `basic_menu` when no backup contact is available):
 
 ```ini
 [py-phone-caller]
 ; ---------------------------------------------------------------------
-; Primary Alerting Extension (3216)
+; Primary Alerting Extension (3216) — Dual-Mode Basic & Advanced Flow
 ; Invoked automatically by asterisk_caller once the callee answers.
 ; Replace 127.0.0.1:8083 with the py-phone-caller host IP if Asterisk
 ; runs on a separate machine or outside Docker/Kubernetes.
 ; ---------------------------------------------------------------------
 exten => 3216,1,NoOp(Py-Phone-Caller Alert Start)
+ same => n,Set(FLOW_MODE=${IF($["${PPC_CALL_FLOW}"!=""]?${PPC_CALL_FLOW}:basic)})
+ same => n,Set(MAX_REPEATS=${IF($["${PPC_MAX_REPEATS}"!=""]?${PPC_MAX_REPEATS}:3)})
+ same => n,Set(REPEAT_COUNT=0)
+ same => n,Set(INVALID_COUNT=0)
  same => n,Playback(greeting-message)
- same => n,Stasis(py-phone-caller)
+ same => n(play_alert),Stasis(py-phone-caller)
  same => n,Set(RES=${CURL(http://127.0.0.1:8083/heard?asterisk_chan=${CHANNEL(uniqueid)})})
- same => n,Playback(press-4-for-acknowledgement)
+ same => n,GotoIf($["${FLOW_MODE}" = "advanced"]?adv_menu)
+ ; --- Basic Flow (4 = Acknowledge) ---
+ same => n(basic_menu),Playback(press-4-for-acknowledgement)
  same => n,Playback(beep)
- same => n,Read(get,"silence/1",,,,2)
+ same => n,Read(get,"silence/1",1,,,5)
  same => n,Set(gotdigit=${ISNULL(${get})})
- same => n,GotoIf(${gotdigit}=1?20)
- same => n,GotoIf($[ ${get} = 4 ]?30)
- same => n,Goto(20)
- ; --- No ACK / Wrong Digit ---
- same => 20,Set(NOTIFYACK=2)
- same => 21,Playback(vm-goodbye)
- same => 22,Wait(1)
- same => 23,Hangup()
- ; --- Acknowledged (DTMF "4" Pressed) ---
- same => 30,Set(RES=${CURL(http://127.0.0.1:8083/ack?asterisk_chan=${CHANNEL(uniqueid)})})
- same => 31,Playback(vm-goodbye)
- same => 32,Wait(1)
- same => 33,Hangup()
+ same => n,GotoIf(${gotdigit}=1?no_ack)
+ same => n,GotoIf($[ "${get}" = "4" ]?ack_ok)
+ same => n,Goto(no_ack)
+ ; --- Advanced Flow (4 = ACK, 5 = Repeat, 6 = Escalate) ---
+ same => n(adv_menu),Playback(acknowledgement-extended)
+ same => n,Playback(beep)
+ same => n,Read(get,"silence/1",1,,,5)
+ same => n,Set(gotdigit=${ISNULL(${get})})
+ same => n,GotoIf(${gotdigit}=1?no_ack)
+ same => n,GotoIf($[ "${get}" = "4" ]?ack_ok)
+ same => n,GotoIf($[ "${get}" = "5" ]?repeat_req)
+ same => n,GotoIf($[ "${get}" = "6" ]?escalate_req)
+ same => n,Set(INVALID_COUNT=$[${INVALID_COUNT} + 1])
+ same => n,GotoIf($[ ${INVALID_COUNT} <= 1 ]?adv_menu:no_ack)
+ ; --- 5: Repeat Alert Message (Capped at MAX_REPEATS) ---
+ same => n(repeat_req),Set(REPEAT_COUNT=$[${REPEAT_COUNT} + 1])
+ same => n,GotoIf($[ ${REPEAT_COUNT} <= ${MAX_REPEATS} ]?play_alert:basic_menu)
+ ; --- 6: Escalate to Next Active On-Call Contact ---
+ same => n(escalate_req),Set(ESC_RES=${CURL(http://127.0.0.1:8083/escalate?asterisk_chan=${CHANNEL(uniqueid)}&format=text)})
+ same => n,GotoIf($["${ESC_RES}" = "ESCALATED"]?escalated_ok)
+ same => n,Playback(no-other-oncall-contact)
+ same => n,Goto(basic_menu)
+ same => n(escalated_ok),Playback(escalating-to-next-contact)
+ same => n,Playback(vm-goodbye)
+ same => n,Wait(1)
+ same => n,Hangup()
+ ; --- No ACK / Timeout ---
+ same => n(no_ack),Set(NOTIFYACK=2)
+ same => n,Playback(vm-goodbye)
+ same => n,Wait(1)
+ same => n,Hangup()
+ ; --- Success (ACK via DTMF 4) ---
+ same => n(ack_ok),Set(RES=${CURL(http://127.0.0.1:8083/ack?asterisk_chan=${CHANNEL(uniqueid)})})
+ same => n,Playback(vm-goodbye)
+ same => n,Wait(1)
+ same => n,Hangup()
 
 ; ---------------------------------------------------------------------
 ; Local Extension Dialing (Optional: for softphone-to-softphone or Local/ channels)
@@ -331,8 +360,8 @@ exten => _XXXX,1,NoOp(Generic 4-Digit Local Extension Dialing for ${EXTEN})
 ```
 
 > [!IMPORTANT]
-> **Why `CURL(.../heard)` and `CURL(.../ack)` Matter**  
-> When `asterisk_caller` finishes queuing the synthesized WAV file via ARI, it calls `POST /ari/channels/<id>/continue` so Asterisk resumes this dialplan right after `Stasis(py-phone-caller)`. If `http://127.0.0.1:8083` (`caller_register`) is unreachable from the Asterisk host, DTMF `4` presses will **not** mark `cycle_done = true` in PostgreSQL, and `asterisk_recaller` will continue redialing according to `times_to_dial`. When Asterisk runs on a separate host from `py-phone-caller`, replace `127.0.0.1:8083` with the reachable IP/hostname of `caller_register`.
+> **Why `CURL(.../heard)`, `CURL(.../ack)`, and `CURL(.../escalate)` Matter**  
+> When `asterisk_caller` finishes queuing the synthesized WAV file via ARI, it calls `POST /ari/channels/<id>/continue` so Asterisk resumes this dialplan right after `Stasis(py-phone-caller)` (both on initial playback and whenever `5` loops back to `(play_alert)`). If `http://127.0.0.1:8083` (`caller_register`) is unreachable from the Asterisk host, DTMF `4` / `6` presses will **not** update PostgreSQL or escalate to the next on-call responder. When Asterisk runs on a separate host from `py-phone-caller`, replace `127.0.0.1:8083` with the reachable IP/hostname of `caller_register`.
 
 ---
 
@@ -474,14 +503,20 @@ noload => chan_sip.so
 
 ## 5. Audio Prompts, Codec Format & SELinux Policies
 
-### Custom Voice Prompts (`greeting-message.wav` & `press-4-for-acknowledgement.wav`)
+### Custom Voice Prompts (Basic & Advanced Dialplan Audio)
 
-The `[py-phone-caller]` dialplan plays two short static prompts bundled in this repository under [`deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/`](../deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/) plus standard Asterisk core prompts (`beep.wav`, `vm-goodbye.wav`):
+The `[py-phone-caller]` dialplan plays five static prompts bundled in this repository under [`deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/`](../deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/) plus standard Asterisk core prompts (`beep.wav`, `vm-goodbye.wav`):
+
+- **`greeting-message.wav`**: Initial call greeting before Stasis alert playback.
+- **`press-4-for-acknowledgement.wav`**: Prompt played in `basic` mode (or fallback after max repeats / no backup).
+- **`acknowledgement-extended.wav`**: Prompt played in `advanced` mode (`4` to acknowledge, `5` to repeat, `6` to escalate).
+- **`no-other-oncall-contact.wav`**: Notice played when DTMF `6` finds no other untried active on-call responder before falling back to `basic_menu`.
+- **`escalating-to-next-contact.wav`**: Confirmation played before hanging up when DTMF `6` escalates the incident.
 
 - **Debian / Ubuntu sounds path**: `/usr/share/asterisk/sounds/en/` (or `/var/lib/asterisk/sounds/en/`)
 - **Rocky / AlmaLinux (Tucny RPM) sounds path**: `/usr/share/asterisk/sounds/`
 
-Copy the two custom prompt files into your Asterisk sounds directory:
+Copy all five custom prompt files into your Asterisk sounds directory:
 
 ```bash
 # Debian / Ubuntu example:
@@ -526,6 +561,8 @@ asterisk_ari_play = "play?media=sound"
 asterisk_context = "py-phone-caller"
 asterisk_extension = "3216"
 asterisk_caller_id = "Py-Phone-Caller"
+call_flow_mode = "basic"           # "basic" (4=ACK) or "advanced" (4=ACK, 5=Repeat, 6=Escalate)
+call_flow_max_repeats = 3          # Max DTMF 5 alert repeats before falling back to basic ACK menu
 
 # Choose the channel dialing mode matching your PBX setup:
 #   Mode A — External SIP Trunk ([py-phone-caller] in pjsip_py_phone_caller.conf):

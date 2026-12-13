@@ -110,6 +110,7 @@ def _load_route_constants(repo_root: Path, constants_rel: str | None) -> dict[st
         "CALL_REGISTER_APP_ROUTE_VOICE_MESSAGE": cfg.get("call_register", {}).get("call_register_app_route_voice_message", "msg"),
         "CALL_REGISTER_APP_ROUTE_ACKNOWLEDGE": cfg.get("call_register", {}).get("call_register_app_route_acknowledge", "ack"),
         "CALL_REGISTER_APP_ROUTE_HEARD": cfg.get("call_register", {}).get("call_register_app_route_heard", "heard"),
+        "CALL_REGISTER_APP_ROUTE_ESCALATE": cfg.get("call_register", {}).get("call_register_app_route_escalate", "escalate"),
         "CALL_REGISTER_SCHEDULED_CALL_APP_ROUTE": cfg.get("call_register", {}).get("call_register_scheduled_call_app_route", "scheduled_call"),
         "PROMETHEUS_WEBHOOK_APP_ROUTE_CALL_ONLY": cfg.get("caller_prometheus_webhook", {}).get("prometheus_webhook_app_route_call_only", "call_only"),
         "PROMETHEUS_WEBHOOK_APP_ROUTE_SMS_ONLY": cfg.get("caller_prometheus_webhook", {}).get("prometheus_webhook_app_route_sms_only", "sms_only"),
@@ -120,6 +121,8 @@ def _load_route_constants(repo_root: Path, constants_rel: str | None) -> dict[st
         "CALLER_ADDRESS_BOOK_ROUTE_ADD_CONTACT": cfg.get("caller_address_book", {}).get("caller_address_book_route_add_contact", "contacts"),
         "CALLER_ADDRESS_BOOK_ROUTE_LIST_CONTACTS": cfg.get("caller_address_book", {}).get("caller_address_book_route_list_contacts", "contacts"),
         "CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACT": cfg.get("caller_address_book", {}).get("caller_address_book_route_on_call_contact", "on_call"),
+        "CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS": cfg.get("caller_address_book", {}).get("caller_address_book_route_on_call_contacts", "contacts_on_call"),
+        "CALLER_ADDRESS_BOOK_ROUTE_CHECK_PHONE": cfg.get("caller_address_book", {}).get("caller_address_book_route_check_phone", "contact_check_phone"),
     }
 
     if constants_rel and (repo_root / constants_rel).is_file():
@@ -586,6 +589,9 @@ _FIELD_EXAMPLES: dict[str, Any] = {
     "month": "2026-12",
     "code": "auth_code_sample",
     "state": "csrf_state_token",
+    "call_flow": "basic",
+    "format": "json",
+    "exclude_id": "e3d81b40-8b22-4211-b0ef-63471c26b349",
 }
 
 

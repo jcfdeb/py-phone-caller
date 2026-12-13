@@ -331,6 +331,37 @@ class PbxRoleTests(unittest.TestCase):
             if "ansible.builtin.assert" in task:
                 self.assertTrue(task["no_log"])
 
+    def test_dual_mode_call_flow_defaults_sounds_and_dialplan(self):
+        self.assertEqual(self.defaults["asterisk_call_flow_mode"], "basic")
+        self.assertEqual(self.defaults["asterisk_call_flow_max_repeats"], 3)
+
+        expected_sounds = [
+            "greeting-message.wav",
+            "press-4-for-acknowledgement.wav",
+            "acknowledgement-extended.wav",
+            "no-other-oncall-contact.wav",
+            "escalating-to-next-contact.wav",
+        ]
+        for filename in expected_sounds:
+            self.assertIn(filename, self.defaults["custom_audio_files"])
+            sound_path = ROLE / "files" / "sounds" / filename
+            self.assertTrue(sound_path.is_file(), f"Missing sound file: {sound_path}")
+            self.assertGreater(sound_path.stat().st_size, 0)
+
+        dialplan = self.environment.get_template("extensions.conf.j2").render(self.defaults)
+        for token in (
+            "PPC_CALL_FLOW",
+            "PPC_MAX_REPEATS",
+            "acknowledgement-extended",
+            "no-other-oncall-contact",
+            "escalating-to-next-contact",
+            "/escalate?asterisk_chan=${CHANNEL(uniqueid)}&format=text",
+            "play_alert",
+            "basic_menu",
+            "adv_menu",
+        ):
+            self.assertIn(token, dialplan)
+
 
 class PbxDisposableAssertionTests(unittest.TestCase):
     def setUp(self):

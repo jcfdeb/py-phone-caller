@@ -89,6 +89,9 @@
                     </td>
                     <td>
                         <code class="text-primary">{{ c.get('phone_number') }}</code>
+                        {% if c.get('shared_phone_count', 0) > 1 %}
+                            <span class="badge bg-warning-subtle text-warning border border-warning-subtle ms-1" data-bs-toggle="tooltip" title="{{ _('This phone number is shared with another contact') }}"><i class="bi bi-exclamation-triangle-fill me-1"></i>{{ _('Shared') }}</span>
+                        {% endif %}
                         {% if c.get('sms_phone_number') %}
                             <div class="small text-muted mt-1"><i class="bi bi-chat-dots me-1"></i>SMS: <code>{{ c.get('sms_phone_number') }}</code></div>
                         {% endif %}
@@ -172,6 +175,12 @@
                             <option value="true">{{ _('Enabled') }}</option>
                             <option value="false">{{ _('Disabled') }}</option>
                         </select>
+                    </div>
+                    <div class="col-12 d-none" id="add_phone_dup_box">
+                        <div class="alert alert-warning py-2 px-3 small mb-0 d-flex align-items-center gap-2">
+                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                            <span id="add_phone_dup_text"></span>
+                        </div>
                     </div>
                     <div class="col-12">
                         <label class="form-label fw-bold small text-secondary">{{ _('Address') }}</label>
@@ -297,6 +306,12 @@
                             <option value="true">{{ _('Enabled') }}</option>
                             <option value="false">{{ _('Disabled') }}</option>
                         </select>
+                    </div>
+                    <div class="col-12 d-none" id="edit_phone_dup_box">
+                        <div class="alert alert-warning py-2 px-3 small mb-0 d-flex align-items-center gap-2">
+                            <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
+                            <span id="edit_phone_dup_text"></span>
+                        </div>
                     </div>
                     <div class="col-12">
                         <label class="form-label fw-bold small text-secondary">{{ _('Address') }}</label>
@@ -610,7 +625,55 @@ function openEditFromBtn(btn) {
     const avail = parseAvailability(d.availability);
     editAvailabilityWindows = Array.isArray(avail) ? avail.map(w => ({ start_at: w.start_at, end_at: w.end_at, priority: w.priority || 0 })) : [];
     renderEditAvailabilityTable();
+    const editBox = document.getElementById('edit_phone_dup_box');
+    if (editBox) editBox.classList.add('d-none');
+    const editPhoneEl = document.getElementById('edit_phone');
+    if (editPhoneEl) delete editPhoneEl.dataset.lastChecked;
+    checkDuplicatePhone(d.phone || '', 'edit_phone_dup_box', 'edit_phone_dup_text', d.id || '');
     new bootstrap.Modal(document.getElementById('editModal')).show();
+}
+
+async function checkDuplicatePhone(phoneVal, boxId, textId, excludeId = '') {
+    const box = document.getElementById(boxId);
+    const textEl = document.getElementById(textId);
+    if (!box || !textEl) return;
+    const trimmed = (phoneVal || '').trim();
+    const digits = trimmed.replace(/[\s\-\(\)\.+]/g, '');
+    if (digits.length < 3) {
+        box.classList.add('d-none');
+        textEl.textContent = '';
+        return;
+    }
+    const inputEl = boxId === 'add_phone_dup_box' ? document.getElementById('add_phone') : document.getElementById('edit_phone');
+    const cacheKey = `${trimmed}|${excludeId || ''}`;
+    if (inputEl && inputEl.dataset.lastChecked === cacheKey) return;
+    if (inputEl) inputEl.dataset.lastChecked = cacheKey;
+
+    try {
+        const params = new URLSearchParams({ phone: trimmed });
+        if (excludeId) params.set('exclude_id', excludeId);
+        const resp = await fetch(`{{ url_for('address_book_blueprint.api_check_duplicate_phone') }}?${params.toString()}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data.duplicate && Array.isArray(data.matches) && data.matches.length > 0) {
+            const names = data.matches.map(m => m.name || m.phone_number).join(', ');
+            textEl.textContent = `Shared number: already assigned to ${names}. You can still save if intentional.`;
+            box.classList.remove('d-none');
+        } else {
+            box.classList.add('d-none');
+            textEl.textContent = '';
+        }
+    } catch (e) {
+        box.classList.add('d-none');
+    }
+}
+
+function storeDuplicatePhoneToast(resJson) {
+    const warn = resJson && resJson.data && resJson.data.duplicate_phone_warning;
+    if (warn && Array.isArray(warn.matches) && warn.matches.length > 0) {
+        const names = warn.matches.map(m => m.name || m.phone_number).join(', ');
+        sessionStorage.setItem('ppc_ab_dup_toast', `Phone ${warn.phone_number} is also assigned to: ${names}`);
+    }
 }
 
 async function addContact() {
@@ -630,7 +693,14 @@ async function addContact() {
     const resp = await fetch("{{ url_for('address_book_blueprint.api_add_contact') }}", {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
     });
-    if (resp.ok) { window.location.reload(); } else { const data = await resp.json(); showToast('Error', data.message || 'Failed to add contact', 'danger'); }
+    if (resp.ok) {
+        const res = await resp.json().catch(() => ({}));
+        storeDuplicatePhoneToast(res);
+        window.location.reload();
+    } else {
+        const data = await resp.json();
+        showToast('Error', data.message || 'Failed to add contact', 'danger');
+    }
 }
 
 async function saveEdit() {
@@ -651,7 +721,14 @@ async function saveEdit() {
     const resp = await fetch("{{ url_for('address_book_blueprint.api_modify_contact', contact_id='__ID__') }}".replace('__ID__', id), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes)
     });
-    if (resp.ok) { window.location.reload(); } else { const data = await resp.json(); showToast('Error', data.message || 'Failed to update contact', 'danger'); }
+    if (resp.ok) {
+        const res = await resp.json().catch(() => ({}));
+        storeDuplicatePhoneToast(res);
+        window.location.reload();
+    } else {
+        const data = await resp.json();
+        showToast('Error', data.message || 'Failed to update contact', 'danger');
+    }
 }
 
 async function deleteOne(id) {
@@ -681,6 +758,38 @@ async function handleABImport(evt){
 document.addEventListener('DOMContentLoaded', () => {
     const tzEl = document.getElementById('tz_name'); if (tzEl) tzEl.textContent = tzName();
     const tzEl2 = document.getElementById('edit_tz_name'); if (tzEl2) tzEl2.textContent = tzName();
+
+    const dupToast = sessionStorage.getItem('ppc_ab_dup_toast');
+    if (dupToast) {
+        sessionStorage.removeItem('ppc_ab_dup_toast');
+        showToast('Shared Phone Number', dupToast, 'warning');
+    }
+
+    const addPhoneEl = document.getElementById('add_phone');
+    if (addPhoneEl) {
+        const triggerAddCheck = () => checkDuplicatePhone(addPhoneEl.value, 'add_phone_dup_box', 'add_phone_dup_text');
+        addPhoneEl.addEventListener('blur', triggerAddCheck);
+        addPhoneEl.addEventListener('change', triggerAddCheck);
+    }
+    const addModalEl = document.getElementById('addModal');
+    if (addModalEl) {
+        addModalEl.addEventListener('show.bs.modal', () => {
+            const addBox = document.getElementById('add_phone_dup_box');
+            if (addBox) addBox.classList.add('d-none');
+            if (addPhoneEl) delete addPhoneEl.dataset.lastChecked;
+        });
+    }
+    const editPhoneEl = document.getElementById('edit_phone');
+    if (editPhoneEl) {
+        const triggerEditCheck = () => checkDuplicatePhone(
+            editPhoneEl.value,
+            'edit_phone_dup_box',
+            'edit_phone_dup_text',
+            document.getElementById('edit_id')?.value || ''
+        );
+        editPhoneEl.addEventListener('blur', triggerEditCheck);
+        editPhoneEl.addEventListener('change', triggerEditCheck);
+    }
 });
 </script>
 {% endblock %}

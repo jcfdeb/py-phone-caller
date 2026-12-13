@@ -30,17 +30,24 @@ from py_phone_caller_utils.checksums import (  # noqa: F401
 )
 from py_phone_caller_utils.py_phone_caller_db.db_caller_register import (  # noqa: F401
     check_call_yet_present,
+    get_active_incident_phones,
+    get_call_context_by_channel,
     get_current_call_id,
     get_dialed_times,
     get_first_dial_age,
     get_msg_chk_sum,
     insert_into_db,
+    mark_call_escalated,
+    normalize_phone_digits,
     update_acknowledgement,
     update_heard_at,
     update_the_call_db_record,
 )
 from py_phone_caller_utils.py_phone_caller_db.db_scheduled_calls import (  # noqa: F401
     insert_scheduled_call,
+)
+from py_phone_caller_utils.py_phone_caller_db.db_address_book import (  # noqa: F401
+    get_on_call_contacts,
 )
 from py_phone_caller_utils.py_phone_caller_db.piccolo_conf import DB  # noqa: F401
 from py_phone_caller_utils.telemetry import init_telemetry, instrument_aiohttp_app
@@ -67,6 +74,7 @@ from caller_register.migrations import (
 )
 from caller_register.routes import (
     acknowledge,
+    escalate,
     extract_registration_payload,
     heard,
     register_call,

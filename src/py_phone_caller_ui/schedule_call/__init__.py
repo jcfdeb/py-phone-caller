@@ -19,8 +19,8 @@ local_tz = pytz.timezone(LOCAL_TIMEZONE)
 
 
 def localize_datetime(dt):
-    """Localizes a naive UTC datetime to the configured local timezone."""
-    if dt is None:
+    """Localizes a naive UTC datetime to the configured local timezone, filtering unset sentinel dates."""
+    if dt is None or getattr(dt, "year", 0) < 2000:
         return None
     if dt.tzinfo is None:
         dt = pytz.utc.localize(dt)
@@ -86,7 +86,7 @@ async def export_csv():
     output = io.StringIO()
     writer = csv.writer(output)
 
-    writer.writerow(["ID", "Phone", "Message", "Language", "Inserted At", "Scheduled At"])
+    writer.writerow(["ID", "Phone", "Message", "Language", "Call Flow", "Inserted At", "Scheduled At"])
 
     for call in filtered_calls:
         writer.writerow(
@@ -95,6 +95,7 @@ async def export_csv():
                 call["phone"],
                 call["message"],
                 call.get("lang", ""),
+                call.get("call_flow", "basic"),
                 call["inserted_at"],
                 call["scheduled_at"],
             ]
@@ -214,13 +215,17 @@ async def schedule_picker():
     """
     query_args = request.args.to_dict()
     lang = query_args.get("language") or query_args.get("lang")
+    call_flow = (query_args.get("call_flow") or "").strip().lower() or None
 
     try:
+        scheduler_kwargs = {"lang": lang}
+        if call_flow:
+            scheduler_kwargs["call_flow"] = call_flow
         status_code_scheduler = enqueue_the_call(
             query_args.get("phone"),
             query_args.get("message"),
             f"{query_args.get('scheduled_date')} {query_args.get('scheduled_time')}",
-            lang=lang,
+            **scheduler_kwargs,
         )
         if status_code_scheduler != 200:
             return {
@@ -234,11 +239,14 @@ async def schedule_picker():
         }
 
     try:
+        register_kwargs = {"lang": lang}
+        if call_flow:
+            register_kwargs["call_flow"] = call_flow
         status_code_register = insert_the_scheduled_call(
             query_args.get("phone"),
             query_args.get("message"),
             f"{query_args.get('scheduled_date')} {query_args.get('scheduled_time')}",
-            lang=lang,
+            **register_kwargs,
         )
         if status_code_register != 200:
             return {

@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 
 from py_phone_caller_utils.config import settings
@@ -41,6 +42,7 @@ async def insert_into_db(
     oncall=False,
     backup_callee=False,
     lang="",
+    call_flow="basic",
 ):
     """
     Inserts a new call record into the database with the provided call details.
@@ -60,6 +62,7 @@ async def insert_into_db(
         oncall (bool): Whether this is an oncall call.
         backup_callee (bool): Whether this is a backup call.
         lang (str): Language code for voice audio synthesis.
+        call_flow (str): Dialplan flow mode ('basic' or 'advanced').
 
     Returns:
         None
@@ -84,10 +87,11 @@ async def insert_into_db(
                 oncall=oncall,
                 backup_callee=backup_callee,
                 lang=lang or "",
+                call_flow=call_flow or "basic",
             )
         )
         logging.info(
-            f"New cycle for the number '{phone}' with the message '{message}' starting at '{first_dial}' (lang='{lang}')."
+            f"New cycle for the number '{phone}' with the message '{message}' starting at '{first_dial}' (lang='{lang}', flow='{call_flow or 'basic'}')."
         )
     except RuntimeError as e:
         if "RUNTIME_LOOP_IN_ERROR" in str(e):
@@ -100,7 +104,7 @@ async def insert_into_db(
 
 
 async def update_the_call_db_record(
-    call_chk_sum, current_call_id, current_dialed_times, asterisk_chan, phone, message, lang=None
+    call_chk_sum, current_call_id, current_dialed_times, asterisk_chan, phone, message, lang=None, call_flow=None
 ):
     """
     Updates an existing call record in the database with new dial information.
@@ -116,6 +120,7 @@ async def update_the_call_db_record(
         phone (str): The recipient's phone number.
         message (str): The message associated with the call.
         lang (str, optional): Target language override if provided.
+        call_flow (str, optional): Target dialplan flow override if provided.
 
     Returns:
         None
@@ -148,6 +153,8 @@ async def update_the_call_db_record(
         }
         if lang:
             update_fields[Calls.lang] = str(lang)
+        if call_flow:
+            update_fields[Calls.call_flow] = str(call_flow)
 
         await Calls.update(update_fields).where(
             (Calls.call_chk_sum == call_chk_sum) & (Calls.id == current_call_id)
@@ -216,7 +223,8 @@ async def get_current_call_id(seconds_to_forget, call_chk_sum):
     try:
         current_call_id = await Calls.raw(
             "SELECT id FROM calls WHERE ((AGE((SELECT timezone('utc', now())), first_dial))"
-            " < (SELECT {}::double precision * '1 seconds'::interval)) AND call_chk_sum = {};",
+            " < (SELECT {}::double precision * '1 seconds'::interval)) AND call_chk_sum = {}"
+            " AND cycle_done = false ORDER BY first_dial DESC LIMIT 1;",
             int(seconds_to_forget),
             str(call_chk_sum),
         )
@@ -251,7 +259,8 @@ async def get_dialed_times(seconds_to_forget, call_chk_sum):
     try:
         dialed_times = await Calls.raw(
             "SELECT dialed_times FROM calls WHERE ((AGE((SELECT timezone('utc', now())), first_dial))"
-            " < (SELECT {}::double precision * '1 seconds'::interval)) AND call_chk_sum = {};",
+            " < (SELECT {}::double precision * '1 seconds'::interval)) AND call_chk_sum = {}"
+            " AND cycle_done = false ORDER BY first_dial DESC LIMIT 1;",
             int(seconds_to_forget),
             str(call_chk_sum),
         )
@@ -508,3 +517,101 @@ async def select_calls():
     except Exception as e:
         logging.error(f"Error in select_calls: {e}")
         return []
+
+
+def normalize_phone_digits(phone: str | None) -> str:
+    """Normalize phone numbers so +39... and 0039... compare equal while keeping extensions like 1000 intact."""
+    raw = re.sub(r"[\s\-\(\)\.]", "", str(phone or "").strip())
+    if raw.startswith("+"):
+        return raw[1:]
+    if raw.startswith("00") and len(raw) > 4:
+        return raw[2:]
+    return raw
+
+
+async def get_call_context_by_channel(asterisk_chan: str):
+    """Retrieve full call context for an active or completed Asterisk channel."""
+    try:
+        rows = await Calls.select(
+            Calls.id,
+            Calls.phone,
+            Calls.message,
+            Calls.msg_chk_sum,
+            Calls.lang,
+            Calls.call_flow,
+            Calls.seconds_to_forget,
+            Calls.first_dial,
+            Calls.cycle_done,
+        ).where(Calls.asterisk_chan == asterisk_chan)
+        return rows[0] if rows else None
+    except Exception as e:
+        logging.error(f"Error in get_call_context_by_channel: {e}")
+        return None
+
+
+async def get_active_incident_escalation_state(
+    msg_chk_sum: str, window_seconds: int = 3600
+) -> tuple[set[str], dict[str, int]]:
+    """Return tried normalized phones and escalation counts for the active unclosed incident chain."""
+    if not msg_chk_sum:
+        return set(), {}
+    try:
+        cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=max(int(window_seconds), 3600))
+        rows = (
+            await Calls.select(
+                Calls.phone,
+                Calls.cycle_done,
+                Calls.escalated,
+                Calls.first_dial,
+            )
+            .where((Calls.msg_chk_sum == msg_chk_sum) & (Calls.first_dial >= cutoff))
+            .order_by(Calls.first_dial, ascending=True)
+        )
+        tried_phones: set[str] = set()
+        escalations_by_phone: dict[str, int] = {}
+        for row in rows:
+            if bool(row.get("cycle_done")) and not bool(row.get("escalated")):
+                # Earlier incident with this message finished without live escalation; reset chain.
+                tried_phones.clear()
+                escalations_by_phone.clear()
+                continue
+            norm = normalize_phone_digits(row.get("phone"))
+            if not norm:
+                continue
+            tried_phones.add(norm)
+            if bool(row.get("escalated")):
+                escalations_by_phone[norm] = escalations_by_phone.get(norm, 0) + 1
+        return tried_phones, escalations_by_phone
+    except Exception as e:
+        logging.error(f"Error in get_active_incident_escalation_state: {e}")
+        return set(), {}
+
+
+async def get_active_incident_phones(msg_chk_sum: str, window_seconds: int = 3600) -> set[str]:
+    """Return normalized phone numbers already called for the given active incident checksum."""
+    tried, _ = await get_active_incident_escalation_state(msg_chk_sum, window_seconds)
+    return tried
+
+
+async def mark_call_escalated(asterisk_chan: str, next_phone: str) -> bool:
+    """Close the current responder's retry cycle as escalated without marking it acknowledged."""
+    async with call_mutex(asterisk_chan):
+        try:
+            rows = await Calls.select(Calls.id).where(Calls.asterisk_chan == asterisk_chan)
+            if not rows:
+                logging.warning(f"No call found to escalate with asterisk_chan: {asterisk_chan}")
+                return False
+            await Calls.update(
+                {
+                    Calls.cycle_done: True,
+                    Calls.escalated: True,
+                    Calls.escalated_to: str(next_phone),
+                }
+            ).where(Calls.asterisk_chan == asterisk_chan)
+            logging.info(
+                f"Call with asterisk_chan {asterisk_chan} marked escalated to '{next_phone}' (cycle_done=True)."
+            )
+            return True
+        except Exception as e:
+            logging.error(f"Error in mark_call_escalated: {e}")
+            raise

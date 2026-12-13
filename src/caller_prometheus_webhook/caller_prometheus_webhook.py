@@ -178,7 +178,9 @@ async def do_the_call(the_number: str, the_message: str) -> None:
     await start_call_fn(the_number, the_message)
 
 
-async def start_the_asterisk_call(phone: str, message: str) -> None:
+async def start_the_asterisk_call(
+    phone: str, message: str, call_flow: str | None = None
+) -> None:
     """Directly triggers outbound Asterisk call via AsteriskCallClient."""
     client = AsteriskCallClient(
         base_url=globals().get("ASTERISK_CALL_URL", ASTERISK_CALL_URL),
@@ -187,7 +189,10 @@ async def start_the_asterisk_call(phone: str, message: str) -> None:
         ),
         timeout_total=float(globals().get("CLIENT_TIMEOUT_TOTAL", CLIENT_TIMEOUT_TOTAL)),
     )
-    await client.place_call(phone, message)
+    if call_flow:
+        await client.place_call(phone, message, call_flow=call_flow)
+    else:
+        await client.place_call(phone, message)
 
 
 async def send_message_to_caller_sms(phone: str, message: str) -> None:

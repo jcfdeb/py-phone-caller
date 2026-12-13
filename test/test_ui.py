@@ -1068,6 +1068,7 @@ def test_comprehensive_openapi_swagger_json(client):
     assert "/address_book/api/add" in paths
     assert "/address_book/api/modify/{contact_id}" in paths
     assert "/address_book/api/delete" in paths
+    assert "/address_book/api/check_phone" in paths
     assert "/address_book/export_csv" in paths
     assert "/address_book/import_csv" in paths
     assert "/address_book/calendar" in paths
@@ -1152,4 +1153,113 @@ def test_diagnostics_test_call_handles_plain_text_500(client):
     assert payload["success"] is False
     assert "500 Internal Server Error" in payload["error"]
     assert "unexpected mimetype" not in payload["error"]
+
+
+@patch("py_phone_caller_ui.address_book.requests.get")
+def test_api_check_duplicate_phone(mock_get, client):
+    with client.session_transaction() as sess:
+        sess["_user_id"] = "1"
+        sess["_fresh"] = True
+
+    with patch("flask_login.utils._get_user", return_value=MagicMock(is_authenticated=True)):
+        # Short inputs (< 3 digits) skip upstream HTTP call cleanly
+        short_res = client.get("/address_book/api/check_phone?phone=12")
+        assert short_res.status_code == 200
+        assert short_res.get_json() == {"duplicate": False, "count": 0, "matches": []}
+        mock_get.assert_not_called()
+
+        mock_resp = MagicMock()
+        mock_resp.ok = True
+        mock_resp.content = b'{"duplicate": true, "count": 1}'
+        mock_resp.json.return_value = {
+            "duplicate": True,
+            "count": 1,
+            "matches": [{"id": "c1", "name": "Alice Primary", "phone_number": "1000"}],
+        }
+        mock_get.return_value = mock_resp
+
+        dup_res = client.get("/address_book/api/check_phone?phone=1000&exclude_id=c2")
+        assert dup_res.status_code == 200
+        assert dup_res.get_json()["duplicate"] is True
+        assert dup_res.get_json()["matches"][0]["name"] == "Alice Primary"
+        assert mock_get.call_args.kwargs["params"] == {"phone": "1000", "exclude_id": "c2"}
+
+
+def test_calls_and_audit_report_filter_sentinel_timestamps_and_show_escalated_status(client):
+    import datetime as dt
+    from py_phone_caller_ui.calls import localize_datetime
+
+    assert localize_datetime(dt.datetime.min) is None
+    assert localize_datetime(dt.datetime(1, 1, 1, 0, 0, 0)) is None
+
+    sample_rows = [
+        {
+            "id": "379082eb",
+            "phone": "00393349246425",
+            "message": "The main web server is down, please check",
+            "asterisk_chan": "1797170925.0",
+            "msg_chk_sum": "4cdda6ad",
+            "call_chk_sum": "c1",
+            "unique_chk_sum": "u1",
+            "times_to_dial": 3,
+            "dialed_times": 1,
+            "seconds_to_forget": 180,
+            "first_dial": dt.datetime(2026, 12, 13, 14, 8, 45),
+            "last_dial": dt.datetime.min,
+            "heard_at": dt.datetime(2026, 12, 13, 14, 9, 15),
+            "acknowledge_at": dt.datetime.min,
+            "cycle_done": True,
+            "oncall": True,
+            "backup_callee": False,
+            "call_flow": "advanced",
+            "escalated": True,
+            "escalated_to": "00393349246425",
+        },
+        {
+            "id": "9ea36cfa",
+            "phone": "00393349246425",
+            "message": "The main web server is down, please check",
+            "asterisk_chan": "1797170967.1",
+            "msg_chk_sum": "4cdda6ad",
+            "call_chk_sum": "c2",
+            "unique_chk_sum": "u2",
+            "times_to_dial": 3,
+            "dialed_times": 1,
+            "seconds_to_forget": 180,
+            "first_dial": dt.datetime(2026, 12, 13, 14, 9, 27),
+            "last_dial": dt.datetime.min,
+            "heard_at": dt.datetime(2026, 12, 13, 14, 9, 54),
+            "acknowledge_at": dt.datetime(2026, 12, 13, 14, 10, 6),
+            "cycle_done": True,
+            "oncall": True,
+            "backup_callee": False,
+            "call_flow": "advanced",
+            "escalated": False,
+            "escalated_to": "",
+        },
+    ]
+
+    with client.session_transaction() as sess:
+        sess["_user_id"] = "1"
+        sess["_fresh"] = True
+
+    with (
+        patch("flask_login.utils._get_user", return_value=MagicMock(is_authenticated=True)),
+        patch("py_phone_caller_ui.calls.select_calls", new=AsyncMock(return_value=sample_rows)),
+    ):
+        calls_res = client.get("/calls")
+        assert calls_res.status_code == 200
+        calls_html = calls_res.get_data(as_text=True)
+        assert "01/01/0001" not in calls_html
+        assert "0001-01-01" not in calls_html
+        assert "bi-arrow-up-right-circle" in calls_html
+
+        audit_res = client.get("/calls/audit_report")
+        assert audit_res.status_code == 200
+        audit_html = audit_res.get_data(as_text=True)
+        assert "01/01/0001" not in audit_html
+        assert "0001-01-01" not in audit_html
+        assert "ESCALATED" in audit_html
+
+
 
