@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -137,16 +138,12 @@ def build_single_package(
     pkg_out = staging_parent / f"out-{pkg_name}"
     pkg_out.mkdir(parents=True, exist_ok=True)
 
+    uv_build_cmd = ["uv", "build"]
+    if importlib.util.find_spec("setuptools") is not None:
+        uv_build_cmd.append("--no-build-isolation")
+    uv_build_cmd.extend(["--no-build-logs", "--out-dir", str(pkg_out), str(staged_pkg)])
     subprocess.run(
-        [
-            "uv",
-            "build",
-            "--no-build-isolation",
-            "--no-build-logs",
-            "--out-dir",
-            str(pkg_out),
-            str(staged_pkg),
-        ],
+        uv_build_cmd,
         cwd=repo_root,
         check=True,
     )

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import shutil
 import subprocess
@@ -379,16 +380,12 @@ def build_public_bundle(output_dir: Path | None = None, *, force: bool = False) 
 
         built_dir = Path(tmp) / "built"
         built_dir.mkdir()
+        uv_build_cmd = ["uv", "build"]
+        if importlib.util.find_spec("setuptools") is not None:
+            uv_build_cmd.append("--no-build-isolation")
+        uv_build_cmd.extend(["--no-build-logs", "--out-dir", str(built_dir), str(stage)])
         subprocess.run(
-            [
-                "uv",
-                "build",
-                "--no-build-isolation",
-                "--no-build-logs",
-                "--out-dir",
-                str(built_dir),
-                str(stage),
-            ],
+            uv_build_cmd,
             cwd=repo_root,
             check=True,
         )

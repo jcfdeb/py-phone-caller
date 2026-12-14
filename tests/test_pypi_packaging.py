@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 import zipfile
 from argparse import Namespace
 from pathlib import Path
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYPI_BUILDER_PATH = REPO_ROOT / "deploy" / "packaging" / "pypi" / "build_pypi_packages.py"
@@ -109,6 +113,46 @@ class PyPIPackagingTests(unittest.TestCase):
             self.assertEqual(mod.main(["list-services"]), 0)
         finally:
             sys.path.pop(0)
+
+    def test_pypi_publish_workflow_and_minimal_venv_resilience(self) -> None:
+        wf_path = REPO_ROOT / ".github" / "workflows" / "pypi-publish.yml"
+        wf = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+        setup_step = next(
+            step
+            for step in wf["jobs"]["build-public-dist"]["steps"]
+            if "sync workspace" in step.get("name", "").lower()
+        )
+        self.assertIn("setuptools", setup_step["run"])
+
+        root_ver = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+        with tempfile.TemporaryDirectory(prefix=".test-min-venv-") as tmp:
+            tmp_path = Path(tmp)
+            min_venv = tmp_path / "min-venv"
+            out_dir = tmp_path / "out"
+            subprocess.run(
+                ["uv", "venv", str(min_venv), "--python", "3.14"],
+                cwd=REPO_ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            env = {**os.environ, "VIRTUAL_ENV": str(min_venv)}
+            subprocess.run(
+                [
+                    str(min_venv / "bin" / "python"),
+                    str(PUBLIC_PYPI_BUILDER_PATH),
+                    "--output-dir",
+                    str(out_dir),
+                    "--force",
+                ],
+                cwd=REPO_ROOT,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertTrue((out_dir / f"py_phone_caller-{root_ver}-py3-none-any.whl").is_file())
+            self.assertTrue((out_dir / f"py_phone_caller-{root_ver}.tar.gz").is_file())
 
 
 if __name__ == "__main__":
