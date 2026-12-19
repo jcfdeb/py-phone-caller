@@ -72,6 +72,7 @@ async def recall_post(
     backup_callee: str = "false",
     lang: str | None = None,
     call_flow: str | None = None,
+    dialplan_lang: str | None = None,
 ) -> None:
     """
     Sends a POST request to the Asterisk call service to initiate a recall.
@@ -84,6 +85,7 @@ async def recall_post(
         backup_callee: Whether this is a backup escalation ("true" or "false").
         lang: Optional TTS language override.
         call_flow: Optional dialplan flow mode override ('basic'|'advanced').
+        dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
 
     Returns:
         None
@@ -95,7 +97,14 @@ async def recall_post(
         ),
         timeout_total=globals().get("CLIENT_TIMEOUT_TOTAL", CLIENT_TIMEOUT_TOTAL),
     )
-    await client.place_call(phone, message, backup_callee=backup_callee, lang=lang, call_flow=call_flow)
+    await client.place_call(
+        phone,
+        message,
+        backup_callee=backup_callee,
+        lang=lang,
+        call_flow=call_flow,
+        dialplan_lang=dialplan_lang,
+    )
 
 
 async def run_single_recall_cycle() -> int:

@@ -549,3 +549,202 @@ async def test_endpoint_escalate_same_phone_two_contacts_advances_then_stops(aio
     mock_mark.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_register_call_and_scheduled_call_dialplan_lang_validation_and_persistence(
+    aiohttp_client,
+):
+    from types import SimpleNamespace
+
+    reg_app = await caller_register.init_app()
+    mock_insert = AsyncMock()
+    mock_sched_insert = AsyncMock()
+    reg_app["service"].db = SimpleNamespace(
+        check_call_yet_present=AsyncMock(return_value=None),
+        insert_into_db=mock_insert,
+        insert_scheduled_call=mock_sched_insert,
+    )
+    reg_client = await aiohttp_client(reg_app)
+
+    # Valid dialplan_lang alias on /register_call is normalized and persisted
+    resp = await reg_client.post(
+        "/register_call",
+        json={
+            "phone": "1001",
+            "message": "Alert",
+            "asterisk_chan": "chan-dl-1",
+            "lang": "spa",
+            "dialplan_lang": "FR_fr",
+            "call_flow": "advanced",
+        },
+    )
+    assert resp.status == 200
+    mock_insert.assert_awaited_once()
+    assert mock_insert.call_args.kwargs["dialplan_lang"] == "fr"
+    assert mock_insert.call_args.kwargs["lang"] == "spa"
+
+    # Invalid dialplan_lang on /register_call -> HTTP 400
+    bad_reg = await reg_client.post(
+        "/register_call",
+        json={
+            "phone": "1001",
+            "message": "Alert",
+            "asterisk_chan": "chan-dl-2",
+            "dialplan_lang": "klingon",
+        },
+    )
+    assert bad_reg.status == 400
+
+    # Valid dialplan_lang alias on /scheduled_call is normalized and persisted
+    resp_sched = await reg_client.post(
+        "/scheduled_call",
+        json={
+            "phone": "1001",
+            "message": "Future alert",
+            "scheduled_at": "2026-12-01 09:00:00",
+            "lang": "ita",
+            "dialplan_lang": "de_DE",
+            "call_flow": "advanced",
+        },
+    )
+    assert resp_sched.status == 200
+    mock_sched_insert.assert_awaited_once()
+    assert mock_sched_insert.call_args.kwargs["dialplan_lang"] == "de"
+
+    # Invalid dialplan_lang on /scheduled_call -> HTTP 400
+    bad_sched = await reg_client.post(
+        "/scheduled_call",
+        json={
+            "phone": "1001",
+            "message": "Future alert",
+            "scheduled_at": "2026-12-01 09:00:00",
+            "dialplan_lang": "bogus",
+        },
+    )
+    assert bad_sched.status == 400
+
+
+@pytest.mark.asyncio
+async def test_endpoint_escalate_forwards_explicit_dialplan_lang_only_when_set(
+    aiohttp_client, monkeypatch
+):
+    import asyncio
+    from types import SimpleNamespace
+
+    caller_app = web.Application()
+    dispatched_calls: list[dict[str, object]] = []
+
+    async def place_call_handler(request):
+        dispatched_calls.append(await request.json())
+        return web.json_response({"status": 200})
+
+    caller_app.router.add_route("POST", "/place_call", place_call_handler)
+    mock_caller_srv = await aiohttp_client(caller_app)
+
+    ab_app = web.Application()
+
+    async def contacts_on_call_handler(request):
+        return web.json_response(
+            {
+                "contacts": [
+                    {"phone_number": "1000", "name": "Alice"},
+                    {"phone_number": "1001", "name": "Bob"},
+                ],
+                "count": 2,
+            }
+        )
+
+    ab_app.router.add_route("GET", "/contacts_on_call", contacts_on_call_handler)
+    mock_ab_srv = await aiohttp_client(ab_app)
+
+    monkeypatch.setattr(
+        caller_register,
+        "ASTERISK_CALL_URL",
+        str(mock_caller_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        caller_register,
+        "CALLER_ADDRESS_BOOK_URL",
+        str(mock_ab_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+
+    reg_app = await caller_register.init_app()
+    reg_app["service"].db = SimpleNamespace(
+        get_call_context_by_channel=AsyncMock(
+            side_effect=[
+                {
+                    "phone": "1000",
+                    "message": "Alert with override",
+                    "msg_chk_sum": "chk-1",
+                    "seconds_to_forget": 300,
+                    "lang": "spa",
+                    "dialplan_lang": "fr",
+                    "call_flow": "advanced",
+                    "cycle_done": False,
+                },
+                {
+                    "phone": "1000",
+                    "message": "Alert without override",
+                    "msg_chk_sum": "chk-2",
+                    "seconds_to_forget": 300,
+                    "lang": "spa",
+                    "dialplan_lang": "",
+                    "call_flow": "advanced",
+                    "cycle_done": False,
+                },
+            ]
+        ),
+        get_active_incident_phones=AsyncMock(return_value=["1000"]),
+        mark_call_escalated=AsyncMock(return_value=True),
+    )
+    reg_client = await aiohttp_client(reg_app)
+
+    resp1 = await reg_client.get(
+        f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}?asterisk_chan=chan-override&format=text"
+    )
+    assert resp1.status == 200
+    assert await resp1.text() == "ESCALATED"
+
+    resp2 = await reg_client.get(
+        f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}?asterisk_chan=chan-auto&format=text"
+    )
+    assert resp2.status == 200
+    assert await resp2.text() == "ESCALATED"
+
+    await asyncio.sleep(0.05)
+    assert len(dispatched_calls) == 2
+    assert dispatched_calls[0]["lang"] == "spa"
+    assert dispatched_calls[0]["dialplan_lang"] == "fr"
+    assert dispatched_calls[1]["lang"] == "spa"
+    assert "dialplan_lang" not in dispatched_calls[1]
+
+
+@pytest.mark.asyncio
+async def test_scheduled_call_route_does_not_retry_or_mask_internal_type_error():
+    from types import SimpleNamespace
+    from aiohttp.test_utils import make_mocked_request
+    from src.caller_register.routes import scheduled_call
+
+    call_log: list[dict[str, object]] = []
+
+    async def failing_parse_and_schedule(**kwargs):
+        call_log.append(kwargs)
+        raise TypeError("internal scheduling bug")
+
+    fake_service = SimpleNamespace(parse_and_schedule_call=failing_parse_and_schedule)
+
+    req = make_mocked_request(
+        "POST",
+        "/scheduled_call?phone=1001&message=Internal+TypeError+schedule&scheduled_at=2026-12-01+09:00:00&lang=ita&dialplan_lang=de_DE&call_flow=advanced",
+    )
+
+    with pytest.raises(TypeError, match="internal scheduling bug"):
+        await scheduled_call(req, service=fake_service)  # type: ignore[arg-type]
+
+    assert len(call_log) == 1
+    assert call_log[0]["dialplan_lang"] == "de"
+    assert call_log[0]["call_flow"] == "advanced"
+    assert call_log[0]["lang"] == "ita"
+
+

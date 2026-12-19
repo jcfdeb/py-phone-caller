@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from aiohttp import web
 
+from py_phone_caller_utils.dialplan_languages import SUPPORTED_DIALPLAN_LANGUAGES
 from py_phone_caller_utils.web import (
     extract_params,
     create_service_catalog,
@@ -49,6 +50,8 @@ async def schedule_this_call(request: web.Request) -> web.Response:
             text=None,
             content_type=None,
         ) from err
+    except ValueError as err:
+        raise web.HTTPBadRequest(reason=str(err)) from err
 
     service_factory = request.app.get("scheduler_service_factory")
     service: CallSchedulerService = service_factory() if service_factory else CallSchedulerService()
@@ -120,6 +123,12 @@ def setup_routes(app: web.Application) -> None:
                                             "type": "string",
                                             "example": "spa",
                                             "description": "Optional target language code for TTS audio",
+                                        },
+                                        "dialplan_lang": {
+                                            "type": "string",
+                                            "enum": list(SUPPORTED_DIALPLAN_LANGUAGES),
+                                            "example": "es",
+                                            "description": "Optional explicit Asterisk dialplan prompt language override",
                                         },
                                         "call_flow": {
                                             "type": "string",

@@ -13,6 +13,9 @@ asterisk:
   chanType: "SIP/sip-provider"
   callerId: "Py-Phone-Caller"
   stasisApp: "py-phone-caller"
+  callFlowMode: "basic"
+  callFlowMaxRepeats: 3
+  dialplanLanguage: "en"
 
 secrets:
   existingSecret: ""

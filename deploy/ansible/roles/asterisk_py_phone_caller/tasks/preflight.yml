@@ -15,7 +15,26 @@
       - asterisk_sip_exten_1000_enabled is boolean
       - asterisk_sip_exten_1000_log_password is boolean
       - asterisk_sip_exten_1000_rotate_password is boolean
+      - asterisk_install_core_sound_languages is boolean
     fail_msg: Select distro, allstarlink or tucny; disable stack_deploy_asterisk for an externally managed PBX.
+
+- name: Validate dialplan language defaults and enabled language list
+  ansible.builtin.assert:
+    that:
+      - asterisk_dialplan_language is string
+      - asterisk_dialplan_language in ['en', 'es', 'it', 'fr', 'de', 'ru', 'zh', 'hi', 'he', 'ar']
+      - asterisk_dialplan_languages is sequence
+      - asterisk_dialplan_languages is not string
+      - asterisk_dialplan_languages | length > 0
+      - (asterisk_dialplan_languages | difference(['en', 'es', 'it', 'fr', 'de', 'ru', 'zh', 'hi', 'he', 'ar'])) | length == 0
+      - asterisk_dialplan_language in asterisk_dialplan_languages
+      - asterisk_sounds_base_dir is string
+      - asterisk_sounds_base_dir.startswith('/')
+      - "'\n' not in asterisk_sounds_base_dir and '\r' not in asterisk_sounds_base_dir"
+    fail_msg: >-
+      asterisk_dialplan_language must be one of the 10 supported ISO-639-1 codes
+      (en, es, it, fr, de, ru, zh, hi, he, ar), present in asterisk_dialplan_languages,
+      and asterisk_sounds_base_dir must be an absolute path.
 
 - name: Validate ready-to-use local SIP extension 1000 inputs
   ansible.builtin.assert:

@@ -112,6 +112,8 @@ class RecallerService:
             extra_kwargs: dict[str, Any] = {}
             if item.lang:
                 extra_kwargs["lang"] = item.lang
+            if item.dialplan_lang:
+                extra_kwargs["dialplan_lang"] = item.dialplan_lang
             if item.call_flow and item.call_flow != "basic":
                 extra_kwargs["call_flow"] = item.call_flow
 
@@ -174,6 +176,8 @@ class RecallerService:
             extra_kwargs: dict[str, Any] = {}
             if call.lang:
                 extra_kwargs["lang"] = call.lang
+            if call.dialplan_lang:
+                extra_kwargs["dialplan_lang"] = call.dialplan_lang
             if call.call_flow and call.call_flow != "basic":
                 extra_kwargs["call_flow"] = call.call_flow
 

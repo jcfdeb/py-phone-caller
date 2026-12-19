@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from py_phone_caller_utils.dialplan_languages import parse_explicit_dialplan_language
 from caller_scheduler.exceptions import MissingScheduleParameterError
 
 
@@ -41,6 +42,7 @@ class ScheduleCallRequest:
         scheduled_at: Raw requested timestamp string.
         priority: Task priority level (default 5).
         lang: Optional target language code for TTS audio.
+        dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
         call_flow: Optional alerting call flow mode ('basic' or 'advanced').
     """
 
@@ -49,6 +51,7 @@ class ScheduleCallRequest:
     scheduled_at: str
     priority: int = 5
     lang: str | None = None
+    dialplan_lang: str | None = None
     call_flow: str | None = None
 
     @classmethod
@@ -81,6 +84,7 @@ class ScheduleCallRequest:
             priority = 5
 
         lang = data.get("lang") or data.get("language")
+        dialplan_lang = parse_explicit_dialplan_language(data.get("dialplan_lang"))
         raw_call_flow = data.get("call_flow")
         call_flow = str(raw_call_flow).strip().lower() if raw_call_flow else None
 
@@ -90,6 +94,7 @@ class ScheduleCallRequest:
             scheduled_at=str(scheduled_at).strip(),
             priority=priority,
             lang=str(lang).strip() if lang else None,
+            dialplan_lang=dialplan_lang,
             call_flow=call_flow,
         )
 

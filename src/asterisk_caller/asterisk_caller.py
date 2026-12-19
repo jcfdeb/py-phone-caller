@@ -53,6 +53,7 @@ from asterisk_caller.constants import (  # noqa: F401
     CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACT,
     CALLER_ADDRESS_BOOK_URL,
     CLIENT_TIMEOUT_TOTAL,
+    DIALPLAN_LANGUAGE,
     GENERATE_AUDIO_URL,
     LOG_FORMATTER,
     LOG_LEVEL,
@@ -121,6 +122,7 @@ def _build_default_service() -> AsteriskCallerService:
         timeout_total=CLIENT_TIMEOUT_TOTAL,
         call_flow_mode=CALL_FLOW_MODE,
         max_repeats=CALL_FLOW_MAX_REPEATS,
+        dialplan_language=DIALPLAN_LANGUAGE,
     )
 
 
@@ -157,6 +159,7 @@ async def initiate_asterisk_call(
     lang: str | None = None,
     call_flow: str | None = None,
     oncall_override: bool | None = None,
+    dialplan_lang: str | None = None,
 ):
     """Initiates an ARI call and registers it in the call register service."""
     service = _build_default_service()
@@ -170,6 +173,7 @@ async def initiate_asterisk_call(
         lang=lang,
         call_flow=call_flow,
         oncall_override=oncall_override,
+        dialplan_lang=dialplan_lang,
     )
 
 
@@ -185,6 +189,7 @@ async def asterisk_call_start(
     lang: str | None = None,
     call_flow: str | None = None,
     oncall_override: bool | None = None,
+    dialplan_lang: str | None = None,
 ):
     """Initiates an outbound call using the Asterisk ARI API."""
     service = _build_default_service()
@@ -193,6 +198,7 @@ async def asterisk_call_start(
         message=message,
         backup_callee=backup_callee,
         lang=lang,
+        dialplan_lang=dialplan_lang,
         call_flow=call_flow,
         oncall_override=oncall_override,
     )

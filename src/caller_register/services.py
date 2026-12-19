@@ -138,6 +138,8 @@ class CallRegistrationService:
             }
             if payload.call_flow:
                 insert_kwargs["call_flow"] = payload.call_flow
+            if payload.dialplan_lang:
+                insert_kwargs["dialplan_lang"] = payload.dialplan_lang
             try:
                 await self.db.insert_into_db(
                     payload.phone,
@@ -152,6 +154,7 @@ class CallRegistrationService:
                     **insert_kwargs,
                 )
             except TypeError:
+                insert_kwargs.pop("dialplan_lang", None)
                 insert_kwargs.pop("call_flow", None)
                 await self.db.insert_into_db(
                     payload.phone,
@@ -222,6 +225,8 @@ class CallRegistrationService:
                 update_kwargs: dict[str, Any] = {"lang": payload.lang}
                 if payload.call_flow:
                     update_kwargs["call_flow"] = payload.call_flow
+                if payload.dialplan_lang:
+                    update_kwargs["dialplan_lang"] = payload.dialplan_lang
                 try:
                     await self.db.update_the_call_db_record(
                         checksums.call_chk_sum,
@@ -233,6 +238,7 @@ class CallRegistrationService:
                         **update_kwargs,
                     )
                 except TypeError:
+                    update_kwargs.pop("dialplan_lang", None)
                     update_kwargs.pop("call_flow", None)
                     await self.db.update_the_call_db_record(
                         checksums.call_chk_sum,
@@ -252,6 +258,8 @@ class CallRegistrationService:
         fallback_kwargs: dict[str, Any] = {"lang": payload.lang or ""}
         if payload.call_flow:
             fallback_kwargs["call_flow"] = payload.call_flow
+        if payload.dialplan_lang:
+            fallback_kwargs["dialplan_lang"] = payload.dialplan_lang
         try:
             await self.db.insert_into_db(
                 payload.phone,
@@ -266,6 +274,7 @@ class CallRegistrationService:
                 **fallback_kwargs,
             )
         except TypeError:
+            fallback_kwargs.pop("dialplan_lang", None)
             fallback_kwargs.pop("call_flow", None)
             await self.db.insert_into_db(
                 payload.phone,
@@ -368,6 +377,7 @@ class CallRegistrationService:
         scheduled_at_str: str,
         lang: str | None = None,
         call_flow: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> ScheduledCallPayload:
         """Parses scheduled time, converts to UTC, and stores scheduled call record.
 
@@ -377,6 +387,7 @@ class CallRegistrationService:
             scheduled_at_str: Date/time string in local timezone format.
             lang: Optional target voice language code.
             call_flow: Optional dialplan flow mode ('basic' or 'advanced').
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
 
         Returns:
             ScheduledCallPayload: Recorded schedule details.
@@ -404,12 +415,15 @@ class CallRegistrationService:
         sched_kwargs: dict[str, Any] = {"lang": lang or ""}
         if call_flow:
             sched_kwargs["call_flow"] = call_flow
+        if dialplan_lang:
+            sched_kwargs["dialplan_lang"] = dialplan_lang
         try:
             await self.db.insert_scheduled_call(
                 phone, message, call_chk_sum, inserted_at, scheduled_at_utc, **sched_kwargs
             )
         except TypeError:
             try:
+                sched_kwargs.pop("dialplan_lang", None)
                 sched_kwargs.pop("call_flow", None)
                 await self.db.insert_scheduled_call(
                     phone, message, call_chk_sum, inserted_at, scheduled_at_utc, **sched_kwargs
@@ -426,6 +440,7 @@ class CallRegistrationService:
             inserted_at=inserted_at,
             scheduled_at_utc=scheduled_at_utc,
             lang=lang,
+            dialplan_lang=dialplan_lang,
             call_flow=call_flow,
         )
 
@@ -463,6 +478,7 @@ class CallRegistrationService:
         message: str,
         lang: str | None,
         call_flow: str | None,
+        dialplan_lang: str | None = None,
     ) -> None:
         """Calls asterisk_caller POST /place_call to start a fresh retry cycle for the next on-call contact."""
         legacy_mod = sys.modules.get("src.caller_register.caller_register") or sys.modules.get("caller_register.caller_register")
@@ -481,6 +497,8 @@ class CallRegistrationService:
         }
         if lang:
             payload["lang"] = lang
+        if dialplan_lang:
+            payload["dialplan_lang"] = dialplan_lang
 
         try:
             async with ClientSession(timeout=ClientTimeout(total=15.0)) as session:
@@ -501,11 +519,14 @@ class CallRegistrationService:
         message: str,
         lang: str | None,
         call_flow: str | None,
+        dialplan_lang: str | None = None,
     ) -> None:
         """Schedules the next responder's call asynchronously so /escalate returns immediately to Asterisk."""
         try:
             task = asyncio.create_task(
-                self._dispatch_escalated_call(next_phone, message, lang, call_flow)
+                self._dispatch_escalated_call(
+                    next_phone, message, lang, call_flow, dialplan_lang=dialplan_lang
+                )
             )
             self._background_tasks.add(task)
             task.add_done_callback(self._background_tasks.discard)
@@ -584,6 +605,7 @@ class CallRegistrationService:
             message=str(ctx.get("message") or ""),
             lang=str(ctx.get("lang") or "").strip() or None,
             call_flow=str(ctx.get("call_flow") or "advanced").strip() or "advanced",
+            dialplan_lang=str(ctx.get("dialplan_lang") or "").strip() or None,
         )
         return EscalationResult(
             escalated=True,

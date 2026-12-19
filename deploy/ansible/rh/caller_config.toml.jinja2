@@ -19,6 +19,9 @@ asterisk_call_port = "{{ asterisk_call_port }}"
 asterisk_call_app_route_place_call = "{{ asterisk_call_app_route_place_call | default('place_call') }}"
 asterisk_call_app_route_call_to_queue = "{{ asterisk_call_app_route_call_to_queue | default('call_to_queue') }}"
 asterisk_call_app_route_play = "{{ asterisk_call_app_route_play }}"
+call_flow_mode = "{{ call_flow_mode | default('basic') }}"
+call_flow_max_repeats = {{ call_flow_max_repeats | default(3) }}
+dialplan_language = "{{ dialplan_language | default('en') }}"
 seconds_to_forget = {{ seconds_to_forget }}
 client_timeout_total = {{ client_timeout_total }}
 

@@ -43,6 +43,7 @@ async def insert_into_db(
     backup_callee=False,
     lang="",
     call_flow="basic",
+    dialplan_lang="",
 ):
     """
     Inserts a new call record into the database with the provided call details.
@@ -63,6 +64,7 @@ async def insert_into_db(
         backup_callee (bool): Whether this is a backup call.
         lang (str): Language code for voice audio synthesis.
         call_flow (str): Dialplan flow mode ('basic' or 'advanced').
+        dialplan_lang (str): Explicit dialplan prompt language override (empty = auto).
 
     Returns:
         None
@@ -87,11 +89,12 @@ async def insert_into_db(
                 oncall=oncall,
                 backup_callee=backup_callee,
                 lang=lang or "",
+                dialplan_lang=dialplan_lang or "",
                 call_flow=call_flow or "basic",
             )
         )
         logging.info(
-            f"New cycle for the number '{phone}' with the message '{message}' starting at '{first_dial}' (lang='{lang}', flow='{call_flow or 'basic'}')."
+            f"New cycle for the number '{phone}' with the message '{message}' starting at '{first_dial}' (lang='{lang}', dialplan_lang='{dialplan_lang or ''}', flow='{call_flow or 'basic'}')."
         )
     except RuntimeError as e:
         if "RUNTIME_LOOP_IN_ERROR" in str(e):
@@ -104,7 +107,15 @@ async def insert_into_db(
 
 
 async def update_the_call_db_record(
-    call_chk_sum, current_call_id, current_dialed_times, asterisk_chan, phone, message, lang=None, call_flow=None
+    call_chk_sum,
+    current_call_id,
+    current_dialed_times,
+    asterisk_chan,
+    phone,
+    message,
+    lang=None,
+    call_flow=None,
+    dialplan_lang=None,
 ):
     """
     Updates an existing call record in the database with new dial information.
@@ -153,6 +164,8 @@ async def update_the_call_db_record(
         }
         if lang:
             update_fields[Calls.lang] = str(lang)
+        if dialplan_lang:
+            update_fields[Calls.dialplan_lang] = str(dialplan_lang)
         if call_flow:
             update_fields[Calls.call_flow] = str(call_flow)
 
@@ -538,6 +551,7 @@ async def get_call_context_by_channel(asterisk_chan: str):
             Calls.message,
             Calls.msg_chk_sum,
             Calls.lang,
+            Calls.dialplan_lang,
             Calls.call_flow,
             Calls.seconds_to_forget,
             Calls.first_dial,

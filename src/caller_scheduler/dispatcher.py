@@ -22,6 +22,7 @@ class TaskDispatcherProtocol(Protocol):
         queue: str,
         lang: str | None = None,
         call_flow: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> Any:
         """Enqueues an asynchronous call task."""
         ...
@@ -48,6 +49,7 @@ class CeleryTaskDispatcher:
         queue: str,
         lang: str | None = None,
         call_flow: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> Any:
         """
         Dispatches a phone call task to Celery with ETA and priority routing.
@@ -60,6 +62,7 @@ class CeleryTaskDispatcher:
             queue: Celery queue name (e.g. telephony.p0 or telephony.p2).
             lang: Optional TTS language override.
             call_flow: Optional alerting call flow mode ('basic' or 'advanced').
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
 
         Returns:
             The Celery AsyncResult or task execution outcome.
@@ -75,6 +78,8 @@ class CeleryTaskDispatcher:
         task_kwargs: dict[str, Any] = {}
         if lang:
             task_kwargs["lang"] = lang
+        if dialplan_lang:
+            task_kwargs["dialplan_lang"] = dialplan_lang
         if call_flow:
             task_kwargs["call_flow"] = call_flow
         if task_kwargs:

@@ -225,3 +225,72 @@ def test_call_scheduler_service():
     assert res.status == 200
     mock_disp.dispatch.assert_called_once()
     assert mock_disp.dispatch.call_args.kwargs["queue"] == "telephony.p0"
+
+
+@pytest.mark.asyncio
+async def test_schedule_this_call_propagates_dialplan_lang_and_rejects_invalid_400(
+    aiohttp_client,
+):
+    app = web.Application()
+    app.router.add_route("POST", "/schedule_call", schedule_this_call)
+    client = await aiohttp_client(app)
+
+    with patch.object(do_this_call, "apply_async") as mock_apply:
+        resp = await client.post(
+            "/schedule_call",
+            json={
+                "phone": "00390123456789",
+                "message": "Scheduled localized alert",
+                "scheduled_at": "2026-08-25 14:30",
+                "lang": "spa",
+                "dialplan_lang": "fr_FR",
+                "call_flow": "advanced",
+            },
+        )
+        assert resp.status == 200
+        mock_apply.assert_called_once()
+        assert mock_apply.call_args.kwargs["kwargs"] == {
+            "lang": "spa",
+            "dialplan_lang": "fr",
+            "call_flow": "advanced",
+        }
+
+    bad_resp = await client.post(
+        "/schedule_call",
+        json={
+            "phone": "00390123456789",
+            "message": "Bad dialplan lang",
+            "scheduled_at": "2026-08-25 14:30",
+            "dialplan_lang": "klingon",
+        },
+    )
+    assert bad_resp.status == 400
+
+
+def test_celery_tasks_and_helpers_forward_dialplan_lang():
+    from py_phone_caller_utils.tasks.celery_task import dispatch_emergency_call
+
+    with patch("requests.post") as mock_post:
+        mock_post.return_value.status_code = 200
+        do_this_call("1001", "Msg", lang="spa", dialplan_lang="he", call_flow="advanced")
+        assert mock_post.call_args.kwargs["params"]["dialplan_lang"] == "he"
+        assert mock_post.call_args.kwargs["params"]["lang"] == "spa"
+
+    with patch("requests.post") as mock_post:
+        mock_post.return_value.status_code = 200
+        dispatch_emergency_call("1001", "Emergency", dialplan_lang="ar")
+        assert mock_post.call_args.kwargs["params"]["dialplan_lang"] == "ar"
+
+    with patch("requests.post") as mock_post:
+        mock_post.return_value.status_code = 200
+        insert_the_scheduled_call(
+            "1001", "Msg", "2026-08-25 14:30", lang="ita", dialplan_lang="de", call_flow="advanced"
+        )
+        assert mock_post.call_args.kwargs["params"]["dialplan_lang"] == "de"
+
+    with patch("requests.post") as mock_post:
+        mock_post.return_value.status_code = 200
+        enqueue_the_call(
+            "1001", "Msg", "2026-08-25 14:30", lang="ita", dialplan_lang="zh", call_flow="advanced"
+        )
+        assert mock_post.call_args.kwargs["params"]["dialplan_lang"] == "zh"

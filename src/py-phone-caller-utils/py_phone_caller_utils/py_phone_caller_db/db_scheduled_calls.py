@@ -4,7 +4,14 @@ from py_phone_caller_utils.py_phone_caller_db.py_phone_caller_piccolo_app.tables
 
 
 async def insert_scheduled_call(
-    phone, message, call_chk_sum, inserted_at, scheduled_at, lang="", call_flow="basic"
+    phone,
+    message,
+    call_chk_sum,
+    inserted_at,
+    scheduled_at,
+    lang="",
+    call_flow="basic",
+    dialplan_lang="",
 ):
     """
     Inserts a scheduled call record into the ScheduledCalls table in the database.
@@ -19,6 +26,7 @@ async def insert_scheduled_call(
         scheduled_at (datetime): The timestamp when the call is scheduled to be made.
         lang (str): Language code for voice audio synthesis.
         call_flow (str): Dialplan flow mode ('basic' or 'advanced').
+        dialplan_lang (str): Explicit dialplan prompt language override (empty = auto).
 
     Returns:
         None
@@ -32,6 +40,7 @@ async def insert_scheduled_call(
             inserted_at=inserted_at,
             scheduled_at=scheduled_at,
             lang=lang or "",
+            dialplan_lang=dialplan_lang or "",
             call_flow=call_flow or "basic",
         )
     )

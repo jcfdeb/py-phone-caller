@@ -1,6 +1,10 @@
 from multiprocessing import Queue
 
 from py_phone_caller_utils.config import settings
+from py_phone_caller_utils.dialplan_languages import (
+    DEFAULT_DIALPLAN_LANGUAGE,
+    normalize_dialplan_language,
+)
 
 ASTERISK_URL = f"{settings.commons.asterisk_http_scheme}://{settings.commons.asterisk_host}:{settings.commons.asterisk_web_port}"
 ASTERISK_EXTENSION = settings.asterisk_call.asterisk_extension
@@ -33,6 +37,13 @@ ASTERISK_CALL_APP_ROUTE_PLAY = settings.asterisk_call.asterisk_call_app_route_pl
 ASTERISK_CALL_PORT = int(settings.asterisk_call.asterisk_call_port)
 CALL_FLOW_MODE = str(getattr(settings.asterisk_call, "call_flow_mode", "basic") or "basic").strip().lower()
 CALL_FLOW_MAX_REPEATS = int(getattr(settings.asterisk_call, "call_flow_max_repeats", 3) or 3)
+DIALPLAN_LANGUAGE = (
+    normalize_dialplan_language(
+        getattr(settings.asterisk_call, "dialplan_language", DEFAULT_DIALPLAN_LANGUAGE),
+        strict=False,
+    )
+    or DEFAULT_DIALPLAN_LANGUAGE
+)
 WAIT_FOR_CALL_CYCLE = settings.asterisk_call.seconds_to_forget
 CLIENT_TIMEOUT_TOTAL = settings.asterisk_call.client_timeout_total
 CALL_QUEUE = Queue()

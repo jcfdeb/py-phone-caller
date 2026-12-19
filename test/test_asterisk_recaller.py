@@ -272,3 +272,120 @@ async def test_recaller_service_custom_injection():
         assert actions == 2
         assert mock_dial.call_count == 2
         assert mock_incr.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_recall_post_forwards_dialplan_lang(aiohttp_client):
+    app = web.Application()
+    received: list[dict[str, str]] = []
+
+    async def mock_place_call(request):
+        received.append(dict(request.rel_url.query))
+        return web.json_response({"status": 200})
+
+    app.router.add_route("POST", "/place_call", mock_place_call)
+    client = await aiohttp_client(app)
+
+    with patch(
+        "src.asterisk_recaller.asterisk_recaller.ASTERISK_CALL_URL",
+        str(client.make_url("")).rstrip("/"),
+    ), patch(
+        "src.asterisk_recaller.asterisk_recaller.ASTERISK_CALL_APP_ROUTE_PLACE_CALL",
+        "place_call",
+    ):
+        await recall_post(
+            phone="0039123456789",
+            message="Retry alert",
+            lang="spa",
+            dialplan_lang="fr",
+            call_flow="advanced",
+        )
+        await recall_post(
+            phone="0039123456789",
+            message="Auto retry alert",
+            lang="spa",
+        )
+
+    assert received[0]["lang"] == "spa"
+    assert received[0]["dialplan_lang"] == "fr"
+    assert received[0]["call_flow"] == "advanced"
+    assert received[1]["lang"] == "spa"
+    assert "dialplan_lang" not in received[1]
+
+
+@pytest.mark.asyncio
+async def test_recaller_preserves_dialplan_lang_on_primary_and_backup_calls():
+    mock_dial = AsyncMock()
+    mock_select_recall = AsyncMock(
+        return_value=[
+            {
+                "phone": "1001",
+                "message": "Primary explicit",
+                "seconds_to_forget": 60,
+                "lang": "spa",
+                "dialplan_lang": "fr",
+                "call_flow": "advanced",
+            },
+            {
+                "phone": "1002",
+                "message": "Primary auto",
+                "seconds_to_forget": 60,
+                "lang": "spa",
+                "dialplan_lang": "",
+                "call_flow": "basic",
+            },
+        ]
+    )
+    mock_select_backup = AsyncMock(
+        return_value=[
+            {
+                "id": "call-b1",
+                "phone": "1001",
+                "message": "Backup explicit",
+                "call_backup_callee_number_calls": 0,
+                "lang": "ita",
+                "dialplan_lang": "de",
+                "call_flow": "advanced",
+            },
+            {
+                "id": "call-b2",
+                "phone": "1002",
+                "message": "Backup auto",
+                "call_backup_callee_number_calls": 0,
+                "lang": "ita",
+                "dialplan_lang": "",
+                "call_flow": "basic",
+            },
+        ]
+    )
+    mock_contacts = AsyncMock(return_value=[{"phone_number": "2001"}])
+    mock_incr = AsyncMock()
+
+    service = RecallerService(
+        call_client_fn=mock_dial,
+        select_to_recall_fn=mock_select_recall,
+        select_backup_calls_fn=mock_select_backup,
+        get_on_call_contacts_fn=mock_contacts,
+        increment_backup_call_count_fn=mock_incr,
+        sleep_and_retry=0.0,
+    )
+
+    with patch("asyncio.sleep", new_callable=AsyncMock):
+        actions = await service.run_single_cycle()
+
+    assert actions == 4
+    mock_dial.assert_any_call(
+        "1001", "Primary explicit", lang="spa", dialplan_lang="fr", call_flow="advanced"
+    )
+    mock_dial.assert_any_call("1002", "Primary auto", lang="spa")
+    mock_dial.assert_any_call(
+        "2001",
+        "Backup explicit",
+        backup_callee="true",
+        lang="ita",
+        dialplan_lang="de",
+        call_flow="advanced",
+    )
+    mock_dial.assert_any_call(
+        "2001", "Backup auto", backup_callee="true", lang="ita"
+    )

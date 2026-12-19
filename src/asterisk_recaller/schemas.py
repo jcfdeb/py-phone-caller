@@ -25,6 +25,7 @@ class RecallItem:
     message: str
     seconds_to_forget: int | float = 0
     lang: str | None = None
+    dialplan_lang: str | None = None
     call_flow: str | None = None
 
     @classmethod
@@ -39,12 +40,14 @@ class RecallItem:
             A validated immutable RecallItem instance.
         """
         lang = data.get("lang")
+        dialplan_lang = data.get("dialplan_lang")
         call_flow = data.get("call_flow")
         return cls(
             phone=str(data.get("phone") or ""),
             message=str(data.get("message") or ""),
             seconds_to_forget=data.get("seconds_to_forget") or 0,
             lang=str(lang).strip() if lang else None,
+            dialplan_lang=str(dialplan_lang).strip() if dialplan_lang else None,
             call_flow=str(call_flow).strip() if call_flow else None,
         )
 
@@ -68,6 +71,7 @@ class BackupCallItem:
     message: str
     backup_count: int = 0
     lang: str | None = None
+    dialplan_lang: str | None = None
     call_flow: str | None = None
 
     @classmethod
@@ -82,6 +86,7 @@ class BackupCallItem:
             A validated immutable BackupCallItem instance.
         """
         lang = data.get("lang")
+        dialplan_lang = data.get("dialplan_lang")
         call_flow = data.get("call_flow")
         return cls(
             call_id=data.get("id") or "",
@@ -89,6 +94,7 @@ class BackupCallItem:
             message=str(data.get("message") or ""),
             backup_count=int(data.get("call_backup_callee_number_calls") or 0),
             lang=str(lang).strip() if lang else None,
+            dialplan_lang=str(dialplan_lang).strip() if dialplan_lang else None,
             call_flow=str(call_flow).strip() if call_flow else None,
         )
 

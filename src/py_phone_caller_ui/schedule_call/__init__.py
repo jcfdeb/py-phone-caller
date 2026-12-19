@@ -4,7 +4,7 @@ Schedule Call blueprint for the Py Phone Caller UI.
 Provides routes for scheduling calls and viewing upcoming schedules.
 """
 
-from flask import Blueprint, render_template, request, url_for, Response
+from flask import Blueprint, render_template, request, url_for, Response, jsonify
 from flask_login import login_required
 import csv
 import io
@@ -14,6 +14,7 @@ import pytz
 import aiohttp
 from py_phone_caller_utils.config import settings
 from py_phone_caller_utils.checksums import gen_msg_chk_sum
+from py_phone_caller_utils.dialplan_languages import parse_explicit_dialplan_language
 
 LOCAL_TIMEZONE = settings.scheduled_calls.local_timezone
 local_tz = pytz.timezone(LOCAL_TIMEZONE)
@@ -87,7 +88,7 @@ async def export_csv():
     output = io.StringIO()
     writer = csv.writer(output)
 
-    writer.writerow(["ID", "Phone", "Message", "Language", "Call Flow", "Inserted At", "Scheduled At"])
+    writer.writerow(["ID", "Phone", "Message", "Language", "Dialplan Language", "Call Flow", "Inserted At", "Scheduled At"])
 
     for call in filtered_calls:
         writer.writerow(
@@ -96,6 +97,7 @@ async def export_csv():
                 call["phone"],
                 call["message"],
                 call.get("lang", ""),
+                call.get("dialplan_lang", "") or "",
                 call.get("call_flow", "basic"),
                 call["inserted_at"],
                 call["scheduled_at"],
@@ -216,10 +218,16 @@ async def schedule_picker():
     """
     query_args = request.args.to_dict()
     lang = query_args.get("language") or query_args.get("lang")
+    try:
+        dialplan_lang = parse_explicit_dialplan_language(query_args.get("dialplan_lang"))
+    except ValueError as err:
+        return jsonify({"status": 400, "message": str(err)}), 400
     call_flow = (query_args.get("call_flow") or "").strip().lower() or None
 
     try:
         scheduler_kwargs = {"lang": lang}
+        if dialplan_lang:
+            scheduler_kwargs["dialplan_lang"] = dialplan_lang
         if call_flow:
             scheduler_kwargs["call_flow"] = call_flow
         status_code_scheduler = enqueue_the_call(
@@ -241,6 +249,8 @@ async def schedule_picker():
 
     try:
         register_kwargs = {"lang": lang}
+        if dialplan_lang:
+            register_kwargs["dialplan_lang"] = dialplan_lang
         if call_flow:
             register_kwargs["call_flow"] = call_flow
         status_code_register = insert_the_scheduled_call(

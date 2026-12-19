@@ -16,6 +16,7 @@ class PlaceCallPayload:
     message: str
     backup_callee: str = "false"
     lang: str | None = None
+    dialplan_lang: str | None = None
     call_flow: str | None = None
     oncall_override: bool | None = None
 
@@ -27,6 +28,7 @@ class QueueCallPayload:
     phone: str
     message: str
     lang: str | None = None
+    dialplan_lang: str | None = None
     call_flow: str | None = None
 
 

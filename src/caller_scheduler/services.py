@@ -117,6 +117,8 @@ class CallSchedulerService:
                 "queue": queue_name,
                 "lang": request.lang,
             }
+            if request.dialplan_lang:
+                dispatch_kwargs["dialplan_lang"] = request.dialplan_lang
             if request.call_flow:
                 dispatch_kwargs["call_flow"] = request.call_flow
             self.dispatcher.dispatch(**dispatch_kwargs)  # type: ignore[arg-type]

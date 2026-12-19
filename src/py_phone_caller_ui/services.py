@@ -11,6 +11,10 @@ import logging
 import os
 from typing import Any, Callable, Sequence
 
+from py_phone_caller_utils.dialplan_languages import (
+    DIALPLAN_LANGUAGE_NAMES,
+    SUPPORTED_DIALPLAN_LANGUAGES,
+)
 from py_phone_caller_utils.login.user import User
 from py_phone_caller_utils.py_phone_caller_db.db_user import (
     ensure_admin_user_exists,
@@ -75,6 +79,18 @@ LOCALE_ALIASES: dict[str, str] = {
     "ar_ae": "ar",
     "ar-ae": "ar",
 }
+
+
+def get_dialplan_language_options() -> list[dict[str, str]]:
+    """Returns ordered metadata for all supported Asterisk dialplan prompt languages."""
+    return [
+        {
+            "code": code,
+            "name": DIALPLAN_LANGUAGE_NAMES.get(code, code.upper()),
+            "flag": SUPPORTED_LOCALES.get(code, {}).get("flag", ""),
+        }
+        for code in SUPPORTED_DIALPLAN_LANGUAGES
+    ]
 
 
 class LocaleService:

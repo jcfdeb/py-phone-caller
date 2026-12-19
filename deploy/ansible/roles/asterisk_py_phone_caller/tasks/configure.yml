@@ -15,6 +15,12 @@
     - "{{ asterisk_cache_dir }}/tmp"
 
 # --- 2. Deploy Custom Audio ---
+- name: Ensure Asterisk base sounds directory exists
+  ansible.builtin.file:
+    path: "{{ asterisk_sounds_base_dir }}"
+    state: directory
+  when: asterisk_sounds_base_dir != asterisk_sounds_dir
+
 - name: Create custom sounds directory
   ansible.builtin.file:
     path: "{{ asterisk_sounds_dir }}"
@@ -62,29 +68,53 @@
     - not standard_sounds_check.stat.exists
     - not ansible_check_mode
 
-- name: Check if custom audio files exist
-  ansible.builtin.stat:
-    path: "{{ role_path }}/files/sounds/{{ item }}"
-  delegate_to: localhost
-  loop: "{{ custom_audio_files }}"
-  register: audio_files_stat
-  become: false
+- name: Create localized custom sounds directories for enabled dialplan languages
+  ansible.builtin.file:
+    path: "{{ asterisk_sounds_base_dir }}/{{ item }}"
+    state: directory
+    owner: "{{ asterisk_user }}"
+    group: "{{ asterisk_group }}"
+    mode: "0755"
+  loop: "{{ asterisk_dialplan_languages | unique }}"
 
-- name: Deploy custom .wav files
+- name: Check for missing localized custom audio files on controller
+  ansible.builtin.set_fact:
+    _asterisk_missing_localized_audio: >-
+      {%- set missing = [] -%}
+      {%- for lang in asterisk_dialplan_languages | unique -%}
+        {%- for filename in custom_audio_files -%}
+          {%- if not ((role_path ~ '/files/sounds/' ~ lang ~ '/' ~ filename) is file) -%}
+            {%- set _ = missing.append(lang ~ '/' ~ filename) -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ missing }}
+
+- name: Warn if localized audio files are missing
+  ansible.builtin.debug:
+    msg: "WARNING: Missing localized audio files under {{ role_path }}/files/sounds/: {{ _asterisk_missing_localized_audio | join(', ') }}"
+  when: (_asterisk_missing_localized_audio | default([])) | length > 0
+
+- name: Deploy localized custom .wav files per language
   ansible.builtin.copy:
-    src: "sounds/{{ item.item }}"
-    dest: "{{ asterisk_sounds_dir }}/{{ item.item }}"
+    src: "sounds/{{ item }}/"
+    dest: "{{ asterisk_sounds_base_dir }}/{{ item }}/"
     owner: "{{ asterisk_user }}"
     group: "{{ asterisk_group }}"
     mode: "0644"
-  loop: "{{ audio_files_stat.results }}"
-  when: item.stat.exists
+    directory_mode: "0755"
+  loop: "{{ asterisk_dialplan_languages | unique }}"
+  when: (role_path ~ '/files/sounds/' ~ item) is directory
 
-- name: Warn if audio files are missing
-  ansible.builtin.debug:
-    msg: "WARNING: Audio file {{ item.item }} not found in {{ role_path }}/files/sounds/. Skipping."
-  loop: "{{ audio_files_stat.results }}"
-  when: not item.stat.exists
+- name: Deploy default-language fallback custom .wav files to sounds root
+  ansible.builtin.copy:
+    src: "sounds/{{ asterisk_dialplan_language }}/{{ item }}"
+    dest: "{{ asterisk_sounds_base_dir }}/{{ item }}"
+    owner: "{{ asterisk_user if asterisk_sounds_base_dir == asterisk_sounds_dir else omit }}"
+    group: "{{ asterisk_group if asterisk_sounds_base_dir == asterisk_sounds_dir else omit }}"
+    mode: "0644"
+  loop: "{{ custom_audio_files }}"
+  when: (role_path ~ '/files/sounds/' ~ asterisk_dialplan_language ~ '/' ~ item) is file
 
 # --- 2b. Resolve Ready-to-Use Local SIP Extension 1000 Password ---
 - name: Check existing PJSIP partial configuration for local extension 1000

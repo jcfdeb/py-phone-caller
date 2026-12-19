@@ -1262,4 +1262,132 @@ def test_calls_and_audit_report_filter_sentinel_timestamps_and_show_escalated_st
         assert "ESCALATED" in audit_html
 
 
+@patch("aiohttp.ClientSession.post")
+def test_test_call_dispatch_dialplan_lang_and_400_on_invalid(mock_post, client):
+    mock_resp = AsyncMock()
+    mock_resp.status = 200
+    mock_resp.json = AsyncMock(return_value={"status": 200})
+    mock_context = AsyncMock()
+    mock_context.__aenter__.return_value = mock_resp
+    mock_context.__aexit__.return_value = None
+    mock_post.return_value = mock_context
+
+    with client.session_transaction() as sess:
+        sess["_user_id"] = "1"
+        sess["_fresh"] = True
+
+    with patch("flask_login.utils._get_user", return_value=MagicMock(is_authenticated=True)):
+        # Explicit valid dialplan_lang (alias) is normalized and forwarded
+        res = client.post(
+            "/api/diagnostics/test_call",
+            json={
+                "phone": "+390123456789",
+                "message": "Ciao mondo",
+                "language": "ita",
+                "dialplan_lang": "fr_FR",
+            },
+        )
+        assert res.status_code == 200
+        sent_json = mock_post.call_args.kwargs["json"]
+        assert sent_json["lang"] == "ita"
+        assert sent_json["dialplan_lang"] == "fr"
+
+        # Empty dialplan_lang (Auto) is omitted so asterisk_caller resolves automatically
+        mock_post.reset_mock()
+        res_auto = client.post(
+            "/api/diagnostics/test_call",
+            json={
+                "phone": "+390123456789",
+                "message": "Ciao mondo",
+                "language": "ita",
+                "dialplan_lang": "",
+            },
+        )
+        assert res_auto.status_code == 200
+        assert "dialplan_lang" not in mock_post.call_args.kwargs["json"]
+
+        # Invalid dialplan_lang -> strict HTTP 400
+        mock_post.reset_mock()
+        res_bad = client.post(
+            "/api/diagnostics/test_call",
+            json={
+                "phone": "+390123456789",
+                "message": "Invalid",
+                "dialplan_lang": "klingon",
+            },
+        )
+        assert res_bad.status_code == 400
+        assert res_bad.get_json()["success"] is False
+        mock_post.assert_not_called()
+
+
+@patch("py_phone_caller_ui.schedule_call.insert_the_scheduled_call", return_value=200)
+@patch("py_phone_caller_ui.schedule_call.enqueue_the_call", return_value=200)
+def test_schedule_picker_dialplan_lang_and_400_on_invalid(
+    mock_enqueue, mock_insert_sched, client
+):
+    with client.session_transaction() as sess:
+        sess["_user_id"] = "1"
+        sess["_fresh"] = True
+
+    with patch("flask_login.utils._get_user", return_value=MagicMock(is_authenticated=True)):
+        res = client.get(
+            "/schedule_picker",
+            query_string={
+                "phone": "+390123456789",
+                "message": "Scheduled localized alert",
+                "scheduled_date": "2026-10-05",
+                "scheduled_time": "14:30",
+                "lang": "spa",
+                "dialplan_lang": "he_IL",
+                "call_flow": "advanced",
+            },
+        )
+        assert res.status_code == 200
+        assert mock_enqueue.call_args.kwargs["dialplan_lang"] == "he"
+        assert mock_insert_sched.call_args.kwargs["dialplan_lang"] == "he"
+
+        # Invalid dialplan_lang -> strict HTTP 400 before calling scheduler/register
+        mock_enqueue.reset_mock()
+        mock_insert_sched.reset_mock()
+        bad_res = client.get(
+            "/schedule_picker",
+            query_string={
+                "phone": "+390123456789",
+                "message": "Bad dialplan lang",
+                "scheduled_date": "2026-10-05",
+                "scheduled_time": "14:30",
+                "dialplan_lang": "klingon",
+            },
+        )
+        assert bad_res.status_code == 400
+        mock_enqueue.assert_not_called()
+        mock_insert_sched.assert_not_called()
+
+
+def test_ui_forms_render_dialplan_lang_selector_with_auto_default_and_all_10_languages(client):
+    from py_phone_caller_utils.dialplan_languages import SUPPORTED_DIALPLAN_LANGUAGES
+
+    with client.session_transaction() as sess:
+        sess["_user_id"] = "1"
+        sess["_fresh"] = True
+
+    with (
+        patch("flask_login.utils._get_user", return_value=MagicMock(is_authenticated=True)),
+        patch("py_phone_caller_ui.schedule_call.select_scheduled_calls", new=AsyncMock(return_value=[])),
+        patch("py_phone_caller_ui.schedule_call.AddressBook.select", new=AsyncMock(return_value=[])),
+    ):
+        res = client.get("/schedule_call")
+        assert res.status_code == 200
+        html = res.get_data(as_text=True)
+
+        # Both Test Call modal (base.html) and Schedule Call modal (schedule_call.html) selectors present
+        assert 'id="diagCallDialplanLang"' in html
+        assert 'id="scheduled_dialplan_lang"' in html
+        assert 'name="dialplan_lang"' in html
+        assert "Auto (match Voice Language or global default)" in html
+        for code in SUPPORTED_DIALPLAN_LANGUAGES:
+            assert f'value="{code}"' in html
+
+
 

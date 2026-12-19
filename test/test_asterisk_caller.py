@@ -589,4 +589,239 @@ async def test_place_call_invalid_call_flow_returns_400(aiohttp_client):
     assert resp.status == 400
 
 
+async def _setup_mock_ari_and_register(aiohttp_client, monkeypatch):
+    from src.asterisk_caller.asterisk_caller import ari_circuit_breaker
+
+    ari_circuit_breaker.close()
+    captured_ari: list[dict[str, object]] = []
+    captured_reg: list[dict[str, str]] = []
+
+    mock_app = web.Application()
+
+    async def ari_channels(request):
+        raw_body = await request.read()
+        captured_ari.append(
+            {
+                "raw": raw_body,
+                "json": await request.json() if raw_body else None,
+            }
+        )
+        return web.json_response({"id": "chan-dl-01"}, status=200)
+
+    async def register_call(request):
+        captured_reg.append(dict(request.query))
+        return web.json_response({"status": 200}, status=200)
+
+    mock_app.router.add_route("POST", "/ari/channels", ari_channels)
+    mock_app.router.add_route("POST", "/register_call", register_call)
+    mock_srv = await aiohttp_client(mock_app)
+    base_url = str(mock_srv.make_url("")).rstrip("/")
+
+    monkeypatch.setenv("PPC_PREWARM_AUDIO", "0")
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_URL", base_url)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_ARI_CHANNELS", "ari/channels")
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.CALL_REGISTER_URL", base_url)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.CALL_REGISTER_APP_ROUTE_REGISTER_CALL", "register_call")
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.CALL_FLOW_MODE", "basic")
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.DIALPLAN_LANGUAGE", "en")
+
+    return captured_ari, captured_reg
+
+
+@pytest.mark.asyncio
+async def test_place_call_dialplan_lang_precedence_and_explicit_override(
+    aiohttp_client, monkeypatch
+):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    captured_ari, captured_reg = await _setup_mock_ari_and_register(aiohttp_client, monkeypatch)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.DIALPLAN_LANGUAGE", "it")
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    # Explicit dialplan_lang (alias 'fra') overrides both TTS lang='spa' and global default 'it'
+    resp = await caller_client.post(
+        "/place_call",
+        json={
+            "phone": "1001",
+            "message": "Alert in French menu",
+            "lang": "spa",
+            "dialplan_lang": "fra",
+        },
+    )
+    assert resp.status == 200
+    assert captured_ari[-1]["json"] == {"variables": {"PPC_DIALPLAN_LANG": "fr"}}
+    assert captured_reg[-1]["lang"] == "spa"
+    assert captured_reg[-1]["dialplan_lang"] == "fr"
+
+
+@pytest.mark.asyncio
+async def test_place_call_tts_lang_auto_maps_without_persisting_explicit_dialplan_override(
+    aiohttp_client, monkeypatch
+):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    captured_ari, captured_reg = await _setup_mock_ari_and_register(aiohttp_client, monkeypatch)
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    # TTS lang='spa' auto-maps to 'es' in ARI, but explicit dialplan_lang is NOT persisted
+    resp = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "Alerta en español", "lang": "spa"},
+    )
+    assert resp.status == 200
+    assert captured_ari[-1]["json"] == {"variables": {"PPC_DIALPLAN_LANG": "es"}}
+    assert captured_reg[-1]["lang"] == "spa"
+    assert "dialplan_lang" not in captured_reg[-1]
+
+
+@pytest.mark.asyncio
+async def test_place_call_unsupported_tts_lang_falls_back_to_global_default(
+    aiohttp_client, monkeypatch
+):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    captured_ari, captured_reg = await _setup_mock_ari_and_register(aiohttp_client, monkeypatch)
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    # Unsupported TTS lang='nl' with global default 'en' -> falls back to 'en' with empty ARI body
+    resp = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "Dutch alert", "lang": "nl"},
+    )
+    assert resp.status == 200
+    assert captured_ari[-1]["raw"] == b""
+    assert "dialplan_lang" not in captured_reg[-1]
+
+    # Unsupported TTS lang='nl' with global default 'de' -> falls back to global 'de'
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.DIALPLAN_LANGUAGE", "de")
+    resp2 = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "Dutch alert", "lang": "nl"},
+    )
+    assert resp2.status == 200
+    assert captured_ari[-1]["json"] == {"variables": {"PPC_DIALPLAN_LANG": "de"}}
+    assert "dialplan_lang" not in captured_reg[-1]
+
+
+@pytest.mark.asyncio
+async def test_place_call_explicit_en_overrides_non_english_global_default(
+    aiohttp_client, monkeypatch
+):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    captured_ari, captured_reg = await _setup_mock_ari_and_register(aiohttp_client, monkeypatch)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.DIALPLAN_LANGUAGE", "es")
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    resp = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "English prompt override", "dialplan_lang": "en"},
+    )
+    assert resp.status == 200
+    assert captured_ari[-1]["json"] == {"variables": {"PPC_DIALPLAN_LANG": "en"}}
+    assert captured_reg[-1]["dialplan_lang"] == "en"
+
+
+@pytest.mark.asyncio
+async def test_place_call_advanced_flow_combines_with_dialplan_lang(
+    aiohttp_client, monkeypatch
+):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    captured_ari, captured_reg = await _setup_mock_ari_and_register(aiohttp_client, monkeypatch)
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    resp = await caller_client.post(
+        "/place_call",
+        json={
+            "phone": "1001",
+            "message": "Advanced Hebrew alert",
+            "call_flow": "advanced",
+            "dialplan_lang": "he_IL",
+        },
+    )
+    assert resp.status == 200
+    assert captured_ari[-1]["json"] == {
+        "variables": {
+            "PPC_CALL_FLOW": "advanced",
+            "PPC_MAX_REPEATS": "3",
+            "PPC_DIALPLAN_LANG": "he",
+        }
+    }
+    assert captured_reg[-1]["dialplan_lang"] == "he"
+    assert captured_reg[-1]["call_flow"] == "advanced"
+
+
+@pytest.mark.asyncio
+async def test_place_call_and_queue_invalid_dialplan_lang_returns_400(aiohttp_client):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    resp_place = await caller_client.post(
+        "/place_call",
+        json={"phone": "1000", "message": "Invalid lang", "dialplan_lang": "klingon"},
+    )
+    assert resp_place.status == 400
+
+    resp_queue = await caller_client.post(
+        "/call_to_queue",
+        json={"phone": "1000", "message": "Invalid lang", "dialplan_lang": "klingon"},
+    )
+    assert resp_queue.status == 400
+
+
+@pytest.mark.asyncio
+async def test_call_to_queue_serializes_and_deserializes_dialplan_lang(
+    aiohttp_client, monkeypatch
+):
+    import asyncio
+    import queue as stdlib_queue
+    from src.asterisk_caller.asterisk_caller import init_app
+    from src.asterisk_caller.services import manage_call_queue
+
+    test_q: stdlib_queue.Queue = stdlib_queue.Queue()
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.CALL_QUEUE", test_q)
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    resp = await caller_client.post(
+        "/call_to_queue",
+        json={
+            "phone": "1002",
+            "message": "Queued localized alert",
+            "lang": "arb",
+            "dialplan_lang": "heb",
+            "call_flow": "advanced",
+        },
+    )
+    assert resp.status == 200
+
+    # Push shutdown sentinel and run manage_call_queue in a worker thread (matching production)
+    test_q.put_nowait(None)
+    received_calls: list[tuple[str, str, dict[str, object]]] = []
+
+    async def fake_start(phone, message, **kwargs):
+        received_calls.append((phone, message, kwargs))
+
+    await asyncio.to_thread(
+        manage_call_queue, queue=test_q, call_start_fn=fake_start, wait_cycle=0
+    )
+    assert len(received_calls) == 1
+    assert received_calls[0] == (
+        "1002",
+        "Queued localized alert",
+        {"lang": "arb", "dialplan_lang": "he", "call_flow": "advanced"},
+    )
+
+
 

@@ -26,6 +26,7 @@ if src_dir not in sys.path:
 
 from aiohttp import web
 from py_phone_caller_utils.config import settings
+from py_phone_caller_utils.dialplan_languages import parse_explicit_dialplan_language
 from py_phone_caller_utils.telemetry import init_telemetry, instrument_aiohttp_app
 
 from caller_prometheus_webhook.constants import (
@@ -111,10 +112,22 @@ async def producer(payload: Any, queue: asyncio.Queue) -> None:
     await queue.put(payload)
 
 
-async def do_call_only(our_receiver: str, our_message: str) -> None:
+async def do_call_only(
+    our_receiver: str,
+    our_message: str,
+    call_flow: str | None = None,
+    lang: str | None = None,
+    dialplan_lang: str | None = None,
+) -> None:
     """Initiates a phone call to the specified receiver."""
     svc = _get_active_service()
-    await svc.do_call_only(our_receiver, our_message)
+    await svc.do_call_only(
+        our_receiver,
+        our_message,
+        call_flow=call_flow,
+        lang=lang,
+        dialplan_lang=dialplan_lang,
+    )
 
 
 async def send_the_sms(the_number: str, the_message: str) -> None:
@@ -123,22 +136,58 @@ async def send_the_sms(the_number: str, the_message: str) -> None:
     await svc.do_sms_only(the_number, the_message)
 
 
-async def schedule_sms_before_call(our_receiver: str, our_message: str) -> None:
+async def schedule_sms_before_call(
+    our_receiver: str,
+    our_message: str,
+    call_flow: str | None = None,
+    lang: str | None = None,
+    dialplan_lang: str | None = None,
+) -> None:
     """Sends an SMS, waits for a delay, then initiates a call."""
     svc = _get_active_service()
-    await svc._schedule_sms_before_call(our_receiver, our_message)
+    await svc._schedule_sms_before_call(
+        our_receiver,
+        our_message,
+        call_flow=call_flow,
+        lang=lang,
+        dialplan_lang=dialplan_lang,
+    )
 
 
-async def do_sms_before_call(our_receiver: str, our_message: str) -> None:
+async def do_sms_before_call(
+    our_receiver: str,
+    our_message: str,
+    call_flow: str | None = None,
+    lang: str | None = None,
+    dialplan_lang: str | None = None,
+) -> None:
     """Schedules an SMS followed by phone call as a background task."""
     svc = _get_active_service()
-    await svc.do_sms_before_call(our_receiver, our_message)
+    await svc.do_sms_before_call(
+        our_receiver,
+        our_message,
+        call_flow=call_flow,
+        lang=lang,
+        dialplan_lang=dialplan_lang,
+    )
 
 
-async def do_call_and_sms(our_receiver: str, our_message: str) -> None:
+async def do_call_and_sms(
+    our_receiver: str,
+    our_message: str,
+    call_flow: str | None = None,
+    lang: str | None = None,
+    dialplan_lang: str | None = None,
+) -> None:
     """Dispatches simultaneous SMS and call to the receiver."""
     svc = _get_active_service()
-    await svc.do_call_and_sms(our_receiver, our_message)
+    await svc.do_call_and_sms(
+        our_receiver,
+        our_message,
+        call_flow=call_flow,
+        lang=lang,
+        dialplan_lang=dialplan_lang,
+    )
 
 
 take_this_action = {
@@ -150,16 +199,38 @@ take_this_action = {
 
 
 async def notification_actions(
-    our_receiver: str, our_message: str, caller_func: str
+    our_receiver: str,
+    our_message: str,
+    caller_func: str,
+    call_flow: str | None = None,
+    lang: str | None = None,
+    dialplan_lang: str | None = None,
 ) -> None:
     """Executes the notification action specified by caller_func key."""
     action_fn = globals().get("take_this_action", take_this_action).get(
         caller_func, do_call_only
     )
-    await action_fn(our_receiver, our_message)
+    action_kwargs: dict[str, Any] = {}
+    if caller_func != NotificationMode.SMS_ONLY.value:
+        if call_flow:
+            action_kwargs["call_flow"] = call_flow
+        if lang:
+            action_kwargs["lang"] = lang
+        if dialplan_lang:
+            action_kwargs["dialplan_lang"] = dialplan_lang
+    if action_kwargs:
+        await action_fn(our_receiver, our_message, **action_kwargs)
+    else:
+        await action_fn(our_receiver, our_message)
 
 
-async def consumer(queue: asyncio.Queue, caller_func: str) -> None:
+async def consumer(
+    queue: asyncio.Queue,
+    caller_func: str,
+    call_flow: str | None = None,
+    lang: str | None = None,
+    dialplan_lang: str | None = None,
+) -> None:
     """Consumes items from queue and processes notification actions."""
     while True:
         our_message, our_receiver = await queue.get()
@@ -168,18 +239,48 @@ async def consumer(queue: asyncio.Queue, caller_func: str) -> None:
             f"Call/Message '{our_message}' for '{our_receiver}' through the endpoint '{caller_func}'"
         )
         actions_fn = globals().get("notification_actions", notification_actions)
-        await actions_fn(our_receiver, our_message, caller_func)
+        action_kwargs: dict[str, Any] = {}
+        if call_flow:
+            action_kwargs["call_flow"] = call_flow
+        if lang:
+            action_kwargs["lang"] = lang
+        if dialplan_lang:
+            action_kwargs["dialplan_lang"] = dialplan_lang
+        if action_kwargs:
+            await actions_fn(our_receiver, our_message, caller_func, **action_kwargs)
+        else:
+            await actions_fn(our_receiver, our_message, caller_func)
         queue.task_done()
 
 
-async def do_the_call(the_number: str, the_message: str) -> None:
+async def do_the_call(
+    the_number: str,
+    the_message: str,
+    call_flow: str | None = None,
+    lang: str | None = None,
+    dialplan_lang: str | None = None,
+) -> None:
     """Legacy alias initiating a call to the specified number."""
     start_call_fn = globals().get("start_the_asterisk_call", start_the_asterisk_call)
-    await start_call_fn(the_number, the_message)
+    call_kwargs: dict[str, Any] = {}
+    if call_flow:
+        call_kwargs["call_flow"] = call_flow
+    if lang:
+        call_kwargs["lang"] = lang
+    if dialplan_lang:
+        call_kwargs["dialplan_lang"] = dialplan_lang
+    if call_kwargs:
+        await start_call_fn(the_number, the_message, **call_kwargs)
+    else:
+        await start_call_fn(the_number, the_message)
 
 
 async def start_the_asterisk_call(
-    phone: str, message: str, call_flow: str | None = None
+    phone: str,
+    message: str,
+    call_flow: str | None = None,
+    lang: str | None = None,
+    dialplan_lang: str | None = None,
 ) -> None:
     """Directly triggers outbound Asterisk call via AsteriskCallClient."""
     client = AsteriskCallClient(
@@ -189,8 +290,15 @@ async def start_the_asterisk_call(
         ),
         timeout_total=float(globals().get("CLIENT_TIMEOUT_TOTAL", CLIENT_TIMEOUT_TOTAL)),
     )
+    call_kwargs: dict[str, Any] = {}
     if call_flow:
-        await client.place_call(phone, message, call_flow=call_flow)
+        call_kwargs["call_flow"] = call_flow
+    if lang:
+        call_kwargs["lang"] = lang
+    if dialplan_lang:
+        call_kwargs["dialplan_lang"] = dialplan_lang
+    if call_kwargs:
+        await client.place_call(phone, message, **call_kwargs)
     else:
         await client.place_call(phone, message)
 
@@ -215,6 +323,9 @@ async def process_the_queue(
     prometheus_message: str,
     receiver_nums: Sequence[str],
     caller_func: str,
+    call_flow: str | None = None,
+    lang: str | None = None,
+    dialplan_lang: str | None = None,
 ) -> None:
     """Processes a queue of notification tasks across receivers."""
     queue: asyncio.Queue = asyncio.Queue()
@@ -225,7 +336,20 @@ async def process_the_queue(
         asyncio.create_task(prod_fn((prometheus_message, single_receiver), queue))
         for single_receiver in receiver_nums
     ]
-    consumers = [asyncio.create_task(cons_fn(queue, caller_func))]
+    cons_kwargs: dict[str, Any] = {}
+    if call_flow:
+        cons_kwargs["call_flow"] = call_flow
+    if lang:
+        cons_kwargs["lang"] = lang
+    if dialplan_lang:
+        cons_kwargs["dialplan_lang"] = dialplan_lang
+    consumers = [
+        asyncio.create_task(
+            cons_fn(queue, caller_func, **cons_kwargs)
+            if cons_kwargs
+            else cons_fn(queue, caller_func)
+        )
+    ]
     await asyncio.gather(*producers)
     await queue.join()
     for a_consumer in consumers:
@@ -235,8 +359,23 @@ async def process_the_queue(
 async def data_from_alert_manager(request: web.Request, caller_func: str) -> None:
     """Processes alert data from incoming request and dispatches notifications."""
     payload = await request.json()
+    query_dialplan_lang = parse_explicit_dialplan_language(
+        request.query.get("dialplan_lang")
+    )
+
+    webhook = WebhookPayload.from_dict(payload)
     desc_fn = globals().get("the_alert_description", the_alert_description)
     some_messages = await desc_fn(payload)
+
+    query_call_flow = request.query.get("call_flow")
+    query_lang = request.query.get("lang") or request.query.get("language")
+    effective_call_flow = (
+        str(query_call_flow).strip().lower() if query_call_flow else None
+    ) or webhook.call_flow
+    effective_lang = (
+        str(query_lang).strip() if query_lang else None
+    ) or webhook.lang
+    effective_dialplan_lang = query_dialplan_lang or webhook.dialplan_lang
 
     if some_messages:
         dedup_window = int(settings.get("DEDUPLICATION_WINDOW_SECONDS", 180))
@@ -244,13 +383,21 @@ async def data_from_alert_manager(request: web.Request, caller_func: str) -> Non
         queue_fn = globals().get("process_the_queue", process_the_queue)
         receivers = globals().get("PROMETHEUS_WEBHOOK_RECEIVERS", PROMETHEUS_WEBHOOK_RECEIVERS)
 
+        queue_kwargs: dict[str, Any] = {}
+        if effective_call_flow:
+            queue_kwargs["call_flow"] = effective_call_flow
+        if effective_lang:
+            queue_kwargs["lang"] = effective_lang
+        if effective_dialplan_lang:
+            queue_kwargs["dialplan_lang"] = effective_dialplan_lang
+
         for the_message in some_messages:
             if await is_dup_fn(the_message, ttl_seconds=dedup_window):
                 logging.info(
                     f"Deduplicated repeating alert within {dedup_window}s window. Skipping duplicate calls."
                 )
                 continue
-            await queue_fn(the_message, receivers, caller_func)
+            await queue_fn(the_message, receivers, caller_func, **queue_kwargs)
 
 
 async def init_app() -> web.Application:

@@ -29,6 +29,7 @@ data:
     asterisk_call_app_route_play = "play"
     call_flow_mode = "basic"
     call_flow_max_repeats = 3
+    dialplan_language = "en"
     seconds_to_forget = 300
     client_timeout_total = 5
 

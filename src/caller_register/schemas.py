@@ -19,6 +19,7 @@ class CallRegistrationPayload:
     oncall: bool = False
     backup_callee: bool = False
     lang: str | None = None
+    dialplan_lang: str | None = None
     call_flow: str | None = None
 
 
@@ -51,6 +52,7 @@ class ScheduledCallPayload:
     inserted_at: datetime
     scheduled_at_utc: datetime
     lang: str | None = None
+    dialplan_lang: str | None = None
     call_flow: str | None = None
 
 

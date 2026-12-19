@@ -67,6 +67,10 @@ Existing names are retained for inventory compatibility.
 | `asterisk_context`, `asterisk_extension` | `py-phone-caller`, `3216` |
 | `asterisk_call_flow_mode` | `"basic"`; default dual-mode dialplan mode (`"basic"` = DTMF `4` ACK, `"advanced"` = `4` ACK / `5` repeat / `6` live escalation via `/escalate`) |
 | `asterisk_call_flow_max_repeats` | `3`; max DTMF `5` alert replays allowed in `adv_menu` |
+| `asterisk_dialplan_language` | `"en"`; default dialplan language used when channel variable `PPC_DIALPLAN_LANG` is empty (auto-wired from `py_phone_caller_config.asterisk_call.dialplan_language` in `deploy/ansible/tasks/combined_pbx.yml`) |
+| `asterisk_dialplan_languages` | All 10 supported ISO-639-1 codes (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`); creates `{{ asterisk_sounds_base_dir }}/<lang>/` and deploys all 6 `.wav` prompts per language |
+| `asterisk_install_core_sound_languages` | `true`; enables best-effort, non-fatal installation of available non-English OS core sound packs (`es`, `fr`, `it`, `ru`) strictly on online `distro` hosts (skipped for `airgapped`, `allstarlink`, and `tucny`) |
+| `asterisk_sounds_base_dir` | `/usr/share/asterisk/sounds`; base Asterisk sounds root under which `<lang>/` directories are created |
 | `local_sip`, `local_iax` | Both `false` in the role; legacy wrapper enables both |
 | `local_sip_exten`, `local_iax_exten` | Both `2500` in the role; legacy wrapper uses IAX `2600` |
 | `local_sip_pass`, `local_iax_pass` | `change_me`; supply Vault-protected values when enabled |
@@ -77,7 +81,7 @@ Existing names are retained for inventory compatibility.
 | `asterisk_sip_exten_1000_rotate_password` | `false`; set `true` to force-generate a new random password |
 | `asterisk_sip_exten_1000_qualify_frequency` | `0`; disables SIP `OPTIONS` qualification pings that can mark mobile/VPN softphones `Unavail` |
 | `asterisk_iax_bindaddr`, `asterisk_iax_bindport` | `127.0.0.1`, `4569`; canonical loopback/RFC1918 IPv4 only, UDP port 1–65535 |
-| `custom_audio_files` | `greeting-message.wav`, `press-4-for-acknowledgement.wav`, `acknowledgement-extended.wav`, `escalating-to-next-contact.wav`, `no-other-oncall-contact.wav` |
+| `custom_audio_files` | `greeting-message.wav`, `press-4-for-acknowledgement.wav`, `acknowledgement-extended.wav`, `no-other-oncall-contact.wav`, `escalating-to-next-contact.wav`, `goodbye-message.wav` |
 | `asterisk_core_sounds_version` | `1.6.1`, RedHat missing-sounds fallback only |
 | `asterisk_core_sounds_sha256` | Empty by default; required trusted SHA-256 for that fallback |
 
@@ -104,7 +108,7 @@ Asterisk loaded the PJSIP endpoint in `asterisk_context` without sending calls,
 and prints the ready-to-use SIP username, password, and UDP transport details in
 the Ansible execution log (unless `asterisk_sip_exten_1000_log_password: false`).
 
-## Sound download contract
+## Sound download & multi-language deployment contract
 
 Before packages, users, directories, or configuration are changed, legacy RedHat `distro`
 preflight checks for `{{ asterisk_sounds_dir }}/beep.wav`. If it is absent, supply
@@ -118,12 +122,18 @@ The URL is
 `/var/cache/asterisk-core-sounds` directory before extraction into the actual
 sound directory. The service account cannot replace files in this download
 cache. Existing core sounds are not automatically replaced; Debian uses its
-packaged core sounds. Custom audio remains local under `files/sounds/` and
-retains the legacy warning-and-skip behavior for missing files.
+packaged core sounds.
 
 Tucny instead installs both signed `asterisk-sounds-core-en` and
 `asterisk-sounds-core-en-wav` RPMs and verifies `/usr/share/asterisk/sounds/beep.wav`.
-It uses `/usr/share/asterisk/sounds` for custom prompts, with no tarball fallback.
+It uses `/usr/share/asterisk/sounds` for compatibility root prompts, with no tarball fallback.
+
+### Multi-language dialplan lookup, ownership & optional OS core sound packs
+
+- **Single `CHANNEL(language)` lookup**: `templates/extensions.conf.j2` resolves `DIALPLAN_LANG` from `${PPC_DIALPLAN_LANG}` (defaulting to `asterisk_dialplan_language`, `"en"`), calls `Set(CHANNEL(language)=${DIALPLAN_LANG})` once at call start, and plays localized `goodbye-message` instead of English-only `vm-goodbye`. Asterisk's native `fileexists_core()` (`main/file.c`) searches **`<lang>` → dialect base → root (no language) → `en` (`DEFAULT_LANGUAGE`)**, so non-speech utility sounds (`beep`, `silence/1`) fall back automatically to English with **no temporary `CHANNEL(language)=en` switches** and **no symlinks** in `/usr/share/asterisk/sounds/`.
+- **Guaranteed custom prompts & root ownership safety**: For every language in `asterisk_dialplan_languages` (all 10 codes by default), `tasks/configure.yml` creates `{{ asterisk_sounds_base_dir }}/<lang>/` owned by `asterisk:asterisk` (`0755`) and deploys all 6 bundled `.wav` files (`0644`) from `files/sounds/<lang>/` (retaining warning-and-skip behavior if any file is absent). On Debian and RedHat `distro` (`asterisk_sounds_base_dir != asterisk_sounds_dir`), `/usr/share/asterisk/sounds` is only ensured as `state: directory` without mutating its package-managed `root:root` ownership, and default-language root fallback `.wav` files are deployed with `0644` preserving root ownership; on Tucny (`asterisk_sounds_dir == /usr/share/asterisk/sounds`), Tucny `asterisk:asterisk` ownership compatibility is preserved.
+- **Provider constraints & best-effort OS packs**: Optional non-English OS Asterisk core sound language packs (`es`, `fr`, `it`, `ru` in `vars/Debian.yml` and `vars/RedHat.yml`) run **only** when `asterisk_package_provider == 'distro'`, `asterisk_install_core_sound_languages: true`, and `py_phone_caller_connectivity != 'airgapped'`. Local package metadata is probed with zero network I/O (`apt-cache policy` on Debian; `dnf -C repoquery` on RedHat), and available candidates install with `update_cache: false` and `timeout: 60` inside a non-fatal `block`/`rescue`. Pinned `allstarlink` and `tucny` package transactions are never touched. Languages without OS packs (`de`, `zh`, `hi`, `he`, `ar`) still receive all 6 custom `.wav` prompts and rely on Asterisk's native English fallback for core tones.
+- **Audio regeneration & verification**: See [`assets/generic-audio-for-dialplan/README.md`](../../../../assets/generic-audio-for-dialplan/README.md) and [`assets/scripts/audio/generate_dialplan_prompts.py`](../../../../assets/scripts/audio/generate_dialplan_prompts.py).
 
 ## Configuration and operational safety
 
@@ -156,9 +166,13 @@ requires explicit operator authorization even if no call is placed.
 `deploy/ansible/tests/test_pbx_roles.py` covers PBX-only wrapper selectors, legacy
 Vault mappings, pinned requirements, independent template rendering, configured
 contexts, protected outputs, non-destructive includes, notification behavior,
-and download pinning. Synthetic localhost Ansible checks cover task syntax,
+download pinning, multi-language dialplan (`PPC_DIALPLAN_LANG`, single
+`CHANNEL(language)`, `goodbye-message`), 10-language × 6-prompt sound deployment,
+root ownership preservation, and `distro`/airgap provider guards for optional OS
+core sound packs. Synthetic localhost Ansible checks cover task syntax,
 Ubuntu/provider and credential preflight, missing APT candidates, legacy/inventory
-variable loading, and enabled/disabled IAX rerun idempotence on temporary files.
+variable loading, multi-language sound deployment idempotence, and enabled/disabled
+IAX rerun idempotence on temporary files.
 Only temporary fixture configuration is edited; no PBX probes, downloads, calls,
 messages, package installation, or service changes are performed.
 

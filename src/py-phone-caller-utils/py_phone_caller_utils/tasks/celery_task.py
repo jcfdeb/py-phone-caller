@@ -61,6 +61,9 @@ def do_this_call(self, phone, message, priority=5, **kwargs):
     if lang:
         data["lang"] = lang
         data["language"] = lang
+    dialplan_lang = kwargs.get("dialplan_lang")
+    if dialplan_lang:
+        data["dialplan_lang"] = str(dialplan_lang).strip().lower()
     call_flow = kwargs.get("call_flow")
     if call_flow:
         data["call_flow"] = str(call_flow).strip().lower()
@@ -73,11 +76,21 @@ def do_this_call(self, phone, message, priority=5, **kwargs):
 
 
 @app.task(bind=True, max_retries=3, default_retry_delay=2)
-def dispatch_emergency_call(self, phone, message):
+def dispatch_emergency_call(self, phone, message, **kwargs):
     """
     P0 Emergency call dispatch that leapfrogs standard calls in Celery.
     """
     data = {"phone": phone, "message": message}
+    lang = kwargs.get("lang") or kwargs.get("language")
+    if lang:
+        data["lang"] = lang
+        data["language"] = lang
+    dialplan_lang = kwargs.get("dialplan_lang")
+    if dialplan_lang:
+        data["dialplan_lang"] = str(dialplan_lang).strip().lower()
+    call_flow = kwargs.get("call_flow")
+    if call_flow:
+        data["call_flow"] = str(call_flow).strip().lower()
     try:
         response = requests.post(URL, params=data, headers=inject_trace_context(), timeout=15)
         return response.status_code

@@ -26,6 +26,7 @@ asterisk_call_app_route_call_to_queue = "call_to_queue"
 asterisk_call_app_route_play = "play"
 call_flow_mode = "basic"
 call_flow_max_repeats = 3
+dialplan_language = "en" # Keep aligned with Asterisk's asterisk_dialplan_language default (Step 4/5)
 seconds_to_forget = 180
 client_timeout_total = 5 # For 'ClientTimeout(total=5)'
 

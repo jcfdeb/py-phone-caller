@@ -154,6 +154,9 @@
                     {% if call.get("call_flow") == "advanced" %}
                         <span class="badge bg-info-subtle text-info border border-info-subtle" title="{{ _('DTMF 4=ACK, 5=Repeat, 6=Escalate') }}">{{ _('Advanced') }}</span>
                     {% endif %}
+                    {% if call.get("dialplan_lang") %}
+                        <span class="badge bg-secondary-subtle text-secondary border" title="{{ _('Dialplan Language') }}"><i class="bi bi-volume-up me-1"></i>{{ call.get("dialplan_lang") }}</span>
+                    {% endif %}
                     {% if call.get("escalated") %}
                         <span class="badge bg-danger-subtle text-danger border border-danger-subtle" title="{{ _('Escalated to next on-call contact') }}">{% if call.get("escalated_to") %}{{ _('Escalated') }} &rarr; {{ call.get("escalated_to") }}{% else %}{{ _('Escalated') }}{% endif %}</span>
                     {% endif %}

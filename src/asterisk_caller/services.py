@@ -15,6 +15,12 @@ from aiohttp import ClientResponse, ClientSession, ClientTimeout, client_excepti
 from aiobreaker import CircuitBreaker, CircuitBreakerError
 
 from py_phone_caller_utils.checksums import gen_msg_chk_sum
+from py_phone_caller_utils.dialplan_languages import (
+    DEFAULT_DIALPLAN_LANGUAGE,
+    normalize_dialplan_language,
+    parse_explicit_dialplan_language,
+    resolve_dialplan_language,
+)
 
 from asterisk_caller.ari_client import (
     AriClient,
@@ -37,6 +43,7 @@ from asterisk_caller.constants import (
     CALL_FLOW_MAX_REPEATS,
     CALL_FLOW_MODE,
     CLIENT_TIMEOUT_TOTAL,
+    DIALPLAN_LANGUAGE,
     GENERATE_AUDIO_APP_ROUTE,
     GENERATE_AUDIO_URL,
     SERVING_AUDIO_FOLDER,
@@ -171,6 +178,7 @@ class AsteriskCallerService:
         timeout_total: float = CLIENT_TIMEOUT_TOTAL,
         call_flow_mode: str = CALL_FLOW_MODE,
         max_repeats: int = CALL_FLOW_MAX_REPEATS,
+        dialplan_language: str = DIALPLAN_LANGUAGE,
     ) -> None:
         self.ari_client = ari_client
         self.asterisk_url = asterisk_url
@@ -186,7 +194,17 @@ class AsteriskCallerService:
         self.timeout_total = timeout_total
         self.call_flow_mode = call_flow_mode
         self.max_repeats = max(1, int(max_repeats))
+        self.dialplan_language = (
+            normalize_dialplan_language(dialplan_language, strict=False)
+            or DEFAULT_DIALPLAN_LANGUAGE
+        )
         self._background_tasks: set[asyncio.Task[Any]] = set()
+
+    @property
+    def current_dialplan_language(self) -> str:
+        mod = sys.modules.get("src.asterisk_caller.asterisk_caller") or sys.modules.get("asterisk_caller.asterisk_caller")
+        raw = getattr(mod, "DIALPLAN_LANGUAGE", self.dialplan_language) if mod else self.dialplan_language
+        return normalize_dialplan_language(raw, strict=False) or DEFAULT_DIALPLAN_LANGUAGE
 
     @property
     def current_call_flow_mode(self) -> str:
@@ -264,6 +282,7 @@ class AsteriskCallerService:
         lang: str | None = None,
         call_flow: str | None = None,
         oncall_override: bool | None = None,
+        dialplan_lang: str | None = None,
     ) -> ClientResponse:
         """Originates an ARI call and immediately records it with the call_register service.
 
@@ -277,6 +296,7 @@ class AsteriskCallerService:
             lang: Optional target voice language code.
             call_flow: Optional dialplan flow override ('basic' or 'advanced').
             oncall_override: Explicit boolean override marking a resolved direct target as an on-call shift call.
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
 
         Returns:
             ClientResponse: Response from Asterisk ARI.
@@ -288,14 +308,35 @@ class AsteriskCallerService:
         is_oncall = phone.lower() == "oncall" or bool(oncall_override)
         oncall = "true" if is_oncall else "false"
         effective_flow = normalize_call_flow(call_flow, self.current_call_flow_mode)
-        ari_variables: dict[str, str] | None = None
+
+        explicit_dialplan_lang = parse_explicit_dialplan_language(dialplan_lang)
+
+        configured_dialplan_lang = self.current_dialplan_language
+        effective_dialplan_lang = resolve_dialplan_language(
+            dialplan_lang=explicit_dialplan_lang,
+            tts_lang=lang,
+            default_lang=configured_dialplan_lang,
+        )
+
+        ari_vars: dict[str, str] = {}
         if effective_flow == "advanced":
-            ari_variables = {
-                "PPC_CALL_FLOW": "advanced",
-                "PPC_MAX_REPEATS": str(self.max_repeats),
-            }
+            ari_vars["PPC_CALL_FLOW"] = "advanced"
+            ari_vars["PPC_MAX_REPEATS"] = str(self.max_repeats)
         elif self.current_call_flow_mode != "basic":
-            ari_variables = {"PPC_CALL_FLOW": "basic"}
+            ari_vars["PPC_CALL_FLOW"] = "basic"
+
+        # Omit PPC_DIALPLAN_LANG when effective/configured language is the default 'en'
+        # with no explicit override so legacy basic+en calls keep an empty ARI body.
+        # Keep [asterisk_call].dialplan_language aligned with Asterisk's
+        # asterisk_dialplan_language role default (documented in Step 4/5).
+        if (
+            effective_dialplan_lang != DEFAULT_DIALPLAN_LANGUAGE
+            or configured_dialplan_lang != DEFAULT_DIALPLAN_LANGUAGE
+            or explicit_dialplan_lang is not None
+        ):
+            ari_vars["PPC_DIALPLAN_LANG"] = effective_dialplan_lang
+
+        ari_variables: dict[str, str] | None = ari_vars or None
 
         try:
             call_resp = await self.ari_client.originate_channel(
@@ -333,6 +374,8 @@ class AsteriskCallerService:
             if lang:
                 reg_params["lang"] = lang
                 reg_params["language"] = lang
+            if explicit_dialplan_lang is not None:
+                reg_params["dialplan_lang"] = explicit_dialplan_lang
             if call_flow is not None or effective_flow == "advanced":
                 reg_params["call_flow"] = effective_flow
 
@@ -384,13 +427,14 @@ class AsteriskCallerService:
             lang=payload.lang,
             call_flow=payload.call_flow,
             oncall_override=payload.oncall_override,
+            dialplan_lang=payload.dialplan_lang,
         )
 
     def enqueue_call(self, payload: QueueCallPayload, queue: Any = None) -> None:
         """Puts a call item onto the multiprocessing queue for worker execution.
 
         Args:
-            payload: Queue item with phone, message, and optional lang/call_flow.
+            payload: Queue item with phone, message, and optional lang/dialplan_lang/call_flow.
             queue: The worker queue.
         """
         mod = sys.modules.get("src.asterisk_caller.asterisk_caller") or sys.modules.get("asterisk_caller.asterisk_caller")
@@ -398,6 +442,8 @@ class AsteriskCallerService:
         data = {"phone": payload.phone, "message": payload.message}
         if payload.lang:
             data["lang"] = payload.lang
+        if payload.dialplan_lang:
+            data["dialplan_lang"] = payload.dialplan_lang
         if payload.call_flow:
             data["call_flow"] = payload.call_flow
         target_queue.put_nowait(data)
@@ -481,12 +527,15 @@ def manage_call_queue(
         phone = call_payload.get("phone")
         message = call_payload.get("message")
         lang = call_payload.get("lang")
+        dialplan_lang = call_payload.get("dialplan_lang")
         call_flow = call_payload.get("call_flow")
 
         async def _call() -> None:
             kwargs: dict[str, Any] = {}
             if lang:
                 kwargs["lang"] = lang
+            if dialplan_lang:
+                kwargs["dialplan_lang"] = dialplan_lang
             if call_flow:
                 kwargs["call_flow"] = call_flow
             if call_start_fn is not None:

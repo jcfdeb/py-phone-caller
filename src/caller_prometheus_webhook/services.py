@@ -14,6 +14,7 @@ import time
 from typing import Any, Awaitable, Callable, Sequence
 
 from py_phone_caller_utils.config import settings
+from py_phone_caller_utils.dialplan_languages import parse_explicit_dialplan_language
 
 from caller_prometheus_webhook.clients import AsteriskCallClient, CallerSmsClient
 from caller_prometheus_webhook.coalescing import AlertCoalescer
@@ -151,7 +152,12 @@ class AlertNotificationService:
         }
 
     async def do_call_only(
-        self, receiver: str, message: str, call_flow: str | None = None
+        self,
+        receiver: str,
+        message: str,
+        call_flow: str | None = None,
+        lang: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> None:
         """
         Dispatches a voice phone call.
@@ -160,10 +166,19 @@ class AlertNotificationService:
             receiver: Phone destination.
             message: Text-to-speech message content.
             call_flow: Optional alerting call flow override.
+            lang: Optional TTS language code override.
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
         """
+        call_kwargs: dict[str, Any] = {}
+        if call_flow:
+            call_kwargs["call_flow"] = call_flow
+        if lang:
+            call_kwargs["lang"] = lang
+        if dialplan_lang:
+            call_kwargs["dialplan_lang"] = dialplan_lang
         coro = (
-            self.call_client.place_call(receiver, message, call_flow=call_flow)
-            if call_flow
+            self.call_client.place_call(receiver, message, **call_kwargs)
+            if call_kwargs
             else self.call_client.place_call(receiver, message)
         )
         results = await asyncio.gather(
@@ -187,7 +202,12 @@ class AlertNotificationService:
         return bool(await self.sms_client.send_sms(receiver, message))
 
     async def _schedule_sms_before_call(
-        self, receiver: str, message: str, call_flow: str | None = None
+        self,
+        receiver: str,
+        message: str,
+        call_flow: str | None = None,
+        lang: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> None:
         """
         Internal worker that sends SMS, waits for interval, then triggers call.
@@ -199,6 +219,8 @@ class AlertNotificationService:
             receiver: Phone destination.
             message: Notification content.
             call_flow: Optional alerting call flow override.
+            lang: Optional TTS language code override.
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
         """
         sms_ok = await self.do_sms_only(receiver, message)
         if sms_ok:
@@ -208,10 +230,17 @@ class AlertNotificationService:
                 f"SMS/SIP text delivery failed for '{receiver}'; "
                 f"bypassing {self.sms_wait_seconds}s wait and placing voice call immediately."
             )
-        await self.do_call_only(receiver, message, call_flow=call_flow)
+        await self.do_call_only(
+            receiver, message, call_flow=call_flow, lang=lang, dialplan_lang=dialplan_lang
+        )
 
     async def do_sms_before_call(
-        self, receiver: str, message: str, call_flow: str | None = None
+        self,
+        receiver: str,
+        message: str,
+        call_flow: str | None = None,
+        lang: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> None:
         """
         Schedules asynchronous background task to send SMS followed by phone call.
@@ -220,13 +249,26 @@ class AlertNotificationService:
             receiver: Phone destination.
             message: Notification content.
             call_flow: Optional alerting call flow override.
+            lang: Optional TTS language code override.
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
         """
         asyncio.create_task(
-            self._schedule_sms_before_call(receiver, message, call_flow=call_flow)
+            self._schedule_sms_before_call(
+                receiver,
+                message,
+                call_flow=call_flow,
+                lang=lang,
+                dialplan_lang=dialplan_lang,
+            )
         )
 
     async def do_call_and_sms(
-        self, receiver: str, message: str, call_flow: str | None = None
+        self,
+        receiver: str,
+        message: str,
+        call_flow: str | None = None,
+        lang: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> None:
         """
         Dispatches both SMS and phone call.
@@ -235,9 +277,13 @@ class AlertNotificationService:
             receiver: Phone destination.
             message: Notification content.
             call_flow: Optional alerting call flow override.
+            lang: Optional TTS language code override.
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
         """
         await self.do_sms_only(receiver, message)
-        await self.do_call_only(receiver, message, call_flow=call_flow)
+        await self.do_call_only(
+            receiver, message, call_flow=call_flow, lang=lang, dialplan_lang=dialplan_lang
+        )
 
     async def execute_action(
         self,
@@ -245,6 +291,8 @@ class AlertNotificationService:
         message: str,
         action_mode: str,
         call_flow: str | None = None,
+        lang: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> None:
         """
         Executes the configured notification action using dictionary strategy dispatch.
@@ -254,10 +302,20 @@ class AlertNotificationService:
             message: Alert message.
             action_mode: Mode key ('call_only', 'sms_only', etc.).
             call_flow: Optional alerting call flow override.
+            lang: Optional TTS language code override.
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
         """
         handler = self._action_dispatch.get(action_mode, self.do_call_only)
-        if call_flow and action_mode != NotificationMode.SMS_ONLY.value:
-            await handler(receiver, message, call_flow=call_flow)
+        action_kwargs: dict[str, Any] = {}
+        if action_mode != NotificationMode.SMS_ONLY.value:
+            if call_flow:
+                action_kwargs["call_flow"] = call_flow
+            if lang:
+                action_kwargs["lang"] = lang
+            if dialplan_lang:
+                action_kwargs["dialplan_lang"] = dialplan_lang
+        if action_kwargs:
+            await handler(receiver, message, **action_kwargs)
         else:
             await handler(receiver, message)
 
@@ -267,6 +325,8 @@ class AlertNotificationService:
         receivers: Sequence[str],
         action_mode: str,
         call_flow: str | None = None,
+        lang: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> None:
         """
         Distributes notifications across multiple receivers using an asyncio.Queue.
@@ -276,6 +336,8 @@ class AlertNotificationService:
             receivers: List of destination numbers.
             action_mode: Action mode string.
             call_flow: Optional alerting call flow override.
+            lang: Optional TTS language code override.
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
         """
         queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
 
@@ -286,7 +348,14 @@ class AlertNotificationService:
                 logging.info(
                     f"Call/Message '{msg}' for '{rcv}' through the endpoint '{action_mode}'"
                 )
-                await self.execute_action(rcv, msg, action_mode, call_flow=call_flow)
+                await self.execute_action(
+                    rcv,
+                    msg,
+                    action_mode,
+                    call_flow=call_flow,
+                    lang=lang,
+                    dialplan_lang=dialplan_lang,
+                )
                 queue.task_done()
 
         producer_tasks = [
@@ -306,6 +375,8 @@ class AlertNotificationService:
         receivers: Sequence[str],
         dedup_window: int = 180,
         call_flow: str | None = None,
+        lang: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> bool:
         """
         Processes an incoming webhook payload from Alertmanager.
@@ -319,10 +390,15 @@ class AlertNotificationService:
             action_mode: Notification action mode.
             receivers: Configured recipient numbers.
             dedup_window: Sliding deduplication window in seconds.
+            call_flow: Optional alerting call flow override.
+            lang: Optional TTS language code override.
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
 
         Returns:
             True if any non-duplicate alerts were queued, False otherwise.
         """
+        normalized_dialplan_lang = parse_explicit_dialplan_language(dialplan_lang)
+
         webhook = WebhookPayload.from_dict(payload_data)
         firing_messages = webhook.firing_descriptions
 
@@ -350,18 +426,26 @@ class AlertNotificationService:
             return False
 
         effective_call_flow = call_flow or webhook.call_flow
+        effective_lang = lang or webhook.lang
+        effective_dialplan_lang = normalized_dialplan_lang or webhook.dialplan_lang
+        queue_kwargs: dict[str, Any] = {"call_flow": effective_call_flow}
+        if effective_lang:
+            queue_kwargs["lang"] = effective_lang
+        if effective_dialplan_lang:
+            queue_kwargs["dialplan_lang"] = effective_dialplan_lang
+
         dispatched = False
         if coalesce_enabled and len(unique_firing) > 1:
             incident = self.coalescer.coalesce_descriptions(unique_firing)
             msg_to_send = incident.detailed_sms if action_mode == NotificationMode.SMS_ONLY.value else incident.summary_message
             await self.process_queue(
-                msg_to_send, receivers, action_mode, call_flow=effective_call_flow
+                msg_to_send, receivers, action_mode, **queue_kwargs
             )
             dispatched = True
         else:
             for msg in unique_firing:
                 await self.process_queue(
-                    msg, receivers, action_mode, call_flow=effective_call_flow
+                    msg, receivers, action_mode, **queue_kwargs
                 )
                 dispatched = True
 

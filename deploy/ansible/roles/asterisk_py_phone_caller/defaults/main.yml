@@ -37,15 +37,33 @@ asterisk_context: "py-phone-caller"
 asterisk_extension: "3216"
 asterisk_call_flow_mode: "basic"
 asterisk_call_flow_max_repeats: 3
+asterisk_dialplan_language: "en"
+asterisk_dialplan_languages:
+  - en
+  - es
+  - it
+  - fr
+  - de
+  - ru
+  - zh
+  - hi
+  - he
+  - ar
+asterisk_install_core_sound_languages: true
 
 # --- Custom Audio ---
-# These files must exist in roles/asterisk_py_phone_caller/files/sounds/
+# Base Asterisk sounds root; localized prompts deploy under
+# {{ asterisk_sounds_base_dir }}/<lang>/ from roles/asterisk_py_phone_caller/files/sounds/<lang>/
+asterisk_sounds_base_dir: /usr/share/asterisk/sounds
+
+# These files must exist in roles/asterisk_py_phone_caller/files/sounds/<lang>/
 custom_audio_files:
   - greeting-message.wav
   - press-4-for-acknowledgement.wav
   - acknowledgement-extended.wav
   - no-other-oncall-contact.wav
   - escalating-to-next-contact.wav
+  - goodbye-message.wav
 
 # RedHat fallback only: supply a trusted digest before downloading missing core sounds.
 asterisk_core_sounds_version: "1.6.1"

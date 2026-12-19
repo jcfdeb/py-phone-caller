@@ -9,6 +9,10 @@ import logging
 from typing import Any
 from aiohttp import web
 
+from py_phone_caller_utils.dialplan_languages import (
+    SUPPORTED_DIALPLAN_LANGUAGES,
+    parse_explicit_dialplan_language,
+)
 from py_phone_caller_utils.web import (
     create_service_catalog,
     extract_params,
@@ -34,6 +38,14 @@ from caller_register.constants import (
 from caller_register.exceptions import InvalidScheduledDateError
 from caller_register.schemas import CallRegistrationPayload
 from caller_register.services import CallRegistrationService
+
+
+def _parse_optional_dialplan_lang(raw_dialplan_lang: Any) -> str | None:
+    """Validates and normalizes an explicit dialplan_lang override."""
+    try:
+        return parse_explicit_dialplan_language(raw_dialplan_lang)
+    except ValueError as err:
+        raise web.HTTPBadRequest(reason=str(err)) from err
 
 
 async def extract_registration_payload(request: web.Request) -> CallRegistrationPayload:
@@ -68,6 +80,7 @@ async def extract_registration_payload(request: web.Request) -> CallRegistration
     )
 
     lang = params.get("lang") or params.get("language")
+    dialplan_lang = _parse_optional_dialplan_lang(params.get("dialplan_lang"))
     raw_flow = params.get("call_flow")
     call_flow = str(raw_flow).strip().lower() if raw_flow is not None and str(raw_flow).strip() != "" else None
 
@@ -84,6 +97,7 @@ async def extract_registration_payload(request: web.Request) -> CallRegistration
         oncall=oncall,
         backup_callee=backup_callee,
         lang=str(lang).strip() if lang else None,
+        dialplan_lang=dialplan_lang,
         call_flow=call_flow,
     )
 
@@ -199,6 +213,7 @@ async def scheduled_call(
     message = params.get("message")
     scheduled_at_str = params.get("scheduled_at")
     lang = params.get("lang") or params.get("language")
+    dialplan_lang = _parse_optional_dialplan_lang(params.get("dialplan_lang"))
     raw_flow = params.get("call_flow")
     call_flow = str(raw_flow).strip().lower() if raw_flow is not None and str(raw_flow).strip() != "" else None
 
@@ -207,21 +222,14 @@ async def scheduled_call(
         raise web.HTTPBadRequest(reason=LOST_PARAMETERS_ERROR)
 
     try:
-        try:
-            await srv.parse_and_schedule_call(
-                phone=str(phone),
-                message=str(message),
-                scheduled_at_str=str(scheduled_at_str),
-                lang=str(lang).strip() if lang else None,
-                call_flow=call_flow,
-            )
-        except TypeError:
-            await srv.parse_and_schedule_call(
-                phone=str(phone),
-                message=str(message),
-                scheduled_at_str=str(scheduled_at_str),
-                lang=str(lang).strip() if lang else None,
-            )
+        await srv.parse_and_schedule_call(
+            phone=str(phone),
+            message=str(message),
+            scheduled_at_str=str(scheduled_at_str),
+            lang=str(lang).strip() if lang else None,
+            call_flow=call_flow,
+            dialplan_lang=dialplan_lang,
+        )
         return web.json_response({"status": 200})
     except InvalidScheduledDateError as err:
         logging.exception(f"Date conversion error: {err}")
@@ -237,9 +245,9 @@ async def root_catalog(request: web.Request) -> web.Response:
         docs_url="/docs",
         openapi_spec="/docs/swagger.json",
         endpoints={
-            f"POST /{CALL_REGISTER_APP_ROUTE_REGISTER_CALL}": "Registers an outbound call (phone, message, asterisk_chan, lang, call_flow)",
+            f"POST /{CALL_REGISTER_APP_ROUTE_REGISTER_CALL}": "Registers an outbound call (phone, message, asterisk_chan, lang, dialplan_lang, call_flow)",
             f"POST /{CALL_REGISTER_APP_ROUTE_VOICE_MESSAGE}": "Retrieves voice message and checksum for channel (asterisk_chan)",
-            f"POST /{CALL_REGISTER_SCHEDULED_CALL_APP_ROUTE}": "Records scheduled call (phone, message, scheduled_at, lang, call_flow)",
+            f"POST /{CALL_REGISTER_SCHEDULED_CALL_APP_ROUTE}": "Records scheduled call (phone, message, scheduled_at, lang, dialplan_lang, call_flow)",
             f"GET /{CALL_REGISTER_APP_ROUTE_ACKNOWLEDGE}": "Marks call as acknowledged (asterisk_chan)",
             f"GET /{CALL_REGISTER_APP_ROUTE_HEARD}": "Marks call as heard (asterisk_chan)",
             f"GET /{CALL_REGISTER_APP_ROUTE_ESCALATE}": "Escalates advanced call flow to next on-call contact (GET/POST; asterisk_chan, format)",
@@ -301,6 +309,7 @@ def setup_routes(app: web.Application, service: CallRegistrationService) -> None
                                         "oncall": {"type": "boolean", "default": False},
                                         "backup_callee": {"type": "boolean", "default": False},
                                         "lang": {"type": "string", "example": "en"},
+                                        "dialplan_lang": {"type": "string", "enum": list(SUPPORTED_DIALPLAN_LANGUAGES), "example": "es"},
                                         "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic"},
                                     },
                                     "required": ["phone", "message", "asterisk_chan"],
@@ -366,6 +375,7 @@ def setup_routes(app: web.Application, service: CallRegistrationService) -> None
                                         "message": {"type": "string", "example": "Scheduled maintenance window starting in 15 minutes"},
                                         "scheduled_at": {"type": "string", "example": "2026-12-01 09:00:00"},
                                         "lang": {"type": "string", "example": "en"},
+                                        "dialplan_lang": {"type": "string", "enum": list(SUPPORTED_DIALPLAN_LANGUAGES), "example": "es"},
                                         "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic"},
                                     },
                                     "required": ["phone", "message", "scheduled_at"],

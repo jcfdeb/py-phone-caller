@@ -40,7 +40,12 @@ class AsteriskCallClient:
         return f"{self.base_url}/{self.route}"
 
     async def place_call(
-        self, phone: str, message: str, call_flow: str | None = None
+        self,
+        phone: str,
+        message: str,
+        call_flow: str | None = None,
+        lang: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> bool:
         """
         Sends an HTTP POST to place an outbound phone call.
@@ -49,12 +54,18 @@ class AsteriskCallClient:
             phone: Target phone number.
             message: Voice prompt message.
             call_flow: Optional call flow override ('basic' or 'advanced').
+            lang: Optional TTS language code override.
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
 
         Returns:
             True if the call was accepted, False otherwise.
         """
         formatted_phone = phone.replace("+", "00") if isinstance(phone, str) else str(phone)
         params: dict[str, str] = {"phone": formatted_phone, "message": message}
+        if lang:
+            params["lang"] = str(lang).strip()
+        if dialplan_lang:
+            params["dialplan_lang"] = str(dialplan_lang).strip().lower()
         if call_flow:
             params["call_flow"] = str(call_flow).strip().lower()
         try:

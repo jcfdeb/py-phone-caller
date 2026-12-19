@@ -8,6 +8,10 @@ payload parameters, and returns standardized JSON responses.
 import logging
 import sys
 from aiohttp import client_exceptions, web
+from py_phone_caller_utils.dialplan_languages import (
+    SUPPORTED_DIALPLAN_LANGUAGES,
+    parse_explicit_dialplan_language,
+)
 from py_phone_caller_utils.web import (
     create_service_catalog,
     extract_params,
@@ -57,6 +61,14 @@ def _resolve_service(service: AsteriskCallerService | None, app: web.Application
     return _build_default_service()
 
 
+def _parse_optional_dialplan_lang(raw_dialplan_lang: object) -> str | None:
+    """Validates and normalizes an explicit per-call dialplan_lang override."""
+    try:
+        return parse_explicit_dialplan_language(raw_dialplan_lang)
+    except ValueError as err:
+        raise web.HTTPBadRequest(reason=str(err)) from err
+
+
 async def extract_place_call_payload(request: web.Request) -> PlaceCallPayload:
     """Extracts and validates phone call parameters from query or body."""
     params = await extract_params(request)
@@ -68,6 +80,7 @@ async def extract_place_call_payload(request: web.Request) -> PlaceCallPayload:
 
     backup_callee = str(params.get("backup_callee", "false")).lower()
     lang = params.get("lang") or params.get("language")
+    dialplan_lang = _parse_optional_dialplan_lang(params.get("dialplan_lang"))
     raw_flow = params.get("call_flow")
     call_flow: str | None = None
     if raw_flow is not None and str(raw_flow).strip() != "":
@@ -90,6 +103,7 @@ async def extract_place_call_payload(request: web.Request) -> PlaceCallPayload:
         message=str(message),
         backup_callee=backup_callee,
         lang=str(lang).strip() if lang else None,
+        dialplan_lang=dialplan_lang,
         call_flow=call_flow,
         oncall_override=oncall_override,
     )
@@ -105,6 +119,7 @@ async def extract_queue_call_payload(request: web.Request) -> QueueCallPayload:
         raise web.HTTPBadRequest(reason=ASTERISK_CALL_ERROR)
 
     lang = params.get("lang") or params.get("language")
+    dialplan_lang = _parse_optional_dialplan_lang(params.get("dialplan_lang"))
     raw_flow = params.get("call_flow")
     call_flow: str | None = None
     if raw_flow is not None and str(raw_flow).strip() != "":
@@ -117,6 +132,7 @@ async def extract_queue_call_payload(request: web.Request) -> QueueCallPayload:
         phone=str(phone),
         message=str(message),
         lang=str(lang).strip() if lang else None,
+        dialplan_lang=dialplan_lang,
         call_flow=call_flow,
     )
 
@@ -161,6 +177,11 @@ async def place_call(
         return web.json_response(
             {"status": 503, "error": "Asterisk PBX circuit breaker open"},
             status=503,
+        )
+    except ValueError as err:
+        return web.json_response(
+            {"status": 400, "error": str(err)},
+            status=400,
         )
     except web.HTTPBadRequest as err:
         return web.json_response(
@@ -217,8 +238,8 @@ async def root_catalog(request: web.Request) -> web.Response:
         docs_url="/docs",
         openapi_spec="/docs/swagger.json",
         endpoints={
-            f"POST /{ASTERISK_CALL_APP_ROUTE_PLACE_CALL}": "Places immediate outbound call via ARI (phone, message, lang, call_flow)",
-            f"POST /{ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE}": "Enqueues call for background worker (phone, message, lang, call_flow)",
+            f"POST /{ASTERISK_CALL_APP_ROUTE_PLACE_CALL}": "Places immediate outbound call via ARI (phone, message, lang, dialplan_lang, call_flow)",
+            f"POST /{ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE}": "Enqueues call for background worker (phone, message, lang, dialplan_lang, call_flow)",
             f"POST /{ASTERISK_CALL_APP_ROUTE_PLAY}": "Plays audio to channel (asterisk_chan, msg_chk_sum, lang)",
             "GET /live": "Liveness health check",
             "GET /ready": "Readiness probe verifying Asterisk ARI and PJSIP trunk",
@@ -282,6 +303,7 @@ def setup_routes(app: web.Application, service: AsteriskCallerService) -> None:
                                         "message": {"type": "string", "example": "Critical alert"},
                                         "backup_callee": {"type": "boolean", "default": False},
                                         "lang": {"type": "string", "example": "en"},
+                                        "dialplan_lang": {"type": "string", "enum": list(SUPPORTED_DIALPLAN_LANGUAGES), "example": "es", "description": "Optional explicit Asterisk dialplan prompt language override"},
                                         "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic", "description": "Dialplan flow ('basic' = 4 ACK; 'advanced' = 4 ACK, 5 Repeat, 6 Escalate)"},
                                     },
                                     "required": ["phone", "message"],
@@ -305,6 +327,7 @@ def setup_routes(app: web.Application, service: AsteriskCallerService) -> None:
                                         "phone": {"type": "string", "example": "1000", "description": "Destination number, SIP extension, or 'oncall' alias"},
                                         "message": {"type": "string", "example": "Critical alert: PostgreSQL replication lag exceeded 30 seconds"},
                                         "lang": {"type": "string", "example": "en", "description": "Optional TTS language code"},
+                                        "dialplan_lang": {"type": "string", "enum": list(SUPPORTED_DIALPLAN_LANGUAGES), "example": "es", "description": "Optional explicit Asterisk dialplan prompt language override"},
                                         "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic", "description": "Dialplan flow ('basic' = 4 ACK; 'advanced' = 4 ACK, 5 Repeat, 6 Escalate)"},
                                     },
                                     "required": ["phone", "message"],

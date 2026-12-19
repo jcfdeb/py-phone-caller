@@ -42,6 +42,11 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from py_phone_caller_utils.env_validator import run_startup_health_banner
 run_startup_health_banner("py_phone_caller_ui")
 
+from py_phone_caller_utils.config import settings
+from py_phone_caller_utils.dialplan_languages import (
+    DEFAULT_DIALPLAN_LANGUAGE,
+    normalize_dialplan_language,
+)
 from py_phone_caller_utils.login.user import User
 from py_phone_caller_utils.py_phone_caller_db.db_user import (
     ensure_admin_user_exists,
@@ -84,6 +89,7 @@ from py_phone_caller_ui.services import (
     AdminBootstrapService,
     LocaleService,
     UserAuthenticationService,
+    get_dialplan_language_options,
 )
 from py_phone_caller_ui.sms import sms_blueprint
 from py_phone_caller_ui.users import users_blueprint
@@ -169,10 +175,23 @@ def inject_now() -> dict[str, Any]:
 @app.context_processor
 def inject_locale_info() -> dict[str, Any]:
     curr = get_locale()
+    configured_dialplan_lang = (
+        normalize_dialplan_language(
+            getattr(
+                getattr(settings, "asterisk_call", None),
+                "dialplan_language",
+                DEFAULT_DIALPLAN_LANGUAGE,
+            ),
+            strict=False,
+        )
+        or DEFAULT_DIALPLAN_LANGUAGE
+    )
     return {
         "current_locale": curr,
         "current_locale_meta": SUPPORTED_LOCALES.get(curr, SUPPORTED_LOCALES["en"]),
         "supported_locales": SUPPORTED_LOCALES,
+        "dialplan_languages": get_dialplan_language_options(),
+        "default_dialplan_language": configured_dialplan_lang,
         "_": _,
     }
 

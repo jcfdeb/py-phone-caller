@@ -13,6 +13,7 @@ from aiohttp import web
 from py_phone_caller_utils.auth import get_oidc_client
 
 from py_phone_caller_utils.config import settings
+from py_phone_caller_utils.dialplan_languages import parse_explicit_dialplan_language
 from py_phone_caller_utils.web import create_service_catalog, setup_swagger_routes
 
 from caller_prometheus_webhook.constants import (
@@ -82,24 +83,37 @@ async def handle_webhook_request(request: web.Request, action_mode: str) -> web.
             status=401,
         )
 
+    try:
+        query_dialplan_lang = parse_explicit_dialplan_language(
+            request.query.get("dialplan_lang")
+        )
+    except ValueError as err:
+        raise web.HTTPBadRequest(reason=str(err)) from err
+
     mod = sys.modules.get("src.caller_prometheus_webhook.caller_prometheus_webhook") or sys.modules.get(
         "caller_prometheus_webhook.caller_prometheus_webhook"
     )
-    if mod and hasattr(mod, "data_from_alert_manager"):
-        await mod.data_from_alert_manager(request, action_mode)
-    else:
-        payload = await request.json()
-        svc = _resolve_service(request)
-        receivers = getattr(mod, "PROMETHEUS_WEBHOOK_RECEIVERS", PROMETHEUS_WEBHOOK_RECEIVERS)
-        dedup_window = int(settings.get("DEDUPLICATION_WINDOW_SECONDS", 180))
-        query_call_flow = request.query.get("call_flow")
-        await svc.handle_alert_payload(
-            payload_data=payload,
-            action_mode=action_mode,
-            receivers=receivers,
-            dedup_window=dedup_window,
-            call_flow=str(query_call_flow).strip().lower() if query_call_flow else None,
-        )
+    try:
+        if mod and hasattr(mod, "data_from_alert_manager"):
+            await mod.data_from_alert_manager(request, action_mode)
+        else:
+            payload = await request.json()
+            svc = _resolve_service(request)
+            receivers = getattr(mod, "PROMETHEUS_WEBHOOK_RECEIVERS", PROMETHEUS_WEBHOOK_RECEIVERS)
+            dedup_window = int(settings.get("DEDUPLICATION_WINDOW_SECONDS", 180))
+            query_call_flow = request.query.get("call_flow")
+            query_lang = request.query.get("lang") or request.query.get("language")
+            await svc.handle_alert_payload(
+                payload_data=payload,
+                action_mode=action_mode,
+                receivers=receivers,
+                dedup_window=dedup_window,
+                call_flow=str(query_call_flow).strip().lower() if query_call_flow else None,
+                lang=str(query_lang).strip() if query_lang else None,
+                dialplan_lang=query_dialplan_lang,
+            )
+    except ValueError as err:
+        raise web.HTTPBadRequest(reason=str(err)) from err
 
     return await response_for_alert_manager()
 

@@ -91,6 +91,9 @@
                     {% else %}
                         <span class="badge bg-light text-muted border">-</span>
                     {% endif %}
+                    {% if call.get("dialplan_lang") %}
+                        <span class="badge bg-secondary-subtle text-secondary border ms-1" title="{{ _('Dialplan Language') }}"><i class="bi bi-volume-up me-1"></i>{{ call.get("dialplan_lang") }}</span>
+                    {% endif %}
                 </td>
                 <td>
                     {% if call.get("call_flow") == "advanced" %}
@@ -197,6 +200,18 @@
                                 <option value="">{{ _('Loading available languages...') }}</option>
                             </select>
                             <div class="form-text small">{{ _('Languages served by the active TTS audio engine.') }}</div>
+                        </div>
+                        <div class="col-12">
+                            <label for="scheduled_dialplan_lang" class="form-label fw-bold small text-secondary">
+                                <i class="bi bi-volume-up me-1 text-primary"></i>{{ _('Dialplan Language') }}
+                            </label>
+                            <select class="form-select" id="scheduled_dialplan_lang" name="dialplan_lang">
+                                <option value="">{{ _('Auto (match Voice Language or global default)') }}</option>
+                                {% for dl in dialplan_languages %}
+                                <option value="{{ dl.code }}">{{ dl.flag }} {{ dl.name }} ({{ dl.code }})</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text small">{{ _('Language for Asterisk DTMF prompts; leave on Auto to inherit Voice Language or server default.') }}</div>
                         </div>
                         <div class="col-12">
                             <label for="scheduled_call_flow" class="form-label fw-bold small text-secondary">

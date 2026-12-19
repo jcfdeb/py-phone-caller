@@ -17,6 +17,7 @@ from flask_login import login_required, logout_user
 
 from py_phone_caller_utils.config import settings
 from py_phone_caller_utils.checksums import gen_msg_chk_sum
+from py_phone_caller_utils.dialplan_languages import parse_explicit_dialplan_language
 from py_phone_caller_utils.event_bus import subscribe_events
 from .health import get_cluster_health
 from .telemetry import get_noc_dashboard_metrics
@@ -335,6 +336,10 @@ async def test_call_dispatch():
     phone = (data.get("phone") or "").strip()
     message = (data.get("message") or "This is a diagnostic test call from py-phone-caller.").strip()
     lang = (data.get("language") or data.get("lang") or "").strip()
+    try:
+        dialplan_lang = parse_explicit_dialplan_language(data.get("dialplan_lang"))
+    except ValueError as err:
+        return jsonify({"success": False, "error": str(err)}), 400
     call_flow = (data.get("call_flow") or "").strip().lower()
 
     if not phone:
@@ -366,6 +371,8 @@ async def test_call_dispatch():
     if lang:
         payload["lang"] = lang
         payload["language"] = lang
+    if dialplan_lang:
+        payload["dialplan_lang"] = dialplan_lang
     if call_flow:
         payload["call_flow"] = call_flow
 

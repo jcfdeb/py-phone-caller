@@ -57,6 +57,7 @@ class AsteriskCallClient:
         backup_callee: str = "false",
         lang: str | None = None,
         call_flow: str | None = None,
+        dialplan_lang: str | None = None,
     ) -> bool:
         """
         Dispatches a POST request to place an outbound recall.
@@ -67,6 +68,7 @@ class AsteriskCallClient:
             backup_callee: Flag indicating whether this is a backup escalation ("true"|"false").
             lang: Optional TTS language override.
             call_flow: Optional dialplan flow mode override ('basic'|'advanced').
+            dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
 
         Returns:
             True if the call request was successfully accepted, False otherwise.
@@ -84,6 +86,8 @@ class AsteriskCallClient:
         }
         if lang:
             params["lang"] = lang
+        if dialplan_lang:
+            params["dialplan_lang"] = dialplan_lang
         if call_flow:
             params["call_flow"] = call_flow
 

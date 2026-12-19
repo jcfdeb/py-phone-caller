@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Mapping, Sequence
 
+from py_phone_caller_utils.dialplan_languages import parse_explicit_dialplan_language
+
 
 class NotificationMode(StrEnum):
     """Supported alert notification dispatch modes."""
@@ -75,11 +77,15 @@ class WebhookPayload:
         alerts: Sequence of parsed PrometheusAlert instances.
         receiver: Target Alertmanager receiver name.
         call_flow: Optional alerting call flow override ('basic' or 'advanced').
+        lang: Optional TTS language code override.
+        dialplan_lang: Optional explicit Asterisk dialplan prompt language override.
     """
 
     alerts: Sequence[PrometheusAlert]
     receiver: str = ""
     call_flow: str | None = None
+    lang: str | None = None
+    dialplan_lang: str | None = None
 
     @property
     def firing_descriptions(self) -> list[str]:
@@ -117,10 +123,37 @@ class WebhookPayload:
                     if raw_flow:
                         break
         call_flow = str(raw_flow).strip().lower() if raw_flow else None
+
+        raw_lang = data.get("lang") or data.get("language")
+        if not raw_lang:
+            for alert in parsed_alerts:
+                if alert.is_firing:
+                    raw_lang = (
+                        alert.labels.get("lang")
+                        or alert.labels.get("language")
+                        or alert.annotations.get("lang")
+                        or alert.annotations.get("language")
+                    )
+                    if raw_lang:
+                        break
+        lang = str(raw_lang).strip() if raw_lang else None
+
+        raw_dialplan_lang = data.get("dialplan_lang")
+        if raw_dialplan_lang is None or (isinstance(raw_dialplan_lang, str) and not raw_dialplan_lang.strip()):
+            for alert in parsed_alerts:
+                if alert.is_firing:
+                    candidate = alert.labels.get("dialplan_lang") or alert.annotations.get("dialplan_lang")
+                    if candidate is not None and (not isinstance(candidate, str) or candidate.strip()):
+                        raw_dialplan_lang = candidate
+                        break
+        dialplan_lang = parse_explicit_dialplan_language(raw_dialplan_lang)
+
         return cls(
             alerts=parsed_alerts,
             receiver=str(data.get("receiver") or ""),
             call_flow=call_flow,
+            lang=lang,
+            dialplan_lang=dialplan_lang,
         )
 
 

@@ -8,6 +8,16 @@ asterisk_data_dir: /var/lib/asterisk
 asterisk_cache_dir: /var/cache/asterisk
 asterisk_sounds_dir: /usr/share/asterisk/sounds/en
 
+# Best-effort OS Asterisk core sound language packs (non-English).
+# Languages without an OS package (de, zh, hi, he, ar) still receive all 6
+# custom prompts under {{ asterisk_sounds_base_dir }}/<lang>/ and use English
+# core utility sounds (beep, silence/1).
+asterisk_core_sound_language_packages:
+  es: asterisk-core-sounds-es
+  fr: asterisk-core-sounds-fr
+  it: asterisk-core-sounds-it
+  ru: asterisk-core-sounds-ru
+
 asterisk_packages:
   - asterisk
   - asterisk-dev

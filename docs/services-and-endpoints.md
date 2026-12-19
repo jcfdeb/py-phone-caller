@@ -107,9 +107,10 @@ Enqueues a phone call into the internal async worker queue. **Recommended endpoi
 - **Query / Form / JSON Parameters**:
   - `phone` (string, required): Destination phone number (e.g. `00393341234567`, local SIP extension `1000`, or the reserved alias `oncall`).
   - `message` (string, required): The alert message to be synthesized to speech.
-  - `lang` / `language` (string, optional): Override TTS language code for this call.
+  - `lang` / `language` (string, optional): Override TTS language code for this call. Also used automatically to infer the Asterisk dialplan prompt language when `dialplan_lang` is omitted (if normalized to one of the 10 supported dialplan languages; unsupported TTS codes such as `nl` or `ja` silently fall through to `[asterisk_call].dialplan_language` / `"en"` without failing the call).
+  - `dialplan_lang` (string, optional): Explicit Asterisk dialplan prompt language override (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, or recognized alias such as `spa`/`es_ES` → `es`, `it_IT`/`ita` → `it`, `cmn`/`zh_CN` → `zh`, `heb` → `he`, `ara`/`arb` → `ar`). Returns **HTTP `400 Bad Request`** if explicitly provided with an unrecognized value.
   - `call_flow` (string, optional): Alerting DTMF menu mode — `"basic"` (press `4` to ACK) or `"advanced"` (`4` = ACK, `5` = Repeat, `6` = Escalate). Defaults to `[asterisk_call].call_flow_mode`.
-- **Behavior**: If `phone=oncall`, resolves the active on-call contact's `phone_number` from `caller_address_book`. If no contact is available, logs an operational warning and returns HTTP `400` without crashing.
+- **Behavior**: If `phone=oncall`, resolves the active on-call contact's `phone_number` from `caller_address_book`. If no contact is available, logs an operational warning and returns HTTP `400` without crashing. Effective dialplan language resolves in strict order: `dialplan_lang` > normalized `lang` > `[asterisk_call].dialplan_language` (`DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE`) > `"en"`, and injects `PPC_DIALPLAN_LANG` into ARI `POST /ari/channels` `variables` whenever non-default (`!= "en"`), configured global default `!= "en"`, or explicitly overridden (keeping an empty ARI body for default `basic` + `en` calls).
 
 #### `POST /place_call`
 Directly and synchronously initiates an outbound call via Asterisk ARI without queueing.
@@ -118,9 +119,10 @@ Directly and synchronously initiates an outbound call via Asterisk ARI without q
   - `message` (string, required): Alert message.
   - `backup_callee` (boolean, optional, default: `false`): Indicates an automated backup retry from `asterisk_recaller`.
   - `oncall` (boolean, optional): Explicit boolean override marking a resolved phone number as an on-call shift dispatch (used by escalated dispatches).
-  - `lang` / `language` (string, optional): Override TTS language code.
+  - `lang` / `language` (string, optional): Override TTS language code (auto-mapped to dialplan language if supported, otherwise falls through silently).
+  - `dialplan_lang` (string, optional): Explicit Asterisk dialplan prompt language override (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, or alias). Returns **HTTP `400 Bad Request`** if explicitly invalid.
   - `call_flow` (string, optional): Override alerting call flow mode (`"basic"` or `"advanced"`).
-- **Response**: `200 OK` (`{"status": 200}`) or `503 Service Unavailable` if the Asterisk ARI circuit breaker is open.
+- **Response**: `200 OK` (`{"status": 200}`), `400 Bad Request` on missing/invalid parameters (including unrecognized explicit `dialplan_lang`), or `503 Service Unavailable` if the Asterisk ARI circuit breaker is open.
 
 #### `POST /play`
 Plays a generated audio WAV file to an active Asterisk channel.
@@ -181,7 +183,7 @@ Central state store and database initializer. Owns Piccolo ORM migrations and ca
 
 #### `POST /register_call`
 Records or updates an outbound call attempt in the `calls` table.
-- **Parameters**: `phone`, `message`, `asterisk_chan` (and optional metadata such as `lang`, `oncall`, `backup_callee`, `call_flow`).
+- **Parameters**: `phone`, `message`, `asterisk_chan` (and optional metadata such as `lang`, `dialplan_lang`, `oncall`, `backup_callee`, `call_flow`).
 
 #### `POST /msg`
 Retrieves the voice message text and checksum associated with an active Asterisk channel (`call_register_app_route_voice_message = "msg"`).
@@ -192,7 +194,7 @@ Retrieves the voice message text and checksum associated with an active Asterisk
   ```
 
 #### `POST /scheduled_call`
-Persists a scheduled call audit record in `scheduled_calls` (including optional `lang` and `call_flow`).
+Persists a scheduled call audit record in `scheduled_calls` (including optional `lang`, `dialplan_lang`, and `call_flow`).
 
 #### `GET /ack`
 Marks a call as acknowledged (`acknowledge_at`, `cycle_done = true`) upon DTMF `'4'` receipt or Web UI operator acknowledgment.
@@ -203,7 +205,7 @@ Records that the callee answered/heard the audio (`heard_at`) before entering th
 - **Query Parameters**: `asterisk_chan` (string, required).
 
 #### `GET /escalate` *(also accepts `POST`)*
-Triggered by Asterisk DTMF `'6'` in `advanced` call flow mode (`call_register_app_route_escalate = "escalate"`). Resolves active on-call contacts from `caller_address_book` (`GET /contacts_on_call`), prevents multi-phone ping-pong loops across the active `msg_chk_sum` incident window while also stepping sequentially across distinct on-call contact entries sharing a phone number (e.g., lab/stage schedules) up to the distinct responder count, marks the current call escalated (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`), and asynchronously dispatches a brand-new `times_to_dial` retry cycle to the next responder via `asterisk_caller` (`POST /place_call`).
+Triggered by Asterisk DTMF `'6'` in `advanced` call flow mode (`call_register_app_route_escalate = "escalate"`). Resolves active on-call contacts from `caller_address_book` (`GET /contacts_on_call`), prevents multi-phone ping-pong loops across the active `msg_chk_sum` incident window while also stepping sequentially across distinct on-call contact entries sharing a phone number (e.g., lab/stage schedules) up to the distinct responder count, marks the current call escalated (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`), and asynchronously dispatches a brand-new `times_to_dial` retry cycle to the next responder via `asterisk_caller` (`POST /place_call`, preserving `lang` and `dialplan_lang`).
 - **Query Parameters**:
   - `asterisk_chan` (string, required): Active Asterisk channel unique ID.
   - `format` (string, optional): Set `format=text` for Asterisk `${CURL(...)}` dialplan integration (`"ESCALATED"` or `"NO_BACKUP"`).
@@ -223,7 +225,7 @@ Default routes (configurable in `[caller_prometheus_webhook]`):
 - **`POST /call_and_sms`**: Simultaneously dispatches both a voice call and an SMS / SIP `MESSAGE`.
 - **`POST /sms_before_call`**: Dispatches an immediate SMS / SIP `MESSAGE`, waits `sms_before_call_wait_seconds` (or proceeds on fast failover), and then places a voice call. *(Default target for `openalertd` field-to-telephony bridge.)*
 
-Setting `prometheus_webhook_receivers = ["oncall"]` dynamically resolves targets through `caller_address_book`. Optional `call_flow` (`"basic"` | `"advanced"`) can be supplied as a query parameter (`?call_flow=advanced`), top-level payload key, or firing alert label/annotation.
+Setting `prometheus_webhook_receivers = ["oncall"]` dynamically resolves targets through `caller_address_book`. Optional `call_flow` (`"basic"` | `"advanced"`), `lang` / `language`, and `dialplan_lang` (one of the 10 supported dialplan codes or alias; returns HTTP `400` if explicitly invalid) can be supplied as query parameters (`?call_flow=advanced&dialplan_lang=es`), top-level payload keys, or firing alert labels/annotations.
 
 - **Request Body (Alertmanager JSON Payload)**:
   ```json
@@ -290,8 +292,9 @@ Schedules a call for execution at a specified local time.
   - `message` (string, required): Voice message text.
   - `scheduled_at` (string, required): Target timestamp in local time (`YYYY-MM-DD HH:MM`).
   - `lang` / `language` (string, optional): TTS language override.
+  - `dialplan_lang` (string, optional): Explicit Asterisk dialplan prompt language override (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, or alias). Returns HTTP `400 Bad Request` if invalid.
   - `call_flow` (string, optional): Alerting call flow mode (`"basic"` or `"advanced"`).
-- **Behavior**: Converts `scheduled_at` to UTC using `local_timezone`, records an audit row in `scheduled_calls`, and enqueues `do_this_call` with ETA in Redis.
+- **Behavior**: Converts `scheduled_at` to UTC using `local_timezone`, records an audit row in `scheduled_calls` (including `lang`, `dialplan_lang`, and `call_flow`), and enqueues `do_this_call` with ETA in Redis so the Celery worker forwards all parameters to `asterisk_caller`.
 
 ---
 
@@ -356,15 +359,15 @@ Exports all contact records (including `sms_phone_number` and `on_call_availabil
 
 ### 3.8 `py_phone_caller_ui` (Port 5000)
 
-Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` internationalization (`en`, `es`, `de`, `fr`, `it`, plus RTL layouts for `ar` and `he`).
+Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` internationalization across all **10 supported locales** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, plus RTL layouts for `ar` and `he`).
 
 - **Blueprints & Capabilities**:
-  - `home`: Main dashboard with quick action cards, live system status, Call Diagnostics, and interactive TTS audio preview (`POST /proxy_tts_preview`, `GET /proxy_languages`).
+  - `home`: Main dashboard with quick action cards, live system status, Call Diagnostics (Test Call modal with optional **Dialplan Language** selector defaulting to `Auto` inheritance from Voice Language or global default, plus `Call Flow Mode`), and interactive TTS audio preview (`POST /proxy_tts_preview`, `GET /proxy_languages`).
   - `login`: Operator authentication gate supporting Keycloak OIDC SSO (PKCE) and local PostgreSQL fallback.
-  - `calls`: Real-time call history table with search, pagination, `Advanced` / `Escalated` call-flow badges, bulk acknowledgment (`POST /proxy_acknowledge`), and incident audit reporting (`GET /calls/audit_report`).
+  - `calls`: Real-time call history table with search, pagination, `Advanced` / `Escalated` call-flow and `dialplan_lang` badges, bulk acknowledgment (`POST /proxy_acknowledge`), and incident audit reporting (`GET /calls/audit_report`).
   - `sms`: Managed SMS & SIP `MESSAGE` history table with carrier tags (`on_premise`, `asterisk_sip`, `twilio`), lifecycle stepper modal, and CSV export.
   - `address_book`: Dual-channel contact editor (`phone_number` + `sms_phone_number`) with non-blocking shared-phone warning (`GET /address_book/api/check_phone`) and `Shared` badge, on-call window creator, quick on-call toggle, CSV import/export, and coverage calendar.
-  - `schedule_call`: Scheduled call queue with creation modal, `Call Flow Mode` (`basic` / `advanced`) selector, and cancellation controls.
+  - `schedule_call`: Scheduled call queue with creation modal featuring optional **Dialplan Language** selector (`Auto` or any of the 10 codes), `Call Flow Mode` (`basic` / `advanced`) selector, `dialplan_lang` badge display, and cancellation controls.
   - `ws_events`: Live Asterisk WebSocket event log inspector with JSON modal.
   - `users`: User account administration, password reset, and role management.
 
@@ -373,7 +376,7 @@ Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` inter
 - `GET /api/cluster_health` *(authenticated)*: Concurrent health aggregation JSON across PostgreSQL, Redis, Asterisk ARI/WS, SMS engine, API Gateway, and IAM (also displayed live in the NOC Dashboard Cluster Health HUD). Redirects to `/login` when unauthenticated.
 - `GET /api/dashboard_metrics` *(authenticated)*: Live KPI counters (call ack rate, SMS success rate, active schedules, on-call responders, call lifecycle breakdown).
 - `GET /api/telemetry_stream` *(authenticated)*: Real-time Server-Sent Events (SSE) stream pushing live telephony and dashboard metric updates.
-- `POST /api/diagnostics/test_call` & `POST /api/diagnostics/test_sms` *(authenticated)*: One-click diagnostic call and SMS triggers routed through internal microservices.
+- `POST /api/diagnostics/test_call` & `POST /api/diagnostics/test_sms` *(authenticated)*: One-click diagnostic call and SMS triggers routed through internal microservices (`test_call` accepts optional `dialplan_lang` and returns HTTP `400` if explicitly invalid).
 - `GET /api/languages` & `GET /api/audio_proxy/<filename>` *(authenticated)*: Proxies installed TTS languages and synthesized WAV previews from `generate_audio` (`:8082`).
 
 #### Unified OpenAPI Portal & Air-Gap Proxy
@@ -401,7 +404,7 @@ Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` inter
 ### 3.10 `asterisk_recaller` (Background Retry Daemon)
 
 - **Loop**: Periodically scans the `calls` table for unacknowledged calls (`cycle_done == false`) within `seconds_to_forget`.
-- **Escalation**: Retries up to `times_to_dial` before escalating to the next-priority backup on-call contact. Guarded by distributed Redis locks (`py_phone_caller_utils.redis_lock`) for multi-instance safety.
+- **Escalation**: Retries up to `times_to_dial` before escalating to the next-priority backup on-call contact, preserving persisted `lang`, `dialplan_lang`, and `call_flow` across both primary retries and backup escalation calls. Guarded by distributed Redis locks (`py_phone_caller_utils.redis_lock`) for multi-instance safety.
 
 ---
 
@@ -455,6 +458,7 @@ Enterprise Identity and Access Management (IAM) provider:
 
 The workspace shared library provides:
 - **`config.py`**: Dynaconf configuration loaders supporting TOML files and `DYNACONF_*` environment variable overrides.
+- **`dialplan_languages.py`**: Shared 10-language Asterisk dialplan catalog (`SUPPORTED_DIALPLAN_LANGUAGES`), alias normalization (`normalize_dialplan_language()`, `parse_explicit_dialplan_language()`), and layered precedence resolution (`resolve_dialplan_language()`).
 - **`telemetry.py`**: Standardized OpenTelemetry tracing, `/metrics` scrapers, and `/health`/`/healthz`/`/live` probes (see **[OpenTelemetry Guide](opentelemetry-guide.md)**).
 - **`redis_lock.py`**: Distributed Redis locks (`call_mutex`) for multi-instance HA safety.
 - **`event_bus.py`**: Asynchronous internal event publishing (`sms_dispatched`, call lifecycle events).
@@ -468,11 +472,11 @@ The workspace shared library provides:
 
 ## 5. Database Models & Schemas (Piccolo ORM)
 
-All **7 tables** live in PostgreSQL (`src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_db/py_phone_caller_piccolo_app/tables.py`, including `v1.2.0` migration `2026-12-13T14:00:00`):
-- **`calls`**: Audit trail of originated calls (`phone`, `message`, `asterisk_chan`, `msg_chk_sum`, `times_to_dial`, `dialed_times`, `first_dial`, `last_dial`, `heard_at`, `acknowledge_at`, `cycle_done`, `oncall`, `backup_callee`, `lang`, `call_flow`, `escalated`, `escalated_to`).
+All **7 tables** live in PostgreSQL (`src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_db/py_phone_caller_piccolo_app/tables.py`, including `v1.2.0` migration `2026-12-13T14:00:00` and idempotent `repair_existing_schema()` column additions):
+- **`calls`**: Audit trail of originated calls (`phone`, `message`, `asterisk_chan`, `msg_chk_sum`, `times_to_dial`, `dialed_times`, `first_dial`, `last_dial`, `heard_at`, `acknowledge_at`, `cycle_done`, `oncall`, `backup_callee`, `lang`, `dialplan_lang`, `call_flow`, `escalated`, `escalated_to`).
 - **`sms`**: Outbound & inbound SMS / SIP `MESSAGE` audit log (`phone`, `message`, `carrier`, `status`, `created_at`, `error`).
 - **`address_book`**: Contact registry with dual-channel fields (`phone_number` backed by B-tree index `idx_address_book_phone_number`, `sms_phone_number`), `on_call_availability` (JSONB schedule windows & priorities), `enabled`, and `annotations`.
-- **`scheduled_calls`**: Future call reservations (`phone`, `message`, `call_chk_sum`, `inserted_at`, `scheduled_at`, `lang`, `call_flow`).
+- **`scheduled_calls`**: Future call reservations (`phone`, `message`, `call_chk_sum`, `inserted_at`, `scheduled_at`, `lang`, `dialplan_lang`, `call_flow`).
 - **`asterisk_ws_events`**: Raw Asterisk Stasis WebSocket event log (`asterisk_chan`, `event_type`, `json_data` JSONB).
 - **`users`**: Local Web UI operator credentials (`given_name`, `email`, password hash, `is_active`, `created_on`, `last_login`, `annotations`).
 - **`dead_letter_queue`**: Permanent Celery task failures (`task_id`, `task_name`, `queue`, `payload` JSONB, `exception`, `traceback`, `created_at`) isolated on `telephony.dlq`.

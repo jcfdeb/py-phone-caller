@@ -8,6 +8,8 @@ user management, and authentication flows.
 
 from typing import Any
 
+from py_phone_caller_utils.dialplan_languages import SUPPORTED_DIALPLAN_LANGUAGES
+
 
 def get_ui_openapi_spec() -> dict[str, Any]:
     """
@@ -137,6 +139,7 @@ def get_ui_openapi_spec() -> dict[str, Any]:
                     "phone": {"type": "string", "example": "+34600112233", "description": "Target destination E.164 phone number"},
                     "message": {"type": "string", "example": "Diagnostic voice alert verification from py-phone-caller.", "description": "Alert notification text for TTS speech synthesis"},
                     "language": {"type": "string", "example": "es", "description": "Optional ISO/MMS language code for TTS engine"},
+                    "dialplan_lang": {"type": "string", "enum": list(SUPPORTED_DIALPLAN_LANGUAGES), "example": "es", "description": "Optional explicit Asterisk dialplan prompt language override"},
                     "call_flow": {"type": "string", "enum": ["basic", "advanced"], "example": "basic", "description": "Optional alerting call flow mode ('basic' = DTMF 4 ACK, 'advanced' = DTMF 4 ACK / 5 Repeat / 6 Escalate)"},
                 },
             },
@@ -732,6 +735,7 @@ def get_ui_openapi_spec() -> dict[str, Any]:
                     {"name": "scheduled_date", "in": "query", "required": True, "description": "Date in YYYY-MM-DD format", "schema": {"type": "string", "example": "2026-10-15"}},
                     {"name": "scheduled_time", "in": "query", "required": True, "description": "Time in HH:MM format", "schema": {"type": "string", "example": "14:30"}},
                     {"name": "lang", "in": "query", "required": False, "description": "Language code for TTS audio synthesis", "schema": {"type": "string", "example": "en"}},
+                    {"name": "dialplan_lang", "in": "query", "required": False, "description": "Optional explicit Asterisk dialplan prompt language override", "schema": {"type": "string", "enum": list(SUPPORTED_DIALPLAN_LANGUAGES), "example": "es"}},
                     {"name": "call_flow", "in": "query", "required": False, "description": "Alerting call flow mode ('basic' or 'advanced')", "schema": {"type": "string", "enum": ["basic", "advanced"], "example": "basic"}},
                 ],
                 "responses": {

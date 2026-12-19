@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 from ansible.plugins.filter.core import regex_escape
@@ -361,6 +362,190 @@ class PbxRoleTests(unittest.TestCase):
             "adv_menu",
         ):
             self.assertIn(token, dialplan)
+
+    def test_multilanguage_dialplan_defaults_sounds_and_template(self):
+        expected_langs = ["en", "es", "it", "fr", "de", "ru", "zh", "hi", "he", "ar"]
+        expected_prompts = [
+            "greeting-message.wav",
+            "press-4-for-acknowledgement.wav",
+            "acknowledgement-extended.wav",
+            "no-other-oncall-contact.wav",
+            "escalating-to-next-contact.wav",
+            "goodbye-message.wav",
+        ]
+        self.assertEqual(self.defaults["asterisk_dialplan_language"], "en")
+        self.assertEqual(self.defaults["asterisk_dialplan_languages"], expected_langs)
+        self.assertIs(self.defaults["asterisk_install_core_sound_languages"], True)
+        self.assertEqual(self.defaults["asterisk_sounds_base_dir"], "/usr/share/asterisk/sounds")
+        self.assertEqual(self.defaults["custom_audio_files"], expected_prompts)
+
+        for lang in expected_langs:
+            for filename in expected_prompts:
+                sound_path = ROLE / "files" / "sounds" / lang / filename
+                with self.subTest(lang=lang, filename=filename):
+                    self.assertTrue(sound_path.is_file(), f"Missing localized sound: {sound_path}")
+                    self.assertGreater(sound_path.stat().st_size, 44)
+
+        for default_lang in ("en", "es"):
+            dialplan = self.environment.get_template("extensions.conf.j2").render(
+                self.defaults | {"asterisk_dialplan_language": default_lang}
+            )
+            self.assertIn(
+                f'Set(DIALPLAN_LANG=${{IF($["${{PPC_DIALPLAN_LANG}}"!=""]?${{PPC_DIALPLAN_LANG}}:{default_lang})}})',
+                dialplan,
+            )
+            self.assertIn("Set(CHANNEL(language)=${DIALPLAN_LANG})", dialplan)
+            self.assertLess(
+                dialplan.index("Set(CHANNEL(language)=${DIALPLAN_LANG})"),
+                dialplan.index("Playback(greeting-message)"),
+            )
+            # Asterisk fileexists_core() (main/file.c) natively searches
+            # <lang> -> <lang without dialect> -> root -> en (DEFAULT_LANGUAGE),
+            # so beep and silence/1 fall back to English without temporary
+            # CHANNEL(language) switches or root symlinks.
+            self.assertNotIn("Set(CHANNEL(language)=en)", dialplan)
+            self.assertEqual(dialplan.count("Set(CHANNEL(language)=${DIALPLAN_LANG})"), 1)
+            self.assertEqual(dialplan.count("Playback(goodbye-message)"), 3)
+            self.assertNotIn("vm-goodbye", dialplan)
+
+        configure_tasks = tasks("configure.yml")
+        base_dir_task = next(
+            t for t in configure_tasks if t["name"] == "Ensure Asterisk base sounds directory exists"
+        )
+        self.assertEqual(base_dir_task["ansible.builtin.file"], {
+            "path": "{{ asterisk_sounds_base_dir }}",
+            "state": "directory",
+        })
+        self.assertEqual(base_dir_task["when"], "asterisk_sounds_base_dir != asterisk_sounds_dir")
+
+        compat_dir_task = next(
+            t for t in configure_tasks if t["name"] == "Create custom sounds directory"
+        )
+        self.assertEqual(compat_dir_task["ansible.builtin.file"]["path"], "{{ asterisk_sounds_dir }}")
+        self.assertEqual(compat_dir_task["ansible.builtin.file"]["owner"], "{{ asterisk_user }}")
+        self.assertEqual(compat_dir_task["ansible.builtin.file"]["group"], "{{ asterisk_group }}")
+        self.assertEqual(compat_dir_task["ansible.builtin.file"]["mode"], "0755")
+
+        lang_dirs_task = next(
+            t for t in configure_tasks
+            if t["name"] == "Create localized custom sounds directories for enabled dialplan languages"
+        )
+        self.assertEqual(lang_dirs_task["ansible.builtin.file"]["path"], "{{ asterisk_sounds_base_dir }}/{{ item }}")
+        self.assertEqual(lang_dirs_task["ansible.builtin.file"]["owner"], "{{ asterisk_user }}")
+        self.assertEqual(lang_dirs_task["ansible.builtin.file"]["group"], "{{ asterisk_group }}")
+        self.assertEqual(lang_dirs_task["ansible.builtin.file"]["mode"], "0755")
+
+        root_copy_task = next(
+            t for t in configure_tasks
+            if t["name"] == "Deploy default-language fallback custom .wav files to sounds root"
+        )
+        self.assertEqual(root_copy_task["ansible.builtin.copy"]["dest"], "{{ asterisk_sounds_base_dir }}/{{ item }}")
+        self.assertIn("omit", root_copy_task["ansible.builtin.copy"]["owner"])
+        self.assertIn("omit", root_copy_task["ansible.builtin.copy"]["group"])
+        self.assertEqual(root_copy_task["ansible.builtin.copy"]["mode"], "0644")
+        self.assertFalse(
+            any(
+                isinstance(t.get("ansible.builtin.file"), dict)
+                and t["ansible.builtin.file"].get("state") == "link"
+                for t in walk_tasks(configure_tasks)
+            ),
+            "configure.yml must not create unowned symlinks in package-managed sounds root",
+        )
+
+    def test_os_core_sound_language_pack_tasks_are_nonfatal_and_airgap_safe(self):
+        debian_vars = load_yaml(ROLE / "vars" / "Debian.yml")
+        redhat_vars = load_yaml(ROLE / "vars" / "RedHat.yml")
+        for lang in ("es", "fr", "it", "ru"):
+            self.assertIn(lang, debian_vars["asterisk_core_sound_language_packages"])
+            self.assertIn(lang, redhat_vars["asterisk_core_sound_language_packages"])
+
+        debian_tasks = tasks("install_Debian.yml")
+        debian_optional = debian_tasks[4:]
+        self.assertEqual(len(debian_optional), 4)
+        for task in debian_optional:
+            self.assertIn("asterisk_package_provider == 'distro'", task["when"], task["name"])
+            self.assertIn("py_phone_caller_connectivity | default('online') != 'airgapped'", task["when"], task["name"])
+        debian_probe = next(
+            t for t in debian_optional
+            if "ansible.builtin.command" in t and "core sound language" in t["name"].lower()
+        )
+        self.assertEqual(debian_probe["ansible.builtin.command"]["argv"][:2], ["apt-cache", "policy"])
+        self.assertIs(debian_probe["changed_when"], False)
+        self.assertIs(debian_probe["failed_when"], False)
+
+        debian_block = next(t for t in debian_optional if "block" in t and "core sound" in t["name"].lower())
+        self.assertIn("rescue", debian_block)
+        self.assertIn("asterisk_install_core_sound_languages", str(debian_block["when"]))
+        debian_apt = debian_block["block"][0]
+        self.assertIs(debian_apt["ansible.builtin.apt"]["update_cache"], False)
+        self.assertEqual(debian_apt["ansible.builtin.apt"]["policy_rc_d"], 101)
+        self.assertLessEqual(debian_apt["timeout"], 120)
+
+        redhat_tasks = tasks("install_RedHat.yml")
+        redhat_optional = redhat_tasks[7:]
+        self.assertEqual(len(redhat_optional), 4)
+        for task in redhat_optional:
+            self.assertIn("asterisk_package_provider == 'distro'", task["when"], task["name"])
+            self.assertIn("py_phone_caller_connectivity | default('online') != 'airgapped'", task["when"], task["name"])
+        redhat_probe = next(
+            t for t in redhat_optional
+            if "ansible.builtin.command" in t and "core sound language" in t["name"].lower()
+        )
+        self.assertEqual(redhat_probe["ansible.builtin.command"]["argv"][:3], ["dnf", "-C", "repoquery"])
+        self.assertIs(redhat_probe["changed_when"], False)
+        self.assertIs(redhat_probe["failed_when"], False)
+
+        redhat_block = next(t for t in redhat_optional if "block" in t and "core sound" in t["name"].lower())
+        self.assertIn("rescue", redhat_block)
+        redhat_dnf = redhat_block["block"][0]
+        self.assertIs(redhat_dnf["ansible.builtin.dnf"]["update_cache"], False)
+        self.assertLessEqual(redhat_dnf["timeout"], 120)
+
+    def test_deployment_configs_include_dialplan_language_and_env(self):
+        repo_root = ANSIBLE.parent.parent
+
+        deploy_defaults = load_yaml(ANSIBLE / "roles" / "deploy_py-phone-caller" / "defaults" / "main.yml")
+        self.assertEqual(
+            deploy_defaults["py_phone_caller_config_defaults"]["asterisk_call"]["dialplan_language"], "en"
+        )
+
+        on_vm_cfg = load_yaml(ANSIBLE / "on-vm_py-phone-caller" / "group_vars" / "app_servers" / "config.yml")
+        self.assertEqual(on_vm_cfg["py_phone_caller_config"]["asterisk_call"]["dialplan_language"], "en")
+
+        combined = (ANSIBLE / "tasks" / "combined_pbx.yml").read_text()
+        self.assertIn("asterisk_dialplan_language", combined)
+
+        rh_template = (ANSIBLE / "rh" / "caller_config.toml.jinja2").read_text()
+        self.assertIn("dialplan_language", rh_template)
+        rh_vars = load_yaml(ANSIBLE / "rh" / "py_phone_caller_vars_file.yml")
+        self.assertEqual(rh_vars["dialplan_language"], "en")
+
+        k8s_cfg = (repo_root / "deploy" / "k8s" / "04_caller_config.yml").read_text()
+        self.assertIn('dialplan_language = "en"', k8s_cfg)
+
+        helm_values = load_yaml(repo_root / "deploy" / "helm" / "py-phone-caller" / "values.yaml")
+        self.assertEqual(helm_values["asterisk"]["dialplanLanguage"], "en")
+        helm_cm = (repo_root / "deploy" / "helm" / "py-phone-caller" / "templates" / "configmap.yaml").read_text()
+        self.assertIn("dialplan_language =", helm_cm)
+        self.assertIn(".Values.asterisk.dialplanLanguage", helm_cm)
+
+        # Compose env files are gitignored; validate the tracked source TOML and actual generator output.
+        settings_toml = repo_root / "src" / "config" / "settings.toml"
+        with settings_toml.open("rb") as fh:
+            parsed_settings = tomllib.load(fh)
+        self.assertEqual(parsed_settings["asterisk_call"]["dialplan_language"], "en")
+        self.assertEqual(parsed_settings["asterisk_call"]["call_flow_mode"], "basic")
+        self.assertEqual(parsed_settings["asterisk_call"]["call_flow_max_repeats"], 3)
+
+        generator = repo_root / "assets" / "scripts" / "config" / "toml_to_dynaconf_env.py"
+        gen_result = subprocess.run(
+            [sys.executable, str(generator), "--input", str(settings_toml)],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(gen_result.returncode, 0, gen_result.stderr)
+        self.assertIn('DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE="en"', gen_result.stdout)
+        self.assertIn('DYNACONF_ASTERISK_CALL__CALL_FLOW_MODE="basic"', gen_result.stdout)
+        self.assertIn("DYNACONF_ASTERISK_CALL__CALL_FLOW_MAX_REPEATS=3", gen_result.stdout)
 
 
 class PbxDisposableAssertionTests(unittest.TestCase):
@@ -875,6 +1060,226 @@ class PbxOfflineAnsibleTests(unittest.TestCase):
         self.assertEqual(silent.returncode, 0, silent_out)
         self.assertRegex(silent_out, r"changed=0\s")
         self.assertNotIn(rotated_pw, silent_out)
+
+    def test_dialplan_language_preflight_validation(self):
+        defaults = load_yaml(ROLE / "defaults/main.yml")
+        base = defaults | {
+            "ansible_facts": {"os_family": "Debian", "distribution": "Debian",
+                              "distribution_major_version": "13", "architecture": "x86_64"},
+            "asterisk_sip_trunk_enabled": False,
+        }
+        # Batch valid cases into a single playbook to minimize Ansible startup overhead.
+        valid_playbook = self.root / "dialplan-lang-preflight-valid.yml"
+        valid_playbook.write_text(yaml.safe_dump([
+            {
+                "name": "Validate dialplan language preflight (default-en)",
+                "hosts": "all", "gather_facts": False, "vars": base,
+                "tasks": [{"ansible.builtin.import_tasks": str(ROLE / "tasks/preflight.yml")}],
+            },
+            {
+                "name": "Validate dialplan language preflight (custom-es-subset)",
+                "hosts": "all", "gather_facts": False,
+                "vars": base | {"asterisk_dialplan_language": "es", "asterisk_dialplan_languages": ["en", "es"]},
+                "tasks": [{"ansible.builtin.import_tasks": str(ROLE / "tasks/preflight.yml")}],
+            },
+        ]))
+        valid_result = self.run_playbook(valid_playbook, "--check", "--diff")
+        valid_output = valid_result.stdout + valid_result.stderr
+        self.assertEqual(valid_result.returncode, 0, valid_output)
+        self.assertRegex(valid_output, r"changed=0\s")
+
+        invalid_cases = [
+            ("unsupported-default", {"asterisk_dialplan_language": "klingon"}),
+            ("default-not-in-enabled", {"asterisk_dialplan_language": "fr", "asterisk_dialplan_languages": ["en", "es"]}),
+            ("relative-sounds-base", {"asterisk_sounds_base_dir": "relative/sounds"}),
+            ("non-boolean-core-packs", {"asterisk_install_core_sound_languages": "yes"}),
+        ]
+        for name, overrides in invalid_cases:
+            with self.subTest(case=name):
+                playbook = self.root / f"dialplan-lang-preflight-{name}.yml"
+                playbook.write_text(yaml.safe_dump([{
+                    "name": "Validate dialplan language preflight",
+                    "hosts": "all", "gather_facts": False, "vars": base | overrides,
+                    "tasks": [{"ansible.builtin.import_tasks": str(ROLE / "tasks/preflight.yml")}],
+                }]))
+                result = self.run_playbook(playbook, "--check", "--diff")
+                output = result.stdout + result.stderr
+                self.assertNotEqual(result.returncode, 0, output)
+                self.assertRegex(output, r"changed=0\s")
+
+    def test_multilanguage_sound_deployment_and_ownership_idempotent(self):
+        defaults = load_yaml(ROLE / "defaults/main.yml")
+        selected_names = {
+            "Ensure Asterisk base sounds directory exists",
+            "Create custom sounds directory",
+            "Create localized custom sounds directories for enabled dialplan languages",
+            "Check for missing localized custom audio files on controller",
+            "Warn if localized audio files are missing",
+            "Deploy localized custom .wav files per language",
+            "Deploy default-language fallback custom .wav files to sounds root",
+        }
+        selected = []
+        for task in tasks("configure.yml"):
+            if task["name"] in selected_names:
+                cleaned = dict(task)
+                if "ansible.builtin.copy" in cleaned:
+                    cleaned["ansible.builtin.copy"] = dict(cleaned["ansible.builtin.copy"])
+                    cleaned["ansible.builtin.copy"]["src"] = str(ROLE / "files") + "/" + cleaned["ansible.builtin.copy"]["src"]
+                selected.append(cleaned)
+        self.assertEqual(len(selected), len(selected_names))
+
+        # 1. Debian / RedHat distro layout: base dir is package-managed (mode preserved),
+        # English core sounds live in sounds/en/ (Asterisk fileexists_core falls back to en/).
+        distro_base = self.root / "distro-sounds"
+        distro_base.mkdir()
+        os.chmod(distro_base, 0o750)
+        (distro_base / "en" / "silence").mkdir(parents=True)
+        (distro_base / "en" / "beep.wav").write_bytes(b"RIFF" + b"\x00" * 64)
+        (distro_base / "en" / "silence" / "1.wav").write_bytes(b"RIFF" + b"\x00" * 64)
+
+        # 2. Tucny layout: asterisk_sounds_dir == asterisk_sounds_base_dir; RPM sounds stay intact.
+        tucny_base = self.root / "tucny-sounds"
+        (tucny_base / "silence").mkdir(parents=True)
+        (tucny_base / "beep.wav").write_bytes(b"TUCNY-RPM-BEEP" + b"\x00" * 64)
+        (tucny_base / "silence" / "1.wav").write_bytes(b"TUCNY-RPM-SILENCE" + b"\x00" * 64)
+
+        playbook = self.root / "deploy-sounds-both-layouts.yml"
+        playbook.write_text(yaml.safe_dump([
+            {
+                "name": "Deploy localized prompts without mutating distro sounds root permissions",
+                "hosts": "all", "gather_facts": False,
+                "vars": defaults | {
+                    "role_path": str(ROLE),
+                    "asterisk_sounds_base_dir": str(distro_base),
+                    "asterisk_sounds_dir": str(distro_base / "en"),
+                    "asterisk_dialplan_languages": ["en", "de"],
+                    "asterisk_user": str(os.getuid()),
+                    "asterisk_group": str(os.getgid()),
+                },
+                "tasks": selected,
+            },
+            {
+                "name": "Deploy localized prompts preserving Tucny root layout and RPM sounds",
+                "hosts": "all", "gather_facts": False,
+                "vars": defaults | {
+                    "role_path": str(ROLE),
+                    "asterisk_sounds_base_dir": str(tucny_base),
+                    "asterisk_sounds_dir": str(tucny_base),
+                    "asterisk_dialplan_languages": ["en", "zh"],
+                    "asterisk_user": str(os.getuid()),
+                    "asterisk_group": str(os.getgid()),
+                },
+                "tasks": selected,
+            },
+        ]))
+        for rerun in (False, True):
+            result = self.run_playbook(playbook)
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            if rerun:
+                self.assertRegex(output, r"changed=0\s")
+
+        # Distro sounds root permissions must remain untouched (0750), while <lang> dirs are 0755.
+        self.assertEqual(distro_base.stat().st_mode & 0o777, 0o750)
+        for lang in ("en", "de"):
+            self.assertEqual((distro_base / lang).stat().st_mode & 0o777, 0o755)
+            for filename in defaults["custom_audio_files"]:
+                deployed = distro_base / lang / filename
+                self.assertTrue(deployed.is_file(), f"Missing deployed file: {deployed}")
+                self.assertGreater(deployed.stat().st_size, 44)
+        for filename in defaults["custom_audio_files"]:
+            self.assertTrue((distro_base / filename).is_file())
+        # No unowned symlinks are created in the package-managed sounds root.
+        for name in ("beep.wav", "beep.gsm", "silence"):
+            self.assertFalse((distro_base / name).exists())
+            self.assertFalse((distro_base / name).is_symlink())
+
+        # Tucny keeps asterisk_sounds_dir mode 0755 and preserves RPM-owned root utility sounds.
+        self.assertEqual(tucny_base.stat().st_mode & 0o777, 0o755)
+        self.assertFalse((tucny_base / "beep.wav").is_symlink())
+        self.assertTrue((tucny_base / "beep.wav").read_bytes().startswith(b"TUCNY-RPM-BEEP"))
+        self.assertFalse((tucny_base / "silence").is_symlink())
+        for lang in ("en", "zh"):
+            self.assertEqual((tucny_base / lang).stat().st_mode & 0o777, 0o755)
+            for filename in defaults["custom_audio_files"]:
+                self.assertTrue((tucny_base / lang / filename).is_file())
+
+    def test_optional_core_sound_install_skips_in_airgap_non_distro_and_rescues_nonfatally(self):
+        defaults = load_yaml(ROLE / "defaults/main.yml")
+        debian_vars = load_yaml(ROLE / "vars/Debian.yml")
+        redhat_vars = load_yaml(ROLE / "vars/RedHat.yml")
+
+        debian_optional = tasks("install_Debian.yml")[4:]
+        redhat_optional = tasks("install_RedHat.yml")[7:]
+
+        # Verify airgapped distro, online AllStarLink, and online Tucny all skip optional packs
+        # cleanly (and online rescue recovers non-fatally) in a single Ansible invocation.
+        rescue_block = dict(debian_optional[-1])
+        rescue_block["block"] = [{
+            "name": "Simulate failing optional package install",
+            "ansible.builtin.fail": {"msg": "simulated mirror unreachable"},
+        }]
+        guard_playbook = self.root / "optional-sounds-guards-and-rescue.yml"
+        guard_playbook.write_text(yaml.safe_dump([
+            {
+                "name": "Skip optional Debian & RedHat core sound packs when airgapped",
+                "hosts": "all", "gather_facts": False,
+                "vars": defaults | debian_vars | {
+                    "py_phone_caller_connectivity": "airgapped",
+                    "asterisk_package_provider": "distro",
+                },
+                "tasks": debian_optional + redhat_optional + [{
+                    "name": "Assert airgapped mode did not collect optional sound candidates",
+                    "ansible.builtin.assert": {
+                        "that": ["_asterisk_candidate_sound_packages is not defined"],
+                    },
+                }],
+            },
+            {
+                "name": "Skip optional Debian core sound packs for pinned AllStarLink provider",
+                "hosts": "all", "gather_facts": False,
+                "vars": defaults | debian_vars | {
+                    "py_phone_caller_connectivity": "online",
+                    "asterisk_package_provider": "allstarlink",
+                },
+                "tasks": debian_optional + [{
+                    "name": "Assert AllStarLink skipped optional Debian core sound collection",
+                    "ansible.builtin.assert": {
+                        "that": ["_asterisk_candidate_sound_packages is not defined"],
+                    },
+                }],
+            },
+            {
+                "name": "Skip optional RedHat core sound packs for pinned Tucny provider",
+                "hosts": "all", "gather_facts": False,
+                "vars": defaults | redhat_vars | {
+                    "py_phone_caller_connectivity": "online",
+                    "asterisk_package_provider": "tucny",
+                },
+                "tasks": redhat_optional + [{
+                    "name": "Assert Tucny skipped optional RedHat core sound collection",
+                    "ansible.builtin.assert": {
+                        "that": ["_asterisk_candidate_sound_packages is not defined"],
+                    },
+                }],
+            },
+            {
+                "name": "Rescue optional core sound install failure non-fatally for distro provider",
+                "hosts": "all", "gather_facts": False,
+                "vars": defaults | debian_vars | {
+                    "py_phone_caller_connectivity": "online",
+                    "asterisk_package_provider": "distro",
+                    "_asterisk_available_sound_packages": ["asterisk-core-sounds-es"],
+                },
+                "tasks": [rescue_block],
+            },
+        ]))
+        result = self.run_playbook(guard_playbook)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertRegex(output, r"changed=0\s")
+        self.assertRegex(output, r"failed=0\s")
+        self.assertIn("continuing with bundled localized custom prompts", output)
 
 
 if __name__ == "__main__":

@@ -16,5 +16,8 @@
     asterisk_http_bindport: "{{ _stack_python_config.commons.asterisk_web_port }}"
     asterisk_context: "{{ _stack_python_config.asterisk_call.asterisk_context }}"
     asterisk_extension: "{{ _stack_python_config.asterisk_call.asterisk_extension }}"
+    asterisk_call_flow_mode: "{{ _stack_python_config.asterisk_call.call_flow_mode | default('basic') }}"
+    asterisk_call_flow_max_repeats: "{{ _stack_python_config.asterisk_call.call_flow_max_repeats | default(3) }}"
+    asterisk_dialplan_language: "{{ _stack_python_config.asterisk_call.dialplan_language | default('en') }}"
     callback_service_url: >-
       {{ _stack_python_config.call_register.call_register_http_scheme }}://127.0.0.1:{{ _stack_python_config.call_register.call_register_port }}

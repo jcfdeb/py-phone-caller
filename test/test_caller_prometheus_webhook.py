@@ -419,3 +419,173 @@ async def test_sms_before_call_skips_wait_when_sms_fails():
         mock_call.place_call.assert_awaited_once_with("oncall", "Test alert")
 
 
+@pytest.mark.asyncio
+async def test_webhook_propagates_dialplan_lang_across_service_and_client(aiohttp_client):
+    from aiohttp import web
+
+    received_params: list[dict[str, str]] = []
+    mock_caller_app = web.Application()
+
+    async def place_call(request):
+        received_params.append(dict(request.rel_url.query))
+        return web.json_response({"status": 200})
+
+    mock_caller_app.router.add_route("POST", "/place_call", place_call)
+    mock_caller_srv = await aiohttp_client(mock_caller_app)
+
+    call_client = AsteriskCallClient(
+        base_url=str(mock_caller_srv.make_url("")).rstrip("/"),
+        route="place_call",
+    )
+    mock_sms = AsyncMock()
+    mock_sms.send_sms.return_value = True
+    svc = AlertNotificationService(
+        call_client=call_client,
+        sms_client=mock_sms,
+        dedup_service=DeduplicationService(use_redis=False),
+    )
+
+    payload = {
+        "alerts": [
+            {
+                "status": "firing",
+                "labels": {"lang": "spa", "dialplan_lang": "it_IT", "call_flow": "advanced"},
+                "annotations": {"description": "Localized webhook alert"},
+            }
+        ]
+    }
+    dispatched = await svc.handle_alert_payload(
+        payload_data=payload,
+        action_mode=NotificationMode.CALL_ONLY.value,
+        receivers=["+390123456789"],
+    )
+    assert dispatched is True
+    assert len(received_params) == 1
+    assert received_params[0]["lang"] == "spa"
+    assert received_params[0]["dialplan_lang"] == "it"
+    assert received_params[0]["call_flow"] == "advanced"
+
+    # Explicit query-level dialplan_lang overrides label dialplan_lang
+    payload2 = {
+        "alerts": [
+            {
+                "status": "firing",
+                "labels": {"dialplan_lang": "it"},
+                "annotations": {"description": "Query override alert"},
+            }
+        ]
+    }
+    dispatched2 = await svc.handle_alert_payload(
+        payload_data=payload2,
+        action_mode=NotificationMode.CALL_ONLY.value,
+        receivers=["+390123456789"],
+        dialplan_lang="fra",
+    )
+    assert dispatched2 is True
+    assert received_params[1]["dialplan_lang"] == "fr"
+
+
+@pytest.mark.asyncio
+async def test_webhook_http_endpoint_propagates_and_validates_dialplan_lang(
+    cli, aiohttp_client, monkeypatch
+):
+    from aiohttp import web
+
+    received_params: list[dict[str, str]] = []
+    mock_caller_app = web.Application()
+
+    async def place_call(request):
+        received_params.append(dict(request.rel_url.query))
+        return web.json_response({"status": 200})
+
+    mock_caller_app.router.add_route("POST", "/place_call", place_call)
+    mock_caller_srv = await aiohttp_client(mock_caller_app)
+
+    monkeypatch.setattr(
+        "src.caller_prometheus_webhook.caller_prometheus_webhook.ASTERISK_CALL_URL",
+        str(mock_caller_srv.make_url("")).rstrip("/"),
+    )
+    monkeypatch.setattr(
+        "src.caller_prometheus_webhook.caller_prometheus_webhook.ASTERISK_CALL_APP_ROUTE_PLACE_CALL",
+        "place_call",
+    )
+    monkeypatch.setattr(
+        "src.caller_prometheus_webhook.caller_prometheus_webhook.PROMETHEUS_WEBHOOK_RECEIVERS",
+        ["+390123456789"],
+    )
+
+    payload = {
+        "alerts": [
+            {
+                "status": "firing",
+                "labels": {"lang": "spa", "dialplan_lang": "he_IL"},
+                "annotations": {"description": "HTTP webhook localized alert"},
+            }
+        ]
+    }
+    resp = await cli.post(f"/{PROMETHEUS_WEBHOOK_APP_ROUTE_CALL_ONLY}", json=payload)
+    assert resp.status == 200
+    assert len(received_params) == 1
+    assert received_params[0]["lang"] == "spa"
+    assert received_params[0]["dialplan_lang"] == "he"
+
+    # Invalid dialplan_lang in query param -> HTTP 400
+    bad_query = await cli.post(
+        f"/{PROMETHEUS_WEBHOOK_APP_ROUTE_CALL_ONLY}?dialplan_lang=klingon",
+        json={"alerts": [{"status": "firing", "annotations": {"description": "Bad query"}}]},
+    )
+    assert bad_query.status == 400
+
+    # Invalid dialplan_lang in alert payload -> HTTP 400
+    bad_body = await cli.post(
+        f"/{PROMETHEUS_WEBHOOK_APP_ROUTE_CALL_ONLY}",
+        json={
+            "alerts": [
+                {
+                    "status": "firing",
+                    "labels": {"dialplan_lang": "klingon"},
+                    "annotations": {"description": "Bad label"},
+                }
+            ]
+        },
+    )
+    assert bad_body.status == 400
+
+
+@pytest.mark.asyncio
+async def test_data_from_alert_manager_does_not_retry_or_mask_internal_type_error(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+    from src.caller_prometheus_webhook import caller_prometheus_webhook as webhook_mod
+
+    call_log: list[tuple[tuple, dict]] = []
+
+    async def failing_queue(*args, **kwargs):
+        call_log.append((args, kwargs))
+        raise TypeError("internal queue failure")
+
+    monkeypatch.setattr(webhook_mod, "process_the_queue", failing_queue)
+    monkeypatch.setattr(webhook_mod, "PROMETHEUS_WEBHOOK_RECEIVERS", ["+390123456789"])
+
+    async def _json():
+        return {
+            "alerts": [
+                {
+                    "status": "firing",
+                    "labels": {"lang": "spa", "dialplan_lang": "fr", "call_flow": "advanced"},
+                    "annotations": {"description": "Internal TypeError alert"},
+                }
+            ]
+        }
+
+    fake_request = SimpleNamespace(json=_json, query={})
+
+    with pytest.raises(TypeError, match="internal queue failure"):
+        await webhook_mod.data_from_alert_manager(fake_request, "call_only")
+
+    assert len(call_log) == 1
+    _, kwargs = call_log[0]
+    assert kwargs == {"call_flow": "advanced", "lang": "spa", "dialplan_lang": "fr"}
+
+

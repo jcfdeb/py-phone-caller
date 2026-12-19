@@ -51,3 +51,75 @@
     - asterisk_package_provider == 'distro'
     - not asterisk_bin_stat.stat.exists
   notify: restart asterisk
+
+- name: Collect candidate RedHat core sound language packages
+  ansible.builtin.set_fact:
+    _asterisk_candidate_sound_packages: >-
+      {{
+        asterisk_dialplan_languages
+        | reject('equalto', 'en')
+        | select('in', (asterisk_core_sound_language_packages | default({})).keys() | list)
+        | map('extract', asterisk_core_sound_language_packages | default({}))
+        | unique
+        | list
+      }}
+  when:
+    - asterisk_package_provider == 'distro'
+    - asterisk_install_core_sound_languages | bool
+    - py_phone_caller_connectivity | default('online') != 'airgapped'
+
+- name: Probe locally cached RedHat core sound language packages without network I/O
+  ansible.builtin.command:
+    argv: [dnf, -C, repoquery, --quiet, --available, --qf, "%{name}", "{{ item }}"]
+  environment:
+    LC_ALL: C
+  loop: "{{ _asterisk_candidate_sound_packages | default([]) }}"
+  register: _asterisk_redhat_sound_candidates
+  changed_when: false
+  failed_when: false
+  when:
+    - asterisk_package_provider == 'distro'
+    - asterisk_install_core_sound_languages | bool
+    - py_phone_caller_connectivity | default('online') != 'airgapped'
+    - (_asterisk_candidate_sound_packages | default([])) | length > 0
+    - not ansible_check_mode
+
+- name: Select installable RedHat core sound language packages
+  ansible.builtin.set_fact:
+    _asterisk_available_sound_packages: >-
+      {{
+        (_asterisk_redhat_sound_candidates.results | default([]))
+        | selectattr('rc', 'defined')
+        | selectattr('rc', 'equalto', 0)
+        | selectattr('stdout', 'search', '\\S')
+        | map(attribute='item')
+        | list
+      }}
+  when:
+    - asterisk_package_provider == 'distro'
+    - asterisk_install_core_sound_languages | bool
+    - py_phone_caller_connectivity | default('online') != 'airgapped'
+    - (_asterisk_candidate_sound_packages | default([])) | length > 0
+    - not ansible_check_mode
+
+- name: Install available RedHat core sound language packages on a best-effort basis
+  when:
+    - asterisk_package_provider == 'distro'
+    - asterisk_install_core_sound_languages | bool
+    - py_phone_caller_connectivity | default('online') != 'airgapped'
+    - (_asterisk_available_sound_packages | default([])) | length > 0
+    - not ansible_check_mode
+  block:
+    - name: Install cached RedHat core sound language packages
+      ansible.builtin.dnf:
+        name: "{{ _asterisk_available_sound_packages }}"
+        state: present
+        update_cache: false
+        install_weak_deps: false
+      timeout: 60
+  rescue:
+    - name: Continue with bundled custom prompts when optional RedHat core sound packs fail
+      ansible.builtin.debug:
+        msg: >-
+          Optional RedHat Asterisk core sound language packages ({{ _asterisk_available_sound_packages | join(', ') }})
+          could not be installed; continuing with bundled localized custom prompts and English core utility tones.

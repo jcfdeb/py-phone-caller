@@ -156,21 +156,23 @@ async def repair_existing_schema() -> bool:
                 ADD COLUMN IF NOT EXISTS oncall boolean DEFAULT false NOT NULL,
                 ADD COLUMN IF NOT EXISTS backup_callee boolean DEFAULT false NOT NULL,
                 ADD COLUMN IF NOT EXISTS lang varchar(32) DEFAULT '' NOT NULL,
+                ADD COLUMN IF NOT EXISTS dialplan_lang varchar(16) DEFAULT '' NOT NULL,
                 ADD COLUMN IF NOT EXISTS call_flow varchar(16) DEFAULT 'basic' NOT NULL,
                 ADD COLUMN IF NOT EXISTS escalated boolean DEFAULT false NOT NULL,
                 ADD COLUMN IF NOT EXISTS escalated_to varchar(64) DEFAULT '' NOT NULL;
             """
         )
-        logging.info("Ensured legacy Calls table contains backup, oncall, lang, call_flow, and escalation columns")
+        logging.info("Ensured legacy Calls table contains backup, oncall, lang, dialplan_lang, call_flow, and escalation columns")
 
         await DB.run_ddl(
             """
             ALTER TABLE scheduled_calls
                 ADD COLUMN IF NOT EXISTS lang varchar(32) DEFAULT '' NOT NULL,
+                ADD COLUMN IF NOT EXISTS dialplan_lang varchar(16) DEFAULT '' NOT NULL,
                 ADD COLUMN IF NOT EXISTS call_flow varchar(16) DEFAULT 'basic' NOT NULL;
             """
         )
-        logging.info("Ensured ScheduledCalls table contains lang and call_flow columns")
+        logging.info("Ensured ScheduledCalls table contains lang, dialplan_lang, and call_flow columns")
 
         await DB.run_ddl(
             """

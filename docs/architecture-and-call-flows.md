@@ -126,9 +126,9 @@ Each stateful service in `py-phone-caller` encapsulates its specific business do
 | **`caller_register`** | Central call registry, state tracker, live escalation orchestrator, and Piccolo ORM migration engine | `calls`<br>`scheduled_calls`<br>`asterisk_ws_events`<br>`dead_letter_queue` | `POST /register_call`<br>`POST /msg`<br>`POST /scheduled_call`<br>`GET /heard`<br>`GET /ack`<br>`GET/POST /escalate` |
 | **`caller_address_book`** | Dual-channel contact directory (`phone_number` + `sms_phone_number`) and time-based on-call availability | `address_book` | `POST /contact_add`<br>`PUT /contact_modify/{id}`<br>`DELETE /contact_delete`<br>`GET /contact_on_call`<br>`GET /contacts_on_call`<br>`GET /contact_check_phone`<br>`GET /contacts_export_csv`<br>`POST /contacts_import_csv` |
 | **`caller_sms`** | Smart dual-channel SMS & RFC 3428 SIP `MESSAGE` dispatch, inbound ACK correlation, and delivery tracking | `sms` | `POST /send_sms`<br>`GET /get_sms`<br>`POST /sms/inbound` |
-| **`py_phone_caller_ui`** | Multilingual Flask-Babel (RTL) operator console, live TTS preview, `Call Flow Mode` & shared-phone guardrails, auth, and audit reporting | `users` | `GET /`<br>`GET /calls`<br>`GET /address_book`<br>`GET /address_book/api/check_phone`<br>`GET /sms`<br>`POST /login`<br>`GET /oauth2/login` |
+| **`py_phone_caller_ui`** | Multilingual Flask-Babel (RTL) operator console, live TTS preview, `Dialplan Language` & `Call Flow Mode` selectors, shared-phone guardrails, auth, and audit reporting | `users` | `GET /`<br>`GET /calls`<br>`GET /address_book`<br>`GET /address_book/api/check_phone`<br>`GET /sms`<br>`POST /login`<br>`GET /oauth2/login` |
 | **`generate_audio`** | Strategy-pattern multi-engine offline TTS synthesis (Kokoro, Silero with `num2words` digit normalization, Piper, MMS) & cloud fallbacks | *Stateless (Language-Scoped Audio Cache)* | `POST /make_audio`<br>`GET /is_audio_ready`<br>`GET /languages`<br>`GET /audio/{filename}` |
-| **`asterisk_caller`** | Call placement queue, Asterisk ARI originate client, ARI Circuit Breaker, and playback bridge | *Stateless (Async Worker Queue)* | `POST /call_to_queue`<br>`POST /place_call`<br>`POST /play` |
+| **`asterisk_caller`** | Call placement queue, Asterisk ARI originate client (`PPC_DIALPLAN_LANG`, `PPC_CALL_FLOW`, `PPC_MAX_REPEATS`), ARI Circuit Breaker, and playback bridge | *Stateless (Async Worker Queue)* | `POST /call_to_queue`<br>`POST /place_call`<br>`POST /play` |
 | **`caller_prometheus_webhook`** | Alertmanager & OpenAlert webhook ingestion, M2M Bearer JWT verification, deduplication, and coalescing | *Stateless (Dedup / Coalescing Buffer)* | `POST /call_only`<br>`POST /sms_only`<br>`POST /sms_before_call`<br>`POST /call_and_sms` |
 
 > [!TIP]
@@ -159,10 +159,10 @@ sequenceDiagram
     AC->>CAB: GET /contact_on_call
     CAB-->>AC: 200 OK {"phone_number": "1000", "sms_phone_number": "00393341234567"}
 
-    AC->>CR: POST /register_call (phone, message)
+    AC->>CR: POST /register_call (phone, message, lang, dialplan_lang, call_flow)
     CR-->>AC: 200 OK {"msg_chk_sum": "1e971032"}
 
-    AC->>AST: POST /ari/channels?endpoint=PJSIP/1000&app=py-phone-caller
+    AC->>AST: POST /ari/channels?endpoint=PJSIP/1000&app=py-phone-caller (vars: PPC_DIALPLAN_LANG / PPC_CALL_FLOW)
     AST-->>AC: 200 OK {"id": "channel_1786970067.10"}
     deactivate AC
 
@@ -195,26 +195,37 @@ sequenceDiagram
 
 ## 4. Real-Time DTMF Acknowledgment & Interactive Dialplan Flow (`basic` vs `advanced`)
 
-`py-phone-caller` supports two dialplan interaction profiles controlled globally via `[asterisk_call].call_flow_mode` (`"basic"` default) or per call via the `call_flow` parameter (`"basic"` | `"advanced"`), which injects `PPC_CALL_FLOW` and `PPC_MAX_REPEATS` onto the Asterisk ARI channel:
+`py-phone-caller` supports **10 localized dialplan voice prompt languages** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`) and two dialplan interaction profiles controlled globally via `[asterisk_call]` (`call_flow_mode = "basic"`, `dialplan_language = "en"`) or per call via `call_flow` and `dialplan_lang` / `lang`:
 
-- **`basic` flow** *(default, backward compatible)*: Plays `greeting-message` → `Stasis(py-phone-caller)` (TTS alert WAV) → `GET /heard` → `press-4-for-acknowledgement` → `beep`. Pressing **`4`** calls `GET /ack` (`acknowledge_at`, `cycle_done = true`) and hangs up cleanly; silence or any other key hangs up for `asterisk_recaller` retry.
+### Multi-Language Dialplan Resolution (`PPC_DIALPLAN_LANG` & `CHANNEL(language)`)
+When `asterisk_caller` originates a call, `py_phone_caller_utils.dialplan_languages.resolve_dialplan_language()` computes the effective dialplan prompt language in strict precedence order:
+1. **Explicit per-call `dialplan_lang`**: Normalized through the shared alias table (e.g. `spa`/`e`/`es_ES` → `es`, `it_IT`/`ita`/`i` → `it`, `cmn`/`z`/`zh_CN` → `zh`, `heb`/`he_IL` → `he`, `ara`/`arb` → `ar`). An unrecognized explicit `dialplan_lang` returns **HTTP `400 Bad Request`**.
+2. **Per-call TTS `lang` / `language`**: Automatically normalized to one of the 10 supported dialplan languages. If a TTS-only language (such as `nl` or `ja`) is not among the 10 dialplan languages, it **does not fail the call** — it silently falls through to step 3.
+3. **Global `[asterisk_call].dialplan_language`**: Configured in `settings.toml` or via `DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE`.
+4. **Hard fallback**: `"en"`.
+
+`asterisk_caller` injects `"PPC_DIALPLAN_LANG": "<lang>"` into the ARI `POST /ari/channels` JSON `{"variables": ...}` body whenever the effective language is non-English, `[asterisk_call].dialplan_language` is non-English, or an explicit `dialplan_lang` override was supplied (default `basic` + `en` calls without overrides preserve an empty ARI body for backward compatibility; keep `[asterisk_call].dialplan_language` aligned with Asterisk's `asterisk_dialplan_language`). At call start, Asterisk executes `Set(CHANNEL(language)=${DIALPLAN_LANG})` once and relies on its native `fileexists_core()` lookup (`<lang>` → dialect base → root → `en`) so all 6 custom prompts play in `<lang>` while utility tones (`beep`, `silence/1`) fall back cleanly to English without temporary channel language switches.
+
+### Dialplan Interaction Profiles (`basic` vs `advanced`)
+- **`basic` flow** *(default, backward compatible)*: Plays `greeting-message` → `Stasis(py-phone-caller)` (TTS alert WAV) → `GET /heard` → `press-4-for-acknowledgement` → `beep`. Pressing **`4`** calls `GET /ack` (`acknowledge_at`, `cycle_done = true`), plays localized `goodbye-message`, and hangs up cleanly; silence or any other key plays `goodbye-message` and hangs up for `asterisk_recaller` retry.
 - **`advanced` flow (`4` = ACK, `5` = Repeat, `6` = Escalate)**: Plays `greeting-message` → `Stasis(py-phone-caller)` → `GET /heard` → `acknowledgement-extended` → `beep`:
-  - **DTMF `4` (Acknowledge)**: Calls `GET /ack`, plays `vm-goodbye`, and terminates retries.
+  - **DTMF `4` (Acknowledge)**: Calls `GET /ack`, plays localized `goodbye-message`, and terminates retries.
   - **DTMF `5` (Repeat Alert)**: Jumps directly to `(play_alert),Stasis(...)` without replaying `greeting-message`, capped at `call_flow_max_repeats` (`3` by default). Once repeats are exhausted, the dialplan falls back to `basic_menu` (`press-4-for-acknowledgement`).
   - **DTMF `6` (Live Escalation)**: Invokes `GET /escalate?asterisk_chan=<id>&format=text` on `caller_register`:
-    - **`ESCALATED`**: Closes Responder #1's record (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`, leaving `acknowledge_at` unset so retries stop for #1 and telemetry reflects Escalated), plays `escalating-to-next-contact`, and asynchronously dispatches a **brand-new retry cycle** (`dialed_times = 1`, `times_to_dial = 3+` configured attempts) via `POST /place_call` (`oncall = true`, `backup_callee = false`, `call_flow = "advanced"`) to the next highest-priority untried active on-call responder (skipping all phones already called for the active `msg_chk_sum` incident window).
+    - **`ESCALATED`**: Closes Responder #1's record (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`, leaving `acknowledge_at` unset so retries stop for #1 and telemetry reflects Escalated), plays `escalating-to-next-contact` + `goodbye-message`, and asynchronously dispatches a **brand-new retry cycle** (`dialed_times = 1`, `times_to_dial = 3+` configured attempts) via `POST /place_call` (`oncall = true`, `backup_callee = false`, `call_flow = "advanced"`, preserving `lang` and `dialplan_lang`) to the next highest-priority untried active on-call responder (skipping all phones already called for the active `msg_chk_sum` incident window).
     - **`NO_BACKUP`**: When no other untried active on-call responder exists in `caller_address_book`, leaves Responder #1's call active (`cycle_done = false`), plays `no-other-oncall-contact`, and falls back to `basic_menu` (`press-4-for-acknowledgement`) so Responder #1 still has the opportunity to press `4` and acknowledge.
 
 ```mermaid
 flowchart TD
-    START(["Channel Answered"]) --> GREET["Playback(greeting-message)"]
+    START(["Channel Answered"]) --> LANG["Set(CHANNEL(language)=DIALPLAN_LANG)<br/>from PPC_DIALPLAN_LANG or role default"]
+    LANG --> GREET["Playback(greeting-message)"]
     GREET --> PLAY["(play_alert): Stasis(py-phone-caller)<br/>Plays synthesized TTS WAV + /continue"]
     PLAY --> HEARD["CURL GET /heard?asterisk_chan=..."]
     HEARD --> MODE{"FLOW_MODE ==<br/>'advanced'?"}
 
     MODE -- "No (basic)" --> BASIC["(basic_menu): Playback(press-4-for-acknowledgement) + beep<br/>Read DTMF (1 digit, 5s timeout)"]
-    BASIC -- "'4'" --> ACK["CURL GET /ack -> Playback(vm-goodbye) -> Hangup()"]
-    BASIC -- "Timeout / other key" --> NOACK["Playback(vm-goodbye) -> Hangup()<br/>(Recaller retries remaining attempts)"]
+    BASIC -- "'4'" --> ACK["CURL GET /ack -> Playback(goodbye-message) -> Hangup()"]
+    BASIC -- "Timeout / other key" --> NOACK["Playback(goodbye-message) -> Hangup()<br/>(Recaller retries remaining attempts)"]
 
     MODE -- "Yes (advanced)" --> ADV["(adv_menu): Playback(acknowledgement-extended) + beep<br/>Read DTMF (1 digit, 5s timeout)"]
     ADV -- "'4'" --> ACK
@@ -223,7 +234,7 @@ flowchart TD
     RCHK -- "No (cap reached)" --> BASIC
 
     ADV -- "'6' (Escalate)" --> ESCREQ["CURL GET /escalate?asterisk_chan=...&format=text"]
-    ESCREQ -- "'ESCALATED'" --> ESCOK["Playback(escalating-to-next-contact) + vm-goodbye<br/>New 3+ attempt cycle started for Responder #N+1"]
+    ESCREQ -- "'ESCALATED'" --> ESCOK["Playback(escalating-to-next-contact) + goodbye-message<br/>New 3+ attempt cycle started for Responder #N+1 (preserves dialplan_lang)"]
     ESCREQ -- "'NO_BACKUP'" --> NOBKP["Playback(no-other-oncall-contact)"] --> BASIC
 
     ADV -- "First invalid key" --> ADV
@@ -246,14 +257,14 @@ flowchart TD
     FOUND -- Yes --> CHECK_ATTEMPTS{"dialed_times < times_to_dial?"}
 
     CHECK_ATTEMPTS -- Yes --> RETRY_PRIMARY["Acquire Redis lock & increment dialed_times"]
-    RETRY_PRIMARY --> DISPATCH_RETRY["POST /place_call to asterisk_caller<br/>(Call Original Phone Number)"]
+    RETRY_PRIMARY --> DISPATCH_RETRY["POST /place_call to asterisk_caller<br/>(Original Phone + persisted lang, dialplan_lang, call_flow)"]
     DISPATCH_RETRY --> SLEEP
 
     CHECK_ATTEMPTS -- No --> CHECK_BACKUP{"backup_callee == false AND<br/>backup attempts < max_times?"}
 
     CHECK_BACKUP -- Yes --> GET_BACKUP["Query caller_address_book for<br/>Next Priority On-Call Contact"]
     GET_BACKUP --> ESCALATE["Set backup_callee = true<br/>Reset attempt counter"]
-    ESCALATE --> DISPATCH_BACKUP["POST /place_call to asterisk_caller<br/>(Call Backup Escalation Number)"]
+    ESCALATE --> DISPATCH_BACKUP["POST /place_call to asterisk_caller<br/>(Backup Number + persisted lang, dialplan_lang, call_flow)"]
     DISPATCH_BACKUP --> SLEEP
 
     CHECK_BACKUP -- No --> EXHAUSTED["Mark call as cycle_done / FORGOTTEN"]
@@ -378,15 +389,15 @@ sequenceDiagram
     participant Worker as celery_worker (p0_emergency / default)
     participant AC as asterisk_caller (:8081)
 
-    Operator->>CS: POST /schedule_call (phone, message, scheduled_at="2026-11-21 14:00", lang="en")
+    Operator->>CS: POST /schedule_call (phone, message, scheduled_at="2026-11-21 14:00", lang="en", dialplan_lang="es")
     CS->>CS: Convert local timezone to UTC timestamp
-    CS->>CR: POST /scheduled_call (Record audit row in `scheduled_calls` table)
+    CS->>CR: POST /scheduled_call (Record audit row in `scheduled_calls` with lang, dialplan_lang, call_flow)
     CS->>Redis: Enqueue Celery Task: `do_this_call.apply_async(eta=utc_time)`
     CS-->>Operator: 200 OK {"task_id": "abc-123-uuid"}
 
     Note over Redis,Worker: ETA window elapses...
     Redis->>Worker: Dispatch task `do_this_call`
-    Worker->>AC: POST /call_to_queue?phone=00393341234567&message=Scheduled+Maintenance
+    Worker->>AC: POST /call_to_queue (phone, message, lang, dialplan_lang, call_flow)
     AC-->>Worker: 200 OK
 ```
 
@@ -399,7 +410,7 @@ sequenceDiagram
 **py-phone-caller** and **OpenAlert** are validated for strict 100% air-gapped operation (including physical ARM64 appliances such as Orange Pi 5 Plus RK3588 with `systemd` `IPAddressDeny=any` enforcement):
 
 1. **Zero Runtime CDNs**: The Web UI bundles Bootstrap and FontAwesome assets locally under `src/py_phone_caller_ui/static/` and serves `/api/docs` using same-origin service OpenAPI JSON links with zero external CDNs or telemetry calls. When `PPC_OFFLINE=1` is set in strict air-gapped deployments, `/docs` returns a static `503` offline page while `/api/docs` renders HTTP `200` as an offline portal linking only local JSON specs without external Swagger UI CDN scripts.
-2. **Pre-Packaged Offline Neural TTS Models**: Weights for **Kokoro-82M**, **Silero V3**, **Piper ONNX**, and **Facebook MMS** are pre-downloaded into `pre_trained_models/` and discovered locally via `GET /languages`. Speech synthesis runs 100% on local CPUs (x86_64 and ARM64) with zero runtime Hugging Face or PyPI traffic.
+2. **Pre-Packaged Offline Neural TTS Models & Multi-Language Dialplan Prompts**: Weights for **Kokoro-82M**, **Silero V3**, **Piper ONNX**, and **Facebook MMS** are pre-downloaded into `pre_trained_models/` and discovered locally via `GET /languages`. Speech synthesis runs 100% on local CPUs (x86_64 and ARM64) with zero runtime Hugging Face or PyPI traffic. Likewise, all **60 Asterisk dialplan `.wav` prompts** (6 prompts × 10 languages) are pre-generated and bundled locally under `deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/<lang>/`, and Ansible skips optional online OS core sound language pack lookups in `airgapped` mode.
 3. **Deterministic UV Locking & Offline Bundles**: All Python 3.14 dependencies are locked in a single root `uv.lock`. Native Ansible air-gapped deployments install exclusively from local wheel bundles, signed `file:` APT mirrors, and pre-built `openalertd` / `rust_engine` binaries (see [`deploy/docs/09-arm64-appliance-and-airgapped-deployment.md`](../deploy/docs/09-arm64-appliance-and-airgapped-deployment.md)).
 4. **Off-Grid Field Ingestion & Delivery**: `openalertd` receives alerts with zero Internet via LoRa 868 MHz RF, BitChat BLE (with BlueZ/Spreadtrum HCI self-healing), and the `OpenAlert-SOS` Wi-Fi Captive Portal (`/sos` + offline SVG CAPTCHA), then triggers local Asterisk 22 voice calls (e.g., local SIP Extension `1000`) and always-UCS-2 USB GSM modem SMS.
 5. **Local Telemetry & Storage**: OpenTelemetry spans and Prometheus `/metrics` export strictly over private LAN/loopback endpoints.

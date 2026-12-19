@@ -271,6 +271,19 @@
                         </div>
 
                         <div class="mb-3">
+                            <label class="form-label small fw-semibold text-body-secondary" for="diagCallDialplanLang">
+                                <i class="bi bi-volume-up me-1 text-info"></i>{{ _('Dialplan Language') }}
+                            </label>
+                            <select class="form-select" id="diagCallDialplanLang" name="dialplan_lang">
+                                <option value="">{{ _('Auto (match Voice Language or global default)') }}</option>
+                                {% for dl in dialplan_languages %}
+                                <option value="{{ dl.code }}">{{ dl.flag }} {{ dl.name }} ({{ dl.code }})</option>
+                                {% endfor %}
+                            </select>
+                            <div class="form-text small">{{ _('Language for Asterisk DTMF prompts; leave on Auto to inherit Voice Language or server default.') }}</div>
+                        </div>
+
+                        <div class="mb-3">
                             <label class="form-label small fw-semibold text-body-secondary" for="diagCallFlow">
                                 <i class="bi bi-diagram-3 me-1 text-info"></i>{{ _('Call Flow Mode') }}
                             </label>
@@ -677,11 +690,15 @@
         const phone = document.getElementById('diagCallPhone').value.trim();
         const message = document.getElementById('diagCallMessage').value.trim();
         const language = document.getElementById('diagCallLanguage') ? document.getElementById('diagCallLanguage').value : '';
+        const dialplan_lang = document.getElementById('diagCallDialplanLang') ? document.getElementById('diagCallDialplanLang').value : '';
         const call_flow = document.getElementById('diagCallFlow') ? document.getElementById('diagCallFlow').value : '';
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Placing Call...';
         try {
             const payload = {phone, message, language};
+            if (dialplan_lang) {
+                payload.dialplan_lang = dialplan_lang;
+            }
             if (call_flow) {
                 payload.call_flow = call_flow;
             }
