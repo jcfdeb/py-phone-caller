@@ -146,7 +146,7 @@ async def test_get_sms_records_endpoint(cli):
         mock_select_sms.return_value = [
             {
                 "id": test_id,
-                "phone": "+393349246425",
+                "phone": "+390123456789",
                 "message": "Alert critical",
                 "carrier": "on_premise",
                 "status": "sent",
@@ -155,15 +155,15 @@ async def test_get_sms_records_endpoint(cli):
             }
         ]
 
-        resp = await cli.get("/get_sms?limit=10&phone=%2B393349246425&status=sent")
+        resp = await cli.get("/get_sms?limit=10&phone=%2B390123456789&status=sent")
         assert resp.status == 200
         data = await resp.json()
         assert data["status"] == 200
         assert len(data["records"]) == 1
-        assert data["records"][0]["phone"] == "+393349246425"
+        assert data["records"][0]["phone"] == "+390123456789"
         assert data["records"][0]["id"] == str(test_id)
         assert data["records"][0]["status"] == "sent"
-        mock_select_sms.assert_awaited_once_with(limit=10, phone="+393349246425", status="sent")
+        mock_select_sms.assert_awaited_once_with(limit=10, phone="+390123456789", status="sent")
 
 
 @pytest.mark.asyncio
@@ -192,11 +192,11 @@ async def test_rust_sms_enqueue_and_deduplication(tmp_path):
     uri = f"sqlite://{db_file}"
 
     # 1. Enqueue fresh message
-    res1 = await enqueue_sms(uri, "+393349246425", "alert 1")
+    res1 = await enqueue_sms(uri, "+390123456789", "alert 1")
     assert res1 == "QUEUED"
 
     # 2. Immediate duplicate while status=0 -> ignored
-    res2 = await enqueue_sms(uri, "+393349246425", "alert 1")
+    res2 = await enqueue_sms(uri, "+390123456789", "alert 1")
     assert res2 == "DUPLICATE_IGNORED"
 
     # 3. Simulate message failure (status=3, retries=10)
@@ -206,7 +206,7 @@ async def test_rust_sms_enqueue_and_deduplication(tmp_path):
     conn.close()
 
     # 4. Re-enqueueing same message after previous failure MUST queue a new item
-    res3 = await enqueue_sms(uri, "+393349246425", "alert 1")
+    res3 = await enqueue_sms(uri, "+390123456789", "alert 1")
     assert res3 == "QUEUED"
 
     # 5. Simulate message delivery (status=2)
@@ -216,7 +216,7 @@ async def test_rust_sms_enqueue_and_deduplication(tmp_path):
     conn.close()
 
     # 6. Re-enqueueing same message after delivery MUST queue a new item
-    res4 = await enqueue_sms(uri, "+393349246425", "alert 1")
+    res4 = await enqueue_sms(uri, "+390123456789", "alert 1")
     assert res4 == "QUEUED"
 
 
@@ -283,7 +283,7 @@ async def test_db_sms_insert_and_select():
 
     with patch.object(Sms, "insert", new_callable=AsyncMock) as mock_insert:
         sms_id = await insert_sms(
-            phone="+393349246425",
+            phone="+390123456789",
             message="Test message",
             carrier="on_premise",
             status="sent",
@@ -296,7 +296,7 @@ async def test_db_sms_insert_and_select():
         mock_run_sync = MagicMock()
         mock_insert_sync.return_value.run_sync = mock_run_sync
         sms_id = insert_sms_sync(
-            phone="+393349246425",
+            phone="+390123456789",
             message="Test message sync",
             carrier="twilio",
             status="queued",
@@ -328,19 +328,19 @@ async def test_db_sms_insert_and_select():
 
     with patch.object(Sms, "select") as mock_select:
         mock_select.return_value = MockSelectQuery(
-            [{"phone": "+393349246425", "message": "Test"}]
+            [{"phone": "+390123456789", "message": "Test"}]
         )
 
-        res = await select_sms(limit=5, phone="+393349246425", status="sent")
-        assert res == [{"phone": "+393349246425", "message": "Test"}]
+        res = await select_sms(limit=5, phone="+390123456789", status="sent")
+        assert res == [{"phone": "+390123456789", "message": "Test"}]
 
     with patch.object(Sms, "select") as mock_select_sync:
         mock_select_sync.return_value = MockSelectQuery(
-            [{"phone": "+393349246425", "message": "Sync test"}]
+            [{"phone": "+390123456789", "message": "Sync test"}]
         )
 
-        res_sync = select_sms_sync(limit=5, phone="+393349246425", status="sent")
-        assert res_sync == [{"phone": "+393349246425", "message": "Sync test"}]
+        res_sync = select_sms_sync(limit=5, phone="+390123456789", status="sent")
+        assert res_sync == [{"phone": "+390123456789", "message": "Sync test"}]
 
 
 @pytest.mark.asyncio
@@ -362,7 +362,7 @@ async def test_rust_sms_utf8_message_handling(tmp_path):
 
     uri = f"sqlite://{db_file}"
     utf8_text = "Non funziona più il database, controllare il cluster TimescaleDB"
-    res = await enqueue_sms(uri, "+393349246425", utf8_text)
+    res = await enqueue_sms(uri, "+390123456789", utf8_text)
     assert res == "QUEUED"
 
     conn = sqlite3.connect(str(db_file))
@@ -372,7 +372,7 @@ async def test_rust_sms_utf8_message_handling(tmp_path):
     conn.close()
 
     assert row is not None
-    assert row[0] == "+393349246425"
+    assert row[0] == "+390123456789"
     assert row[1] == utf8_text
     assert "più" in row[1]
 
@@ -394,7 +394,7 @@ async def test_send_sms_on_premise_failure_sovereign_mode_no_fallback(cli):
         future_fail.set_exception(RuntimeError("Modem /dev/ttyUSB2 disconnected"))
         mock_rust_sender.return_value = future_fail
 
-        resp = await cli.post(f"/{CALLER_SMS_APP_ROUTE}?message=Sovereign+Alert&phone=00393349246425")
+        resp = await cli.post(f"/{CALLER_SMS_APP_ROUTE}?message=Sovereign+Alert&phone=00390123456789")
         assert resp.status == 500
         data = await resp.json()
         assert data["status"] == 500
@@ -403,7 +403,7 @@ async def test_send_sms_on_premise_failure_sovereign_mode_no_fallback(cli):
         mock_rust_sender.assert_called_once()
         mock_twilio_sender.assert_not_called()
         mock_insert_sms.assert_awaited_once_with(
-            phone="00393349246425",
+            phone="00390123456789",
             message="Sovereign Alert",
             carrier="on_premise",
             status="failed",
@@ -435,15 +435,15 @@ async def test_send_sms_on_premise_failure_with_saas_fallback_success(cli):
         future_twilio_ok.set_result(None)
         mock_twilio_sender.return_value = future_twilio_ok
 
-        resp = await cli.post(f"/{CALLER_SMS_APP_ROUTE}?message=Fallback+Alert&phone=00393349246425")
+        resp = await cli.post(f"/{CALLER_SMS_APP_ROUTE}?message=Fallback+Alert&phone=00390123456789")
         assert resp.status == 200
         data = await resp.json()
         assert data["status"] == 200
 
         mock_rust_sender.assert_called_once()
-        mock_twilio_sender.assert_called_once_with("Fallback Alert", "00393349246425")
+        mock_twilio_sender.assert_called_once_with("Fallback Alert", "00390123456789")
         mock_insert_sms.assert_awaited_once_with(
-            phone="00393349246425",
+            phone="00390123456789",
             message="Fallback Alert",
             carrier="twilio_fallback",
             status="sent",
@@ -460,7 +460,7 @@ async def test_inbound_sms_acknowledgment(cli):
 
     fake_active_call = {
         "id": "11111111-2222-3333-4444-555555555555",
-        "phone": "00393349246425",
+        "phone": "00390123456789",
         "asterisk_chan": "chan-test-456",
         "cycle_done": False,
     }
@@ -482,7 +482,7 @@ async def test_inbound_sms_acknowledgment(cli):
 
         resp = await cli.post(
             "/sms/inbound",
-            json={"From": "+393349246425", "Body": "ACK incident confirmed"},
+            json={"From": "+390123456789", "Body": "ACK incident confirmed"},
         )
         assert resp.status == 200
         data = await resp.json()
@@ -538,10 +538,10 @@ def test_is_sip_extension():
     assert is_sip_extension("1000") is True
     assert is_sip_extension("123456") is True
     assert is_sip_extension("pjsip:1000") is True
-    assert is_sip_extension("sip:1000@192.168.101.101") is True
+    assert is_sip_extension("sip:1000@192.0.2.101") is True
     assert is_sip_extension("123") is False
-    assert is_sip_extension("+393349246425") is False
-    assert is_sip_extension("00393349246425") is False
+    assert is_sip_extension("+390123456789") is False
+    assert is_sip_extension("00390123456789") is False
     assert is_sip_extension("") is False
 
 
@@ -690,5 +690,23 @@ async def test_sms_dispatch_oncall_not_found_returns_404():
     res = await service.send_sms(SendSmsRequest(phone="oncall", message="No one on call"))
     assert res.status_code == 404
     assert res.status == SmsStatus.FAILED.value
+    mock_db.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_sms_dispatch_asterisk_sip_alias_routes_to_sip_message():
+    mock_sip = AsyncMock()
+    mock_db = AsyncMock()
+
+    service = SmsDispatchService(
+        default_carrier="asterisk_sip",
+        sip_message_carrier=mock_sip,
+        insert_sms_fn=mock_db,
+    )
+    res = await service.send_sms(SendSmsRequest(phone="1000", message="Alias SIP MESSAGE"))
+    assert res.status_code == 200
+    assert res.status == SmsStatus.SENT.value
+    assert res.carrier == SmsCarrier.SIP_MESSAGE.value
+    mock_sip.send.assert_awaited_once_with("1000", "Alias SIP MESSAGE")
     mock_db.assert_awaited_once()
 

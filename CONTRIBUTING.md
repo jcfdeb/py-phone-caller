@@ -10,7 +10,7 @@ Thank you for your interest in contributing to **py-phone-caller** and **OpenAle
 - **Python `3.14`** managed via [`uv`](https://docs.astral.sh/uv/)
 - **Rust stable toolchain (`1.85+`)** with `clippy` and `rustfmt` (for `src/openalert` and `rust_engine`)
 - **[`mise`](https://mise.jdx.dev/)** & **[`task`](https://taskfile.dev/)** (installs pinned AppSec and build tools declared in [`mise.toml`](mise.toml))
-- System headers on Debian/Ubuntu when compiling `openalertd`: `pkg-config`, `libdbus-1-dev`, `libudev-dev`, `libssl-dev`
+- System headers on Debian/Ubuntu when compiling `openalertd` (`oqs-sys`): `pkg-config`, `libdbus-1-dev`, `libudev-dev`, `libssl-dev`, `clang`, `libclang-dev`, `cmake`
 
 ---
 
@@ -23,10 +23,13 @@ mise install
 # 2. Create/sync the frozen Python 3.14 workspace virtualenv
 uv sync --frozen --all-packages
 
-# 3. Install the fast pre-commit security hook (Gitleaks + Ruff S-rules)
+# 3. Build the native Rust SMS backend extension (sms_rust_backend / rust_engine)
+task verify:build:sms-rust
+
+# 4. Install the fast pre-commit security hook (Gitleaks + Ruff S-rules)
 task sec:hooks:install
 
-# 4. Verify your toolchain
+# 5. Verify your toolchain
 task sec:doctor
 ```
 
@@ -66,7 +69,7 @@ Key developer references:
 
 1. **Never commit secrets or personal data**: Use `settings.toml` for safe defaults, `.secrets.toml` / Vault / env vars for credentials, and RFC 5737 / E.164 test placeholders (`192.0.2.x`, `+15550100100`) in examples and tests.
 2. **Keep lockfiles deterministic**: Any dependency change must update `uv.lock` or `Cargo.lock` cleanly (`uv lock --check` and `cargo test --locked` must pass). For air-gap compatibility, build constraints in `pyproject.toml` must use exact `==` pins.
-3. **Zero warnings in Rust**: `cargo clippy --manifest-path src/openalert/Cargo.toml --all-targets --locked -- -D warnings` must pass cleanly.
+3. **Zero warnings in Rust**: `task verify:rust` enforces `cargo clippy ... -D warnings` and all unit tests cleanly across both `src/openalert/Cargo.toml` and `src/py-phone-caller-utils/py_phone_caller_utils/sms/rust_engine/Cargo.toml`.
 4. **Documentation & Version Coherence**: Keep docs, OpenAPI specs (`docs/assets/openapi/*.json`), and manifests synchronized (`task docs:build` regenerates the OpenAPI specs in place from service routes and `pyproject.toml`; `task version:check` and `tests/test_docs_coherence.py` enforce version parity, OpenAPI zero drift, and zero broken relative links).
 
 ---

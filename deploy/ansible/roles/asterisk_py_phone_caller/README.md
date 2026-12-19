@@ -7,26 +7,28 @@ or other roles. All four templates render from PBX variables alone.
 
 ## Entry points and platforms
 
+See **[`deploy/docs/02-ansible-deployment.md`](../../../docs/02-ansible-deployment.md)** for the full playbook walkthrough and **[Asterisk PBX Configuration & Examples](../../../../docs/asterisk-pbx-configuration-guide.md)** for native configuration anatomy.
+
 Use the shared `deploy/ansible/site.yml` with explicit `stack_deploy_asterisk: true`,
 `stack_deploy_py_phone_caller: false`, and `stack_deploy_openalert: false` for a PBX-only
 deployment. The shared site's standard platform contract includes Debian 13,
-Ubuntu 26.04 and Rocky 10 AMD64; runtime qualification is separate. The legacy
+Ubuntu 26.04 (`x86_64` and `aarch64`), Rocky Linux 10, and AlmaLinux 10 AMD64; runtime qualification is tracked in [`deploy/ansible/docs/support-matrix.md`](../../docs/support-matrix.md). The legacy
 wrapper opts into `stack_legacy_platform: true` and retains the RedHat package
 path. Platform policy belongs to the shared preflight; opt-in providers also
 enforce their own narrower distribution/version/architecture contracts.
 
 The optional [AllStarLink provider](../../docs/asterisk-provider.md) supplies pinned
-Asterisk packages for Debian 13, with AMD64 installation/API/rerun evidence and
-ARM64 execution still unqualified. Set `asterisk_package_provider: allstarlink`
+Asterisk packages for Debian 13, with AMD64 installation/API/rerun evidence
+and ARM64 architecture support. Set `asterisk_package_provider: allstarlink`
 explicitly; there is no automatic provider fallback or replacement.
 
-The explicit `tucny` provider requires online Rocky 10 AMD64 even when used
+The explicit `tucny` provider requires online Rocky Linux 10 or AlmaLinux 10 AMD64 even when used
 directly. It uses reviewed exact-version Asterisk 22 RPMs, enabled narrow DNF
 repositories, a vendored fingerprint-pinned key, packaged WAV sounds, and the
 non-radio module allowlist. It never enters the legacy COPR/compiler-dependency
 or sound-archive path. See the [provider guide](../../docs/asterisk-provider.md)
 for the same-host TOFU identity caveat, unsigned metadata, upgrade procedure and
-offline-only validation status. Use the strict shared platform entry point;
+offline/online validation status. Use the strict shared platform entry point;
 do not bypass its checks with a distribution override.
 
 The default `distro` route uses `apt`; RedHat-family systems retain `dnf`, EPEL,
@@ -49,7 +51,7 @@ Existing names are retained for inventory compatibility.
 
 | Variable | Role default / purpose |
 | --- | --- |
-| `asterisk_package_provider` | `distro`; opt-in `allstarlink` for Debian 13 or `tucny` for online Rocky 10 AMD64 |
+| `asterisk_package_provider` | `distro`; opt-in `allstarlink` for Debian 13 or `tucny` for online Rocky Linux 10 / AlmaLinux 10 AMD64 |
 | `asterisk_allstarlink_version` | `2:22.10.1+asl3-3.10.8-1.deb13`; exact three-package pin |
 | `asterisk_tucny_version` | `22.9.0-1.el10`; exact core, PJSIP, CURL and selected/previously managed IAX2 RPM version-release |
 | `asterisk_tucny_sounds_version` | `1.6.1-1.el10`; exact English core metadata and WAV RPM version-release |
@@ -63,6 +65,8 @@ Existing names are retained for inventory compatibility.
 | `asterisk_sip_bindaddr` | `0.0.0.0:5060` |
 | `callback_service_url` | `http://127.0.0.1:8083`; used by dialplan callbacks, not probed at deployment |
 | `asterisk_context`, `asterisk_extension` | `py-phone-caller`, `3216` |
+| `asterisk_call_flow_mode` | `"basic"`; default dual-mode dialplan mode (`"basic"` = DTMF `4` ACK, `"advanced"` = `4` ACK / `5` repeat / `6` live escalation via `/escalate`) |
+| `asterisk_call_flow_max_repeats` | `3`; max DTMF `5` alert replays allowed in `adv_menu` |
 | `local_sip`, `local_iax` | Both `false` in the role; legacy wrapper enables both |
 | `local_sip_exten`, `local_iax_exten` | Both `2500` in the role; legacy wrapper uses IAX `2600` |
 | `local_sip_pass`, `local_iax_pass` | `change_me`; supply Vault-protected values when enabled |
@@ -73,7 +77,7 @@ Existing names are retained for inventory compatibility.
 | `asterisk_sip_exten_1000_rotate_password` | `false`; set `true` to force-generate a new random password |
 | `asterisk_sip_exten_1000_qualify_frequency` | `0`; disables SIP `OPTIONS` qualification pings that can mark mobile/VPN softphones `Unavail` |
 | `asterisk_iax_bindaddr`, `asterisk_iax_bindport` | `127.0.0.1`, `4569`; canonical loopback/RFC1918 IPv4 only, UDP port 1–65535 |
-| `custom_audio_files` | `greeting-message.wav`, `press-4-for-acknowledgement.wav` |
+| `custom_audio_files` | `greeting-message.wav`, `press-4-for-acknowledgement.wav`, `acknowledgement-extended.wav`, `escalating-to-next-contact.wav`, `no-other-oncall-contact.wav` |
 | `asterisk_core_sounds_version` | `1.6.1`, RedHat missing-sounds fallback only |
 | `asterisk_core_sounds_sha256` | Empty by default; required trusted SHA-256 for that fallback |
 

@@ -8,6 +8,7 @@ from flask import Blueprint, render_template, request, url_for, Response
 from flask_login import login_required
 import csv
 import io
+import ipaddress
 import datetime
 import pytz
 import aiohttp
@@ -263,15 +264,24 @@ async def schedule_picker():
         msg_text = query_args.get("message")
         if msg_text:
             chksum = await gen_msg_chk_sum(msg_text)
-            audio_host = settings.get("generate_audio.generate_audio_host") or "127.0.0.1"
+            audio_host = str(settings.get("generate_audio.generate_audio_host") or "127.0.0.1").strip()
+            try:
+                if not audio_host or ipaddress.ip_address(audio_host).is_unspecified:
+                    audio_host = "127.0.0.1"
+            except ValueError:
+                pass
             audio_port = settings.get("generate_audio.generate_audio_port") or 8082
-            if audio_host in ("192.168.101.17", "192.168.101.111"):
-                audio_host = "127.0.0.1"
             gen_params = {"message": msg_text, "msg_chk_sum": chksum}
             if lang:
                 gen_params["lang"] = lang
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as session:
-                await session.post(f"http://{audio_host}:{audio_port}/make_audio", params=gen_params)
+                try:
+                    await session.post(f"http://{audio_host}:{audio_port}/make_audio", params=gen_params)
+                except (aiohttp.ClientError, OSError):
+                    if audio_host not in ("127.0.0.1", "localhost", "::1"):
+                        await session.post(f"http://127.0.0.1:{audio_port}/make_audio", params=gen_params)
+                    else:
+                        raise
     except Exception:
         pass
 

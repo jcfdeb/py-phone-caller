@@ -1,5 +1,8 @@
 # py-phone-caller pre-release 2026
 
+> [!WARNING]
+> **Archived / Historical Document:** This August 2026 pre-`1.0.0` gap review is preserved for historical traceability only. For current **`v1.2.0`** documentation, see **[Documentation Home](../README.md)** and **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**.
+
 Date: 2026-08-17
 Target milestone: `1.0.0`
 Status: pre-release hardening and production-readiness review
@@ -446,22 +449,22 @@ Improvements:
 
 Live validation:
 
-- `asterisk_caller` metrics endpoint responded at `http://192.168.101.17:8081/metrics`.
-- Nagios and Zabbix scripts returned successful `{"status": 200}` responses against `http://192.168.101.17:8081/call_to_queue`.
+- `asterisk_caller` metrics endpoint responded at `http://192.0.2.17:8081/metrics`.
+- Nagios and Zabbix scripts returned successful `{"status": 200}` responses against `http://192.0.2.17:8081/call_to_queue`.
 
 ## Current known network context
 
 The current lab host mapping shared during validation was:
 
 ```text
-192.168.101.160 nginx.lab.local
-192.168.101.212 git.py-phone-caller.lan postgresql.lan pbx.lan redis.lan
+192.0.2.160 nginx.example.internal
+192.0.2.212 git.py-phone-caller.lan postgresql.lan pbx.lan redis.lan
 ```
 
 During live service testing, all `py-phone-caller` services were running on:
 
 ```text
-192.168.101.17
+192.0.2.17
 ```
 
 The deployment tooling should not hardcode these values. They are useful lab defaults/examples only.

@@ -420,7 +420,7 @@ pub fn parse_cmgl_response(raw: &str) -> Vec<InboundSms> {
             }
 
             // Format: +CMGL: <index>,"<status>","<sender>",[...],...
-            // e.g. +CMGL: 1,"REC UNREAD","+393349246425",,"2026/09/19 14:30:00+08"
+            // e.g. +CMGL: 1,"REC UNREAD","+390123456789",,"2026/09/19 14:30:00+08"
             let after_cmgl = trimmed.trim_start_matches("+CMGL:").trim();
             let parts: Vec<&str> = after_cmgl.split(',').collect();
 
@@ -469,7 +469,7 @@ mod tests {
     #[test]
     fn test_parse_cmgl_plain_ascii() {
         let raw = r#"
-+CMGL: 1,"REC UNREAD","+393349246425",,"2026/09/19 14:30:00+08"
++CMGL: 1,"REC UNREAD","+390123456789",,"2026/09/19 14:30:00+08"
 CRITICAL: Water pump failure at plant 4
 +CMGL: 2,"REC READ","+391234567890",,"2026/09/19 14:32:00+08"
 System OK
@@ -478,7 +478,7 @@ OK
         let msgs = parse_cmgl_response(raw);
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[0].index, 1);
-        assert_eq!(msgs[0].sender, "+393349246425");
+        assert_eq!(msgs[0].sender, "+390123456789");
         assert_eq!(msgs[0].body, "CRITICAL: Water pump failure at plant 4");
         assert_eq!(msgs[1].index, 2);
         assert_eq!(msgs[1].body, "System OK");
@@ -488,14 +488,14 @@ OK
     fn test_parse_cmgl_ucs2() {
         // "004F004B" is "OK" in UCS-2 HEX
         let raw = r#"
-+CMGL: 3,"REC UNREAD","002B003300390033003300340039003200340036003400320035",,"2026/09/19 14:30:00+08"
++CMGL: 3,"REC UNREAD","002B003300390030003100320033003400350036003700380039",,"2026/09/19 14:30:00+08"
 004F004B
 OK
 "#;
         let msgs = parse_cmgl_response(raw);
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].index, 3);
-        assert_eq!(msgs[0].sender, "+393349246425");
+        assert_eq!(msgs[0].sender, "+390123456789");
         assert_eq!(msgs[0].body, "OK");
     }
 }

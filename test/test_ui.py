@@ -250,7 +250,7 @@ def test_sms_page_loads_for_authenticated_user(mock_select_sms, client):
     mock_select_sms.return_value = [
         {
             "id": "11111111-1111-1111-1111-111111111111",
-            "phone": "+393349246425",
+            "phone": "+390123456789",
             "message": "Test SMS message content",
             "carrier": "on_premise",
             "status": "sent",
@@ -267,7 +267,7 @@ def test_sms_page_loads_for_authenticated_user(mock_select_sms, client):
         response = client.get("/sms")
         assert response.status_code == 200
         assert b"Managed SMS" in response.data
-        assert b"+393349246425" in response.data
+        assert b"+390123456789" in response.data
         assert b"Test SMS message content" in response.data
         assert b"on_premise" in response.data
         assert b"Sent" in response.data
@@ -282,7 +282,7 @@ def test_sms_page_search_filtering(mock_select_sms, client):
     mock_select_sms.return_value = [
         {
             "id": "11111111-1111-1111-1111-111111111111",
-            "phone": "+393349246425",
+            "phone": "+390123456789",
             "message": "Alert critical server down",
             "carrier": "on_premise",
             "status": "sent",
@@ -317,7 +317,7 @@ def test_sms_export_csv(mock_select_sms, client):
     mock_select_sms.return_value = [
         {
             "id": "11111111-1111-1111-1111-111111111111",
-            "phone": "+393349246425",
+            "phone": "+390123456789",
             "message": "Exportable message",
             "carrier": "on_premise",
             "status": "sent",
@@ -557,17 +557,17 @@ def test_shared_domain_models():
     assert len(webhook.alerts) == 1
 
     # 2. Call dispatch request validation
-    call_req = CallAlertRequest(text="Alert test message", phone="+393349246425", speed=1.2)
+    call_req = CallAlertRequest(text="Alert test message", phone="+390123456789", speed=1.2)
     assert call_req.speed == 1.2
-    assert call_req.phone == "+393349246425"
+    assert call_req.phone == "+390123456789"
 
     # 3. SMS validation
-    sms_p = SmsPayload(phone="+39 334-924-6425", message="Test SMS")
-    assert sms_p.phone == "+393349246425"
+    sms_p = SmsPayload(phone="+39 012-345-6789", message="Test SMS")
+    assert sms_p.phone == "+390123456789"
 
     # 4. Contact validation
-    contact = ContactCreatePayload(name="OnCall Lead", phone="+39 (334) 924 6425", group="devops")
-    assert contact.phone == "+393349246425"
+    contact = ContactCreatePayload(name="OnCall Lead", phone="+39 (012) 345 6789", group="devops")
+    assert contact.phone == "+390123456789"
 
 
 @patch("py_phone_caller_ui.home.get_noc_dashboard_metrics", new_callable=AsyncMock)
@@ -636,12 +636,12 @@ def test_quick_diagnostics_dispatch_success(mock_post, client):
     with patch("flask_login.utils._get_user") as mock_user:
         mock_user.return_value = MagicMock(is_authenticated=True)
 
-        res_sms = client.post("/api/diagnostics/test_sms", json={"phone": "+393349246425", "message": "Test"})
+        res_sms = client.post("/api/diagnostics/test_sms", json={"phone": "+390123456789", "message": "Test"})
         assert res_sms.status_code == 200
         assert res_sms.get_json()["success"] is True
         assert res_sms.get_json()["service"] == "caller_sms"
 
-        res_call = client.post("/api/diagnostics/test_call", json={"phone": "+393349246425", "message": "Test"})
+        res_call = client.post("/api/diagnostics/test_call", json={"phone": "+390123456789", "message": "Test"})
         assert res_call.status_code == 200
         assert res_call.get_json()["success"] is True
         assert res_call.get_json()["service"] == "asterisk_caller"
@@ -727,7 +727,7 @@ def test_test_call_dispatch_with_language(mock_post, client):
     with patch("flask_login.utils._get_user") as mock_user:
         mock_user.return_value = MagicMock(is_authenticated=True)
         res = client.post("/api/diagnostics/test_call", json={
-            "phone": "+393349246425",
+            "phone": "+390123456789",
             "message": "Ciao mondo",
             "language": "it"
         })
@@ -748,7 +748,7 @@ def test_schedule_picker_with_language(mock_enqueue, client):
     with patch("flask_login.utils._get_user") as mock_user:
         mock_user.return_value = MagicMock(is_authenticated=True)
         res = client.get("/schedule_picker", query_string={
-            "phone": "+393349246425",
+            "phone": "+390123456789",
             "message": "Scheduled alert",
             "scheduled_date": "2026-10-05",
             "scheduled_time": "14:30",
@@ -758,7 +758,7 @@ def test_schedule_picker_with_language(mock_enqueue, client):
         assert res.status_code == 200
         mock_enqueue.assert_called_once()
         args, kwargs = mock_enqueue.call_args
-        assert args[0] == "+393349246425"
+        assert args[0] == "+390123456789"
         assert args[1] == "Scheduled alert"
         assert kwargs.get("lang") == "it"
 
@@ -1195,7 +1195,7 @@ def test_calls_and_audit_report_filter_sentinel_timestamps_and_show_escalated_st
     sample_rows = [
         {
             "id": "379082eb",
-            "phone": "00393349246425",
+            "phone": "00390123456789",
             "message": "The main web server is down, please check",
             "asterisk_chan": "1797170925.0",
             "msg_chk_sum": "4cdda6ad",
@@ -1213,11 +1213,11 @@ def test_calls_and_audit_report_filter_sentinel_timestamps_and_show_escalated_st
             "backup_callee": False,
             "call_flow": "advanced",
             "escalated": True,
-            "escalated_to": "00393349246425",
+            "escalated_to": "00390123456789",
         },
         {
             "id": "9ea36cfa",
-            "phone": "00393349246425",
+            "phone": "00390123456789",
             "message": "The main web server is down, please check",
             "asterisk_chan": "1797170967.1",
             "msg_chk_sum": "4cdda6ad",

@@ -33,7 +33,7 @@ This document inventories the deployment assets across `deploy/ansible/`, `deplo
 | --- | --- | --- |
 | [`deploy/ansible/rh/`](../rh/README.md) | **Experimental / Legacy Podman** | Standalone Red Hat / Fedora Podman playbook retained for historical reference; not part of `site.yml` qualification. |
 | [`deploy/systemd/as-non-root-container/`](../../systemd/as-non-root-container/Readme.txt) | **Experimental / Legacy Podman Units** | Static rootless Podman user unit examples; not managed by `site.yml`. |
-| Tucny EL10 Asterisk provider (`roles/asterisk_py_phone_caller/tasks/*tucny*.yml`) | **Qualified Opt-In Provider (`22.9.0-1.el10`)** | Opt-in Rocky 10 DNF provider pinned to `22.9.0-1.el10` (complete symbol closure across `res_ari_events.so` and `res_stasis.so`; upstream `22.10.1-1.el10` through `22.12.0-1.el10` remain excluded due to missing `stasis_app_claim_channel` symbol). |
+| Tucny EL10 Asterisk provider (`roles/asterisk_py_phone_caller/tasks/*tucny*.yml`) | **Qualified Opt-In Provider (`22.9.0-1.el10`)** | Opt-in Rocky Linux 10 / AlmaLinux 10 DNF provider pinned to `22.9.0-1.el10` (complete symbol closure across `res_ari_events.so` and `res_stasis.so`; upstream `22.10.1-1.el10` through `22.12.0-1.el10` remain excluded due to missing `stasis_app_claim_channel` symbol). |
 
 ## 4. Removed Obsolete Duplicates (Completed Post-Step 4 Qualification)
 

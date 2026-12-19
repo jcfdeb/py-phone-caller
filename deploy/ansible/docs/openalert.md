@@ -7,9 +7,9 @@ before treating any scenario as qualified.
 
 ## Platform and release inputs
 
-The canonical entry point checks Debian 13 or Ubuntu 26.04, `systemd`, and
+The canonical entry point checks Debian 13, Ubuntu 26.04, Rocky Linux 10, or AlmaLinux 10, `systemd`, and
 managed-host `x86_64`/`aarch64` facts. The OpenAlert role requires target Python
-3.11+ and maps those CPU facts to `amd64`/`arm64`. Do not bypass `site.yml`'s
+3.11+ and maps those CPU facts to `amd64`/`arm64`. See also **[OpenAlert Configuration Guide](../../../docs/openalert/CONFIGURATION_GUIDE.md)** and **[02. Native Ansible Deployment](../../docs/02-ansible-deployment.md)**. Do not bypass `site.yml`'s
 platform checks by treating direct role inclusion as a broader support promise.
 
 | Variable | Default / requirement |
@@ -214,8 +214,9 @@ removal. Keep a complete reviewed listener inventory when planning coexistence.
 Phase 4 provides explicit in-place adoption (`adopt-openalert-in-place`) and
 account/path relocation (`relocate: true` with `adopt-openalert-relocate` for
 root-run VPS and home-directory field-node layouts) and recovery workflows,
-still awaiting systemd-host rehearsal; automatic instance removal is not
-implemented. A deployment rerun is not authorization for a live migration.
+which have passed disposable `systemd` rehearsals on Debian 13 and Ubuntu 26.04 LTS;
+automatic instance removal is not implemented. A deployment rerun is not
+authorization for a live migration.
 
 The real role explicitly rejects `--check`; use `tests/render.yml` for offline
 synthetic rendering, not as a substitute for disposable-host qualification.

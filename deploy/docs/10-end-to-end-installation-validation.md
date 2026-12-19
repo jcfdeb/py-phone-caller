@@ -17,7 +17,7 @@ Run **Gates 1 and 11** from your **Ansible controller**, and **Gates 2–10 and 
 | **Gate 5** | Asterisk 22 PBX, ARI & Stasis App | Unauth ARI `401`, Auth ARI `200`, Stasis app `py-phone-caller` registered |
 | **Gate 6** | OpenAlert Daemon (`openalertd`) | `/health` `{"status":"ok",...}`, `/api/v1/status` `HTTP 200`, cgroup v2 limits active |
 | **Gate 7** | Python Microservices & Native Rust SMS Engine | 7/7 `/health` endpoints `HTTP 200`; `import rust_engine` loads native `.so` |
-| **Gate 8** | Local Piper TTS WAV Synthesis | `POST /make_audio` `HTTP 200`; output verified as `RIFF WAVE, Microsoft PCM, 16 bit, mono 8000 Hz` |
+| **Gate 8** | Local Text-to-Speech (Piper / Silero TTS) WAV Synthesis | `POST /make_audio` `HTTP 200`; output verified as `RIFF WAVE, Microsoft PCM, 16 bit, mono 8000 Hz` |
 | **Gate 9** | Admin Bootstrap, Strict-TLS Web UI, Health & `/api/docs` | Login `200`, `/health` & `/ready` `200`, `/api/cluster_health` `200`, 8/8 `/api/docs` OpenAPI specs `200` |
 | **Gate 10** | Air-Gapped Isolation Audit *(air-gapped hosts)* | `IPAddressDeny=0.0.0.0/0 ::/0`, `PPC_OFFLINE=1`, `HF_HUB_OFFLINE=1`, signed `file:` APT only |
 | **Gate 11** | Ansible Idempotency Rerun (`site.yml`) | `changed=0 failed=0`, identical `ExecMainStartTimestamp` across all 16 services |
@@ -81,7 +81,7 @@ for u in "${UNITS[@]}"; do
 done
 ```
 
-*(On Rocky Linux 10, replace `redis-server` with `valkey`. Note: `.deb`/`.rpm` and PyPI/systemd installs from Guides `05`/`06` use unit names without the `py-phone-caller-` prefix and store config in `/etc/py-phone-caller/` — see the layout table in [Guide 01 §4](01-architecture-and-prerequisites.md#canonical-filesystem-layout-by-deployment-method).)*
+*(On Rocky Linux 10 and AlmaLinux 10, replace `redis-server` with `valkey`. Note: `.deb`/`.rpm` and PyPI/systemd installs from Guides `05`/`06` use unit names without the `py-phone-caller-` prefix and store config in `/etc/py-phone-caller/` — see the layout table in [Guide 01 §4](01-architecture-and-prerequisites.md#canonical-filesystem-layout-by-deployment-method).)*
 
 **Pass criterion:** Every deployed unit reports `ActiveState=active` and `NRestarts=0`.
 
@@ -115,15 +115,20 @@ sudo ss -tulpn | grep -E ':(80|443|5000|5038|5060|5432|6379|808[1-9]|8090)\b'
 ## Gate 4: Database (PostgreSQL) & Queue (Redis/Valkey) Health
 
 ```bash
-# 1. Verify PostgreSQL accepts connections and core tables exist
+# 1. Verify PostgreSQL accepts connections and all 7 Piccolo ORM tables exist
 sudo -u postgres psql -d py_phone_caller -c "\dt"
 
-# 2. Verify Redis / Valkey responds PONG
+# 2. Verify v1.2.0 schema columns (calls.call_flow, escalated, escalated_to; scheduled_calls.call_flow)
+#    and indexed duplicate phone lookup (idx_address_book_phone_number)
+sudo -u postgres psql -d py_phone_caller -c "\d calls"
+sudo -u postgres psql -d py_phone_caller -c "\di idx_address_book_phone_number"
+
+# 3. Verify Redis / Valkey responds PONG
 redis-cli -h 127.0.0.1 -p 6379 ping
-# (On Rocky Linux 10 with Valkey: valkey-cli -h 127.0.0.1 -p 6379 ping)
+# (On Rocky Linux 10 / AlmaLinux 10 with Valkey: valkey-cli -h 127.0.0.1 -p 6379 ping)
 ```
 
-**Pass criterion:** PostgreSQL lists the `py_phone_caller` schema tables (`users`, `call_events`, `scheduled_calls`, `address_book`, etc.) and Redis/Valkey returns `PONG`.
+**Pass criterion:** PostgreSQL lists all 7 `py_phone_caller` tables (`calls`, `scheduled_calls`, `address_book`, `sms`, `asterisk_ws_events`, `users`, `dead_letter_queue`), `calls` contains `call_flow`/`escalated`/`escalated_to`, `idx_address_book_phone_number` exists, and Redis/Valkey returns `PONG`.
 
 ---
 
@@ -140,12 +145,17 @@ ARI_PASS=$(sudo python3 -c 'import tomllib; print(tomllib.load(open("/opt/py-pho
 echo "ARI auth HTTP: $(curl -s -u "$ARI_USER:$ARI_PASS" -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/ari/asterisk/info)"
 curl -s -u "$ARI_USER:$ARI_PASS" http://127.0.0.1:8088/ari/applications
 echo ""
+
+# 3. Confirm dual-mode dialplan (basic_menu + adv_menu) and all 5 custom WAV prompts
+sudo asterisk -rx "dialplan show py-phone-caller"
+ls -lh /usr/share/asterisk/sounds/en_US_f_Allison/{greeting-message,press-4-for-acknowledgement,acknowledgement-extended,escalating-to-next-contact,no-other-oncall-contact}.wav
 ```
 
 **Pass criterion:**
 - `ARI unauth HTTP: 401`
 - `ARI auth HTTP: 200`
 - `/ari/applications` returns JSON containing `"name": "py-phone-caller"` (proving `py-phone-caller-asterisk-ws-monitor` holds a live WebSocket Stasis connection).
+- `dialplan show py-phone-caller` shows both `basic_menu` and `adv_menu` (including the `/escalate` callback), and all 5 custom WAV prompts exist. See **[Asterisk PBX Configuration & Examples](../../docs/asterisk-pbx-configuration-guide.md)**.
 
 ---
 
@@ -160,7 +170,7 @@ echo "Status HTTP: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:809
 systemctl show -p ActiveState -p MemoryCurrent -p MemoryHigh -p MemoryMax -p CPUQuotaPerSecUSec -p TasksMax openalertd
 ```
 
-**Pass criterion:** `/health` returns `{"status":"ok",...,"version":"1.2.0"}`, `/api/v1/status` returns `200`, and cgroup limits (`MemoryHigh`, `MemoryMax`, `CPUQuota`, `TasksMax`) match your inventory.
+**Pass criterion:** `/health` returns `{"status":"ok",...,"version":"1.2.0"}`, `/api/v1/status` returns `200`, and cgroup limits (`MemoryHigh`, `MemoryMax`, `CPUQuota`, `TasksMax`) match your inventory (see **[OpenAlert Configuration Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)**).
 
 ---
 
@@ -176,15 +186,20 @@ done
 SO_PATH=$(sudo -u py-phone-caller /opt/py-phone-caller/venv/bin/python -c 'import rust_engine.rust_engine as m; print(m.__file__)')
 echo "Loaded: $SO_PATH"
 file "$SO_PATH"
+
+# 3. Probe v1.2.0 on-call roster, indexed phone duplicate check, and escalation callback
+curl -fsS http://127.0.0.1:8087/contacts_on_call; echo ""
+curl -fsS "http://127.0.0.1:8087/contact_check_phone?phone=1000"; echo ""
+curl -fsS "http://127.0.0.1:8083/escalate?asterisk_chan=nonexistent&format=text"; echo ""
 ```
 
-**Pass criterion:** All 7 ports return `HTTP 200`, and `file` confirms a native ELF shared object matching your architecture (`x86-64` or `ARM aarch64`).
+**Pass criterion:** All 7 ports return `HTTP 200`, `file` confirms a native ELF shared object matching your architecture (`x86-64` or `ARM aarch64`), `:8087/contact_check_phone` returns JSON, and `:8083/escalate?asterisk_chan=nonexistent&format=text` returns `NO_BACKUP`.
 
 ---
 
-## Gate 8: Local Text-to-Speech (Piper TTS) WAV Synthesis
+## Gate 8: Local Text-to-Speech (Piper / Silero TTS) WAV Synthesis
 
-Validate end-to-end speech synthesis through `generate_audio` (`:8082`) and confirm Asterisk-compatible WAV output (`RIFF WAVE, Microsoft PCM, 16 bit, mono 8000 Hz`):
+Validate end-to-end speech synthesis through `generate_audio` (`:8082`) and confirm Asterisk-compatible WAV output (`RIFF WAVE, Microsoft PCM, 16 bit, mono 8000 Hz`). When `tts_engine = "silero_tts"`, `normalize_numbers_for_silero()` (`num2words`) automatically expands integers, decimals, and IPv4 tokens into spoken words:
 
 ```bash
 # 1. Check active TTS engine and installed voices
@@ -274,7 +289,11 @@ sudo rm -f /tmp/ppc-dash.html
 echo "GET /api/cluster_health:"
 sudo curl -sS --cacert "$CA" -b "$COOKIES" "https://${DOMAIN}/api/cluster_health"; echo ""
 
-# 5. Confirm PostgreSQL recorded last_login
+# 5. Authenticated duplicate-phone lookup endpoint (v1.2.0 Address Book guard)
+echo "GET /address_book/api/check_phone:"
+sudo curl -sS --cacert "$CA" -b "$COOKIES" "https://${DOMAIN}/address_book/api/check_phone?phone=1000"; echo ""
+
+# 6. Confirm PostgreSQL recorded last_login
 sudo -u postgres psql -d py_phone_caller -c "SELECT email, is_active, last_login FROM users;"
 ```
 
@@ -312,7 +331,7 @@ done
 - `GET /health` and `GET /ready` return `HTTP 200` without authentication; `GET /api/cluster_health` returns `HTTP 200` JSON when authenticated (and redirects to `/login` when unauthenticated).
 - `GET /api/docs` and all 8 OpenAPI JSON paths return `HTTP 200` over the single HTTPS origin (with zero internal ports exposed), while `/api/v1/unknown/docs/swagger.json` returns `HTTP 404`.
 
-*(For `enterprise` topology with Keycloak OIDC, follow the interactive OIDC login validation in [Guide 07](07-enterprise-gateway-and-observability.md).)*
+*(For `enterprise` topology with Keycloak OIDC, follow the interactive OIDC login validation in [Guide 07](07-enterprise-gateway-and-observability.md). See also **[Services & Endpoints Reference](../../docs/services-and-endpoints.md)** and **[Interactive OpenAPI 3.0 Explorer](../../docs/api-explorer.md)**.)*
 
 ---
 
@@ -418,3 +437,7 @@ Then re-run **Gate 1 (`verify.yml`)**, **Gate 2 (all 16 services `active`, `NRes
 | Asterisk ARI returns `401` right after changing credentials | `res_ari.so` needs reload when `ari.conf` updates | `deploy/ansible/roles/asterisk_py_phone_caller` flushes handlers automatically; manually you can run `sudo asterisk -rx "module reload res_ari.so"`. |
 | `caller_sms` logs `Invalid Modem Config JSON: missing field 'id'` | `caller_sms.modems` entry is missing `id`/`priority` or uses `baudrate` instead of `baud_rate` | Set all four required fields per modem: `id`, `port` (`/dev/serial/by-id/...`), `baud_rate` (e.g. `115200`), and `priority` (`1`, `2`, ...). |
 | On-premise GSM SMS fails to open `/dev/ttyUSB*` (`Device or resource busy` / AT timeout) | `ModemManager` is holding the modem's AT serial port | Add an `ID_MM_DEVICE_IGNORE="1"` udev rule for the modem's `idVendor`/`idProduct`, restart `ModemManager`, and confirm `sudo fuser -v /dev/ttyUSB*` is empty (see [Guide 09 §5](09-arm64-appliance-and-airgapped-deployment.md#5-usb-gsm-modem-setup-caller_sms--rust_engine--sim7600e-h)). |
+
+---
+
+For continuous post-installation monitoring, Prometheus watchdog alerting rules ([`prometheus-alerting-rules.yml`](../dashboards/prometheus-alerting-rules.yml)), PostgreSQL backup/restore runbooks, and secret rotation procedures, see **[Day-2 SRE Runbook & Self-Monitoring Rules](../../docs/sre-day2-operations-and-watchdog.md)**.

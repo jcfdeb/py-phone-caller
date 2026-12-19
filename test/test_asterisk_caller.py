@@ -171,14 +171,14 @@ async def test_initiate_asterisk_call(aiohttp_client):
         from src.asterisk_caller.asterisk_caller import initiate_asterisk_call
         resp = await initiate_asterisk_call(
             asterisk_call_init=f"{base_url}/ari/channels",
-            phone="00393349246425",
-            resolved_phone="00393349246425",
+            phone="00390123456789",
+            resolved_phone="00390123456789",
             message="Test message",
             headers={"Authorization": "Basic xxx"},
             backup_callee="false",
         )
         assert resp.status == 200
-        assert registered_params.get("phone") == "00393349246425"
+        assert registered_params.get("phone") == "00390123456789"
         assert registered_params.get("message") == "Test message"
         assert registered_params.get("asterisk_chan") == "chan-test-123"
 
@@ -204,11 +204,11 @@ async def test_asterisk_recaller_recall_post_integration(aiohttp_client):
     ):
         from src.asterisk_recaller.asterisk_recaller import recall_post
         await recall_post(
-            phone="00393349246425",
+            phone="00390123456789",
             message="Recall alert",
             backup_callee="false",
         )
-        assert received_params.get("phone") == "00393349246425"
+        assert received_params.get("phone") == "00390123456789"
         assert received_params.get("message") == "Recall alert"
         assert received_params.get("backup_callee") == "false"
 
@@ -248,7 +248,7 @@ async def test_asterisk_caller_circuit_breaker_tripping(aiohttp_client, monkeypa
     for _ in range(3):
         resp = await caller_client.post(
             "/place_call",
-            json={"phone": "00393349246425", "message": "Test Failure"},
+            json={"phone": "00390123456789", "message": "Test Failure"},
         )
         assert resp.status in (500, 503)
 
@@ -257,7 +257,7 @@ async def test_asterisk_caller_circuit_breaker_tripping(aiohttp_client, monkeypa
     # 4th call should fail immediately with 503 from open circuit breaker
     resp4 = await caller_client.post(
         "/place_call",
-        json={"phone": "00393349246425", "message": "Test Circuit Open"},
+        json={"phone": "00390123456789", "message": "Test Circuit Open"},
     )
     assert resp4.status == 503
     data = await resp4.json()

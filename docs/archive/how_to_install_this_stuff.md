@@ -1,13 +1,11 @@
 ## How to Install This Stuff - Full Deployment Guide
 
-> [!TIP]
-> **Looking for the modern 1.0.0 deployment guide?**
-> - For full A-to-Z production deployment (Ansible, Docker/Podman Compose, systemd): see **[Operator Installation Guide (A to Z)](OPERATOR_INSTALLATION_GUIDE.md)**.
-> - For enterprise API Gateway & Keycloak SSO (Manual & Automated): see **[Enterprise Gateway & Keycloak SSO Guide](../ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)**.
-> - For dedicated FreePBX & Asterisk ARI dialplan setup: see **[FreePBX & Asterisk Setup Guide](../freepbx-asterisk-setup-guide.md)**.
-> - For the complete API reference: see **[Services and Endpoints Reference](../services-and-endpoints.md)**.
->
-> *This document is retained as a comprehensive legacy architecture walk-through.*
+> [!WARNING]
+> **Archived / Historical Document:** This legacy installation walk-through is preserved for historical traceability only. For current **`v1.2.0`** deployments and documentation, see:
+> - **[Documentation Home](../README.md)** & **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)** (Ansible, Docker/Podman Compose, Kubernetes/Helm, DEB/RPM, PyPI/systemd)
+> - **[Enterprise Gateway & Keycloak SSO Guide](../ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)**
+> - **[FreePBX & Asterisk Setup Guide](../freepbx-asterisk-setup-guide.md)** · **[Asterisk Native PBX Guide](../asterisk-pbx-configuration-guide.md)**
+> - **[Services and Endpoints Reference](../services-and-endpoints.md)** · **[Interactive OpenAPI Explorer](../api-explorer.md)**
 
 ### Preface
 

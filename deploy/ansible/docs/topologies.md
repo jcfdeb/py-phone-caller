@@ -3,12 +3,13 @@
 Topology, ingress ownership, connectivity and CPU architecture are independent
 choices. These profiles compose the existing shared roles, not separate installers.
 **Connected `enterprise` (Debian 13, Ubuntu 26.04 LTS, Rocky Linux 10, and AlmaLinux 10
-AMD64) and fully `airgapped` `standard` (Debian 13 and Ubuntu 26.04 LTS AMD64) profiles
-are runtime-qualified on disposable VMs/cloud instances** (note: minimal AlmaLinux 10
+AMD64) and fully `airgapped` `standard` (Debian 13 and Ubuntu 26.04 LTS AMD64, plus
+physical Orange Pi 5 Plus RK3588 ARM64 `online` and `airgapped`) profiles
+are runtime-qualified** (note: minimal AlmaLinux 10
 images must install `iptables-nft` before reverse-proxy ingress preflight, and strict
 air-gapped Ubuntu 26.04 hosts must strip `/etc/apt/apt.conf.d/` invoke hooks such as
-`20apt-esm-hook.conf`). Physical Orange Pi 5 Plus ARM64 hardware tests remain a separate
-validation gate outside automated CI.
+`20apt-esm-hook.conf`). Live public PSTN/LoRa/BLE RF dispatch remains a separate
+validation gate outside automated CI. See **[02. Native Ansible Deployment](../../docs/02-ansible-deployment.md)** and **[09. ARM64 Appliance & Air-Gapped Deployment](../../docs/09-arm64-appliance-and-airgapped-deployment.md)**.
 
 Start from the intentionally incomplete
 [enterprise example](../inventories/examples/enterprise/hosts.yml) or
@@ -212,19 +213,19 @@ download or public SaaS carrier is an acceptable offline fallback.
 - Synthetic preflight/rendering tests establish selector and template behavior,
   not successful installation of a complete artifact set.
 - **Completed AMD64 VM qualification (2026-11-01 / 2026-11-07):**
-  - Connected `enterprise` installation and unchanged reruns (`changed=0`,
-    `identical_evidence=true`) passed on **Debian 13 AMD64**, **Ubuntu 26.04 LTS
-    AMD64**, and **Rocky Linux 10.2 AMD64** (with Tucny Asterisk `22.9.0-1.el10`
-    and SELinux `Enforcing`), including live interactive Keycloak OIDC login
-    (`https://caller.internal/login` -> `/realms/py-phone-caller/protocol/openid-connect/auth`
-    -> `https://caller.internal/`, HTTP `200`).
-  - Fully `airgapped` `standard` installation and unchanged reruns (`changed=0`,
-    `identical_evidence=true`) passed on **Debian 13 AMD64** and **Ubuntu 26.04 LTS
-    AMD64** with egress blocked, including offline Piper TTS WAV synthesis,
-    authentic local UI login over trusted TLS, negative-case manifest/checksum
-    rejection, and selective UI change (`changed=3`, `native.sha256` untouched,
-    only `py-phone-caller-ui` restarted).
+    - Connected `enterprise` installation and unchanged reruns (`changed=0`,
+      `identical_evidence=true`) passed on **Debian 13 AMD64**, **Ubuntu 26.04 LTS
+      AMD64**, **Rocky Linux 10.2 AMD64**, and **AlmaLinux 10 AMD64** (with Tucny Asterisk `22.9.0-1.el10`
+      and SELinux `Enforcing`), including live interactive Keycloak OIDC login
+      (`https://caller.internal/login` -> `/realms/py-phone-caller/protocol/openid-connect/auth`
+      -> `https://caller.internal/`, HTTP `200`).
+    - Fully `airgapped` `standard` installation and unchanged reruns (`changed=0`,
+      `identical_evidence=true`) passed on **Debian 13 AMD64**, **Ubuntu 26.04 LTS
+      AMD64**, and **physical Orange Pi 5 Plus RK3588 ARM64 (`2026-11-19`)**, with
+      offline Piper TTS WAV synthesis, authentic local UI login over trusted TLS,
+      cold-reboot recovery (`16/16` services `active`), live USB GSM SMS & LAN SIP
+      call validation on RK3588, negative-case manifest/checksum rejection, and
+      selective UI change.
 - All temporary qualification VMs and networks have been deleted. Production
-  changes, telephony/radio traffic and physical Orange Pi 5 Plus ARM64 hardware
-  tests require separate approval and maintenance windows. See the
-  [support matrix](support-matrix.md) for full details.
+  changes and live public trunk/LoRa/BLE RF traffic require separate approval and
+  maintenance windows. See the [support matrix](support-matrix.md) for full details.

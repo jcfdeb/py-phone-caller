@@ -11,6 +11,7 @@ import tomllib
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -27,6 +28,17 @@ class _HrefParser(HTMLParser):
         for key, val in attrs:
             if val and key in {"href", "src"}:
                 self.links.append(val)
+
+
+class _IdAnchorParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.anchors: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for key, val in attrs:
+            if val and key in {"id", "name"}:
+                self.anchors.add(val)
 
 
 class RepositoryCoherenceTests(unittest.TestCase):
@@ -212,20 +224,24 @@ class RepositoryCoherenceTests(unittest.TestCase):
         self.assertIn("options:\n\n1. **First:**", normalized)
         self.assertIn("    ```http\n", normalized)
 
-        # Ensure source manual Markdown files contain zero raw LaTeX arrow/relation commands outside code
-        manual_sources = [
-            p
-            for p in sorted((REPO_ROOT / "docs").rglob("*.md"))
-            if p.relative_to(REPO_ROOT / "docs").parts[:2] != ("openalert", "dist")
-        ] + sorted((REPO_ROOT / "deploy" / "docs").rglob("*.md"))
+        # Ensure source manual Markdown files contain zero raw LaTeX commands outside code
+        manual_sources = (
+            [
+                p
+                for p in sorted((REPO_ROOT / "docs").rglob("*.md"))
+                if p.relative_to(REPO_ROOT / "docs").parts[:2] != ("openalert", "dist")
+            ]
+            + sorted((REPO_ROOT / "deploy" / "docs").rglob("*.md"))
+            + [REPO_ROOT / "CHANGELOG.md"]
+        )
         for md in manual_sources:
             stripped = re.sub(r"```.*?```|~~~.*?~~~|`[^`\n]+`", "", md.read_text(encoding="utf-8"), flags=re.DOTALL)
             self.assertIsNone(
-                re.search(r"\$\\(?:rightarrow|leftarrow|leftrightarrow|longleftrightarrow|to|ge|le|in|cdot)\b", stripped),
+                re.search(r"\$[^$\n]*\\[a-zA-Z]+", stripped),
                 f"Unrendered LaTeX command left in {md.relative_to(REPO_ROOT)}",
             )
 
-        # If _site/manual has been built locally, verify zero unrendered bullets, fences, alerts, checkboxes, or 'None' nav tabs
+        # If _site/manual has been built locally, verify zero unrendered bullets, fences, alerts, checkboxes, 'None' nav tabs, or broken #anchors
         manual_dir = REPO_ROOT / "_site" / "manual"
         if manual_dir.is_dir():
             root_manual_html = (manual_dir / "index.html").read_text(encoding="utf-8")
@@ -237,6 +253,8 @@ class RepositoryCoherenceTests(unittest.TestCase):
             self.assertTrue((REPO_ROOT / "_site" / "404.html").is_file(), "Missing _site/404.html")
             self.assertTrue((REPO_ROOT / "_site" / "assets" / "og-py-phone-caller.png").is_file())
             self.assertTrue((REPO_ROOT / "_site" / "openalert" / "og-openalert.png").is_file())
+            self.assertFalse((REPO_ROOT / "_site" / "openalert" / "dist").exists(), "Private openalert/dist leaked into _site")
+            self.assertFalse((manual_dir / "openalert" / "dist").exists(), "Private openalert/dist leaked into _site/manual")
 
             # Verify exported OpenAPI 3.0.3 specs include concrete parameter & requestBody examples
             import json as _json
@@ -279,6 +297,14 @@ class RepositoryCoherenceTests(unittest.TestCase):
             self.assertGreaterEqual(view_count, 40, "Expected View-source GitHub links across all manual pages")
 
             html_defects: list[str] = []
+            site_anchors: dict[Path, set[str]] = {}
+            site_root = REPO_ROOT / "_site"
+            for site_html in sorted(site_root.rglob("*.html")):
+                id_parser = _IdAnchorParser()
+                id_parser.feed(site_html.read_text(encoding="utf-8"))
+                site_anchors[site_html.resolve()] = id_parser.anchors
+
+            broken_html_anchors: list[str] = []
             for html_file in sorted(manual_dir.rglob("*.html")):
                 m_art = re.search(
                     r'<article class="md-content__inner[^"]*">(.*?)</article>',
@@ -287,21 +313,50 @@ class RepositoryCoherenceTests(unittest.TestCase):
                 )
                 if not m_art:
                     continue
+                href_parser = _HrefParser()
+                href_parser.feed(m_art.group(1))
+                rel_h = html_file.relative_to(manual_dir)
+                for link in href_parser.links:
+                    if not link or link.startswith(("http://", "https://", "mailto:", "tel:", "javascript:", "data:")):
+                        continue
+                    if "#" not in link:
+                        continue
+                    file_part, raw_frag = link.split("#", 1)
+                    frag = unquote(raw_frag)
+                    if not frag:
+                        continue
+                    if not file_part:
+                        target_html = html_file.resolve()
+                    else:
+                        cand = (html_file.parent / file_part).resolve()
+                        if cand.is_dir() and (cand / "index.html").is_file():
+                            target_html = (cand / "index.html").resolve()
+                        else:
+                            target_html = cand
+                    if target_html not in site_anchors:
+                        broken_html_anchors.append(f"{rel_h} -> {link} (missing HTML target)")
+                    elif frag not in site_anchors[target_html]:
+                        broken_html_anchors.append(f"{rel_h} -> {link} (missing #{frag})")
+
                 clean = re.sub(r"<pre\b[^>]*>.*?</pre>", "", m_art.group(1), flags=re.DOTALL)
                 clean = re.sub(r"<code\b[^>]*>.*?</code>", "", clean, flags=re.DOTALL)
-                rel_h = html_file.relative_to(manual_dir)
                 for defect_name, pat in (
                     ("literal_fence", r"```"),
                     ("inline_star_bullet", r"(?:<p>|:\s+|\.\s+)\*\s+<strong>"),
                     ("inline_dash_bullet", r"(?:<p>|:\s+|</strong>)\s+-\s+<strong>"),
                     ("inline_numbered_item", r"(?:<p>|:\s+)\d+\.\s+<strong>"),
-                    ("raw_latex_cmd", r"\$\\[a-zA-Z]+"),
+                    ("raw_latex_cmd", r"\$[^$<\n]*\\[a-zA-Z]+"),
                     ("raw_github_alert", r"\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]"),
                     ("raw_checkbox", r"<li>\s*\[[ xX]\]\s"),
                 ):
                     if re.search(pat, clean):
                         html_defects.append(f"{rel_h}: {defect_name}")
             self.assertEqual(html_defects, [], "HTML formatting defects in _site/manual:\n  " + "\n  ".join(html_defects))
+            self.assertEqual(
+                broken_html_anchors,
+                [],
+                "Broken internal HTML #anchors in _site/manual:\n  " + "\n  ".join(broken_html_anchors),
+            )
 
     def test_openapi_specs_version_parity_and_zero_drift(self) -> None:
         """Ensure committed docs/assets/openapi/*.json match pyproject.toml version and export_openapi.py output."""
@@ -354,6 +409,45 @@ class RepositoryCoherenceTests(unittest.TestCase):
                 [],
                 f"Stale OpenAPI specs in docs/assets/openapi/ ({stale_files}); run 'task docs:build' or 'python3 deploy/pages/export_openapi.py' to refresh.",
             )
+
+    def test_private_openalert_dist_isolation_and_zero_pii_leaks(self) -> None:
+        dist_rel = "docs/openalert/" + "dist"
+        tracked_dist = subprocess.check_output(
+            ["git", "ls-files", dist_rel], cwd=REPO_ROOT, text=True
+        ).strip()
+        self.assertEqual(tracked_dist, "", f"Private {dist_rel} files must never be tracked: {tracked_dist}")
+
+        ign = subprocess.run(["git", "check-ignore", "-q", dist_rel], cwd=REPO_ROOT, check=False)
+        self.assertEqual(ign.returncode, 0, f"{dist_rel} must remain gitignored")
+
+        gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+        dockerignore_lines = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn(f"/{dist_rel}/", gitignore)
+        self.assertIn("docs", dockerignore_lines)
+
+        dist_token = dist_rel.encode("utf-8")
+        forbidden_tokens: tuple[tuple[str, bytes], ...] = (
+            ("private_phone_1", b"334" + b"9246425"),
+            ("private_phone_2", b"333" + b"9988776"),
+            ("ucs2_private_phone", b"002B00330039" + b"003300330034"),
+            ("private_lab_ip", b"192.168." + b"101."),
+            ("local_developer_home", b"/home/" + b"jcf"),
+        )
+
+        leaks: list[str] = []
+        tracked = subprocess.check_output(["git", "ls-files"], cwd=REPO_ROOT, text=True).splitlines()
+        for rel in tracked:
+            p = REPO_ROOT / rel
+            if not p.is_file():
+                continue
+            raw = p.read_bytes()
+            if rel != ".gitignore" and dist_token in raw:
+                leaks.append(f"{rel}: reference to private openalert dist path")
+            for label, tok in forbidden_tokens:
+                if tok in raw:
+                    leaks.append(f"{rel}: contains {label}")
+
+        self.assertEqual(leaks, [], "Privacy / PII leaks found in tracked files:\n  " + "\n  ".join(leaks))
 
 
 if __name__ == "__main__":

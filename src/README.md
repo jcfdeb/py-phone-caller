@@ -6,7 +6,7 @@ Welcome to the **py-phone-caller** microservices architecture—a production-rea
 
 ## 📐 Architecture Overview
 
-The `src/` directory contains **11 microservices** organized into a distributed, event-driven system. Each service is independently deployable via Docker, runs as a systemd service, and communicates through REST APIs and message queues.
+The `src/` directory contains **11 Python microservices**, the shared **`py-phone-caller-utils`** library (with the native **`sms_rust_backend`** crate), and the decentralized **`openalert` (`openalertd`)** Rust mesh router. Each service is independently deployable via Docker/Podman or runs as a systemd unit, communicating through REST APIs and Redis/Valkey message queues.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -174,18 +174,19 @@ HTTP service for managing contacts and on-call rotations used by call and recall
 ### Communication Services
 
 #### **caller_sms**
-> **SMS Gateway (Twilio & On-Premise)**
+> **SMS & RFC 3428 SIP `MESSAGE` Gateway (USB GSM, Twilio & Asterisk SIP)**
 
-HTTP service for sending SMS notifications. Supports Twilio and an on-premise USB modem backend powered by a **Rust engine**.
+HTTP service for sending and tracking SMS / SIP text notifications. Supports **Twilio**, an on-premise **USB GSM/LTE modem** backend powered by **`sms_rust_backend` (`rust_engine`)** using always-UCS-2 (`70` UTF-16 code units/segment), and **Asterisk PJSIP RFC 3428 SIP `MESSAGE`** (`sip_message`).
 
 - **Port:** `8085`
 - **Backends:**
-  - **Twilio**: Cloud-based SMS via API
-  - **On-Premise**: USB GSM modem (D-Link DWM-222 verified, or one like [this](https://www.amazon.it/dp/B09R4HXP41?ref=ppx_yo2ov_dt_b_fed_asin_title))
+  - **On-Premise (`on_premise`)**: USB GSM/LTE modems (SimTech SIM7600E-H, D-Link DWM-222 verified via persistent `/dev/serial/by-id/...` — see [`docs/hardware-and-field-kit-bom.md`](../docs/hardware-and-field-kit-bom.md))
+  - **Twilio (`twilio`)**: Cloud-based SMS via API
+  - **Asterisk SIP `MESSAGE` (`sip_message`)**: Zero-cost LAN/SIP softphone text delivery via Asterisk ARI (plus optional failover `sip_message_fallback`)
 - **Key Responsibilities:**
-  - Expose simple SMS API
-  - Send SMS via configured backend
-  - Handle async dispatch and retries
+  - Expose `/send_sms`, `/get_sms`, and `/sms/inbound` APIs
+  - Resolve `phone=oncall` with dual-channel `sms_phone_number` / `phone_number`
+  - Handle async dispatch, retries, and PostgreSQL audit persistence
 
 📄 [Learn more](caller_sms/README.md)
 
@@ -237,12 +238,28 @@ Flask web UI for managing calls, schedules, users, WebSocket events, and the add
 #### **celery_worker**
 > **Background Task Processor**
 
-Celery worker that processes scheduled calls and other background tasks from the Redis queue.
+Celery worker that processes scheduled calls and priority tasks from the Redis/Valkey queue (`telephony.p0`, `telephony.p2`, `telephony.dlq`, and `celery`).
 
 - **Key Responsibilities:**
-  - Process scheduled call tasks
-  - Execute background jobs
+  - Process scheduled call tasks with `call_flow` / `lang` propagation
+  - Execute background jobs and persist failures to `dead_letter_queue`
   - Integrate with `caller_register`, `asterisk_caller`, and `caller_scheduler`
+
+📄 [Learn more](celery_worker/README.md)
+
+---
+
+### Decentralized Mesh & Off-Grid Ingress
+
+#### **openalert (`openalertd`)**
+> **Rust Mesh Router, `/sos` Captive Portal & Nostr Bridge (`NIP-ALERT`)**
+
+Pure-Rust, zero-external-dependency daemon that bridges off-grid **LoRa 868/915 MHz RF**, **BitChat BLE Mesh** (`Noise_XX`), **`/sos` Wi-Fi Captive Portals** (offline SVG CAPTCHA + NIP-57 Lightning Zaps), GSM AT SMS, and **Nostr (`Kind 30000` & 0xChat NIP-17 E2EE C2)** directly into `caller_prometheus_webhook` or remote peer links.
+
+- **Port:** `8090` (REST/Dashboard/`/sos`), optional Embedded Micro-Relay `:8088` (move to `:8089` or disable if co-located with Asterisk ARI)
+- **Storage:** Embedded SQLite spool & SMS journal
+
+📄 [Learn more](openalert/README.md) · 📖 [OpenAlert Manual](../docs/openalert/README.md)
 
 ---
 
@@ -374,8 +391,8 @@ podman build -t localhost/asterisk_caller:1.2.0 -f src/asterisk_caller/Dockerfil
 ### Prerequisites
 - **Python**: 3.14.x, managed by `uv`
 - **uv**: For workspace dependency management and lockfile-based installs
-- **Rust**: 1.70+ (for SMS modem engine)
-- **Maturin**: For building Rust extensions
+- **Rust**: 1.85+ (for `sms_rust_backend` SMS modem engine and `openalertd`)
+- **Maturin**: For building the `sms_rust_backend` PyO3 extension (`task verify:build:sms-rust`)
 
 ### Install Dependencies
 
@@ -425,15 +442,19 @@ See **[`deploy/docs/03-docker-compose-deployment.md`](../deploy/docs/03-docker-c
 
 - **Credentials**: Never commit `.secrets.toml` to Git
 - **Vault**: Use Ansible Vault for production secrets
-- **Firewall**: Only expose necessary ports (5000, 8081-8087)
-- **HTTPS**: Use Caddy or nginx for SSL termination in production
-- **User Permissions**: Services run as unprivileged `py-phone-caller` user
+- **Firewall**: Only expose the reverse proxy / Edge Gateway (`:80` / `:443`, or `:5000` behind authentication on a trusted LAN); keep internal microservice ports (`8081`–`8087` and `8090`) bound strictly to loopback or isolated private networks
+- **HTTPS**: Use Caddy or APISIX/Apache for SSL termination in production
+- **User Permissions**: Services run as unprivileged `py-phone-caller` (and `openalert`) user
 
 ---
 
 ## 📚 Additional Resources
 
 - **Main Project README**: [`../README.md`](../README.md)
+- **Master Documentation Library**: [`../docs/README.md`](../docs/README.md)
+- **Architecture & Call Flows**: [`../docs/architecture-and-call-flows.md`](../docs/architecture-and-call-flows.md)
+- **Services & Endpoints Reference**: [`../docs/services-and-endpoints.md`](../docs/services-and-endpoints.md)
+- **Day-2 SRE Runbook & Watchdog**: [`../docs/sre-day2-operations-and-watchdog.md`](../docs/sre-day2-operations-and-watchdog.md)
 - **Deployment Documentation Hub**: [`../deploy/docs/README.md`](../deploy/docs/README.md)
 - **Ansible Deployment Guide**: [`../deploy/docs/02-ansible-deployment.md`](../deploy/docs/02-ansible-deployment.md)
 - **Docker Compose Guide**: [`../deploy/docs/03-docker-compose-deployment.md`](../deploy/docs/03-docker-compose-deployment.md)
@@ -465,8 +486,8 @@ curl -X POST http://localhost:8081/place_call \
     "message": "Test emergency alert"
   }'
 
-# Check call was registered
-curl http://localhost:8083/calls | jq
+# Check service health
+curl http://localhost:8083/health | jq
 ```
 
 ---

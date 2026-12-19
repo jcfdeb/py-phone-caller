@@ -4,7 +4,7 @@ This guide walks you step by step through installing **`py-phone-caller`** and *
 
 > [!NOTE]
 > **Live Cloud VM Qualification (`2026-11-10`)**
-> Qualified end-to-end on **Debian 13 (`trixie`) AMD64**, **Ubuntu 26.04.1 LTS (`resolute`) AMD64**, and **Rocky Linux 10.2 AMD64** (`SELinux Enforcing`) with zero APT/RPM/DNF warnings, offline wheel installation from `/opt/py-phone-caller/wheels`, and verified systemd startup against PostgreSQL and Redis/Valkey.
+> Qualified end-to-end on **Debian 13 (`trixie`) AMD64**, **Ubuntu 26.04.1 LTS (`resolute`) AMD64**, **Rocky Linux 10.2 AMD64**, and **AlmaLinux 10 AMD64** (`SELinux Enforcing`) with zero APT/RPM/DNF warnings, offline wheel installation from `/opt/py-phone-caller/wheels`, and verified systemd startup against PostgreSQL and Redis/Valkey.
 
 ---
 
@@ -97,10 +97,10 @@ sudo /usr/local/bin/uv pip install --python /opt/py-phone-caller/venv/bin/python
   --find-links /opt/py-phone-caller/wheels \
   "py-phone-caller[all]==1.2.0"
 
-# 4. Also install the native Rust SMS engine wheel if present in /opt/py-phone-caller/wheels
-if ls /opt/py-phone-caller/wheels/rust_sms_engine-*.whl >/dev/null 2>&1; then
+# 4. Also install the native Rust SMS engine wheel (`sms_rust_backend`, module `rust_engine`) if present in /opt/py-phone-caller/wheels
+if ls /opt/py-phone-caller/wheels/sms_rust_backend-*.whl >/dev/null 2>&1; then
   sudo /usr/local/bin/uv pip install --python /opt/py-phone-caller/venv/bin/python \
-    --no-deps /opt/py-phone-caller/wheels/rust_sms_engine-*.whl
+    --no-deps /opt/py-phone-caller/wheels/sms_rust_backend-*.whl
 fi
 
 # 5. Ensure ownership belongs to the py-phone-caller service user
@@ -138,26 +138,25 @@ ui_admin_password = "YOUR_ADMIN_PASSWORD"
 ```
 
 ### 2. Review `/etc/py-phone-caller/settings.toml`
-Ensure `[commons] asterisk_host`, `[database] db_host = "127.0.0.1"`, and `[queue] queue_host = "127.0.0.1"` match your environment:
+Ensure `[commons] asterisk_host`, `[database] db_host = "127.0.0.1"`, `[queue] queue_host = "127.0.0.1"`, and `[asterisk_call].call_flow_mode` (`"basic"` or `"advanced"`) match your environment (see **[01. Architecture & Configuration](01-architecture-and-prerequisites.md)**, **[Asterisk PBX Configuration Guide](../../docs/asterisk-pbx-configuration-guide.md)**, and **[FreePBX Setup Guide](../../docs/freepbx-asterisk-setup-guide.md)**):
 
 ```bash
 sudo nano /etc/py-phone-caller/settings.toml
 ```
 
 ### 3. Review `/etc/openalertd/openalertd.toml`
-The `openalertd` package installs `/etc/openalertd/openalertd.toml` (with ready-to-use profile templates under `/etc/openalertd/profiles/`). Verify these paths in `/etc/openalertd/openalertd.toml` for systemd operation:
+The `openalertd` package installs `/etc/openalertd/openalertd.toml` (with ready-to-use profile templates under `/etc/openalertd/profiles/`). Verify these paths in `/etc/openalertd/openalertd.toml` for systemd operation (full reference in **[OpenAlert Configuration Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)**):
 
 ```toml
 [storage]
 path = "/var/lib/openalertd/openalert.db"
 
-[identity]
-key_file = "/var/lib/openalertd/node_identity.key"
-
 [templates]
-dir = "/usr/share/openalertd/templates"
+template_dir = "/usr/share/openalertd/templates"
+
+[nostr.relay_server]
+bind_address = "127.0.0.1:8089"   # Avoid collision with Asterisk ARI on :8088 if co-located
 ```
-*(Remember: if Asterisk PBX is running on the same machine on port `8088`, change `[relay] listen = "0.0.0.0:8088"` in `/etc/openalertd/openalertd.toml` to `"127.0.0.1:8089"` or set `enabled = false`).*
 
 ---
 
@@ -197,3 +196,5 @@ dir = "/usr/share/openalertd/templates"
    curl -fsS http://127.0.0.1:5000/health && echo ""
    curl -fsS http://127.0.0.1:8090/api/v1/status && echo ""
    ```
+
+Proceed to **[10. End-to-End Installation Validation Checklist](10-end-to-end-installation-validation.md)** to run the 12-Gate verification suite, and see the **[Day-2 SRE Runbook & Self-Monitoring Rules](../../docs/sre-day2-operations-and-watchdog.md)** for Prometheus watchdog rules, backups, and secret rotation.

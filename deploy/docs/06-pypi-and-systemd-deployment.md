@@ -23,7 +23,7 @@ The `dist/pypi/` directory contains **13 publishable Python packages** (**1** um
 | `generate-audio` | `ppc-generate-audio` | `py-phone-caller run generate-audio` | `8082` | Multi-engine neural TTS synthesis service |
 | `caller-register` | `ppc-caller-register` | `py-phone-caller run caller-register` | `8083` | Call attempt & status registry + DB schema initializer |
 | `caller-prometheus-webhook` | `ppc-caller-prometheus-webhook` | `py-phone-caller run caller-prometheus-webhook` | `8084` | Prometheus Alertmanager & OpenAlert webhook receiver |
-| `caller-sms` | `ppc-caller-sms` | `py-phone-caller run caller-sms` | `8085` | Twilio and on-premise USB GSM modem SMS gateway |
+| `caller-sms` | `ppc-caller-sms` | `py-phone-caller run caller-sms` | `8085` | Always-UCS-2 USB GSM (`rust_engine`), RFC 3428 SIP `MESSAGE` (`sip_message`), and Twilio SMS gateway |
 | `caller-scheduler` | `ppc-caller-scheduler` | `py-phone-caller run caller-scheduler` | `8086` | Celery-backed scheduled call service |
 | `caller-address-book` | `ppc-caller-address-book` | `py-phone-caller run caller-address-book` | `8087` | Contact and on-call rotation management service |
 | `py-phone-caller-ui` | `ppc-ui` | `py-phone-caller run ui` | `5000` | Multilingual Flask management Web UI |
@@ -62,7 +62,7 @@ The `dist/pypi/` directory contains **13 publishable Python packages** (**1** um
    sudo chown -R py-phone-caller:py-phone-caller /opt/py-phone-caller
    ```
 
-3. **Verify the Unified CLI**:
+3. **Verify the Unified CLI** *(and optionally compile/install the native Rust GSM SMS extension `sms_rust_backend` via Maturin when using `caller_sms_carrier = "on_premise"`, see **[UV Workspace & Packaging Guide](../../docs/uv-migration-and-workspace-guide.md)**)*:
    ```bash
    /opt/py-phone-caller/venv/bin/py-phone-caller --version
    /opt/py-phone-caller/venv/bin/py-phone-caller list-services
@@ -72,7 +72,7 @@ The `dist/pypi/` directory contains **13 publishable Python packages** (**1** um
 
 ## Step 2: Configure `/etc/py-phone-caller/`
 
-Copy `src/config/settings.toml` into `/etc/py-phone-caller/settings.toml`, create `/etc/py-phone-caller/.secrets.toml` (see **[01. Architecture & Configuration](01-architecture-and-prerequisites.md)**), and point `/opt/py-phone-caller/py-phone-caller/config/py-phone-caller.env` to `/etc/py-phone-caller`:
+Copy `src/config/settings.toml` into `/etc/py-phone-caller/settings.toml`, create `/etc/py-phone-caller/.secrets.toml` (see **[01. Architecture & Configuration](01-architecture-and-prerequisites.md)**, **[Asterisk PBX Configuration Guide](../../docs/asterisk-pbx-configuration-guide.md)**, and **[Services & Endpoints Reference](../../docs/services-and-endpoints.md)**), and point `/opt/py-phone-caller/py-phone-caller/config/py-phone-caller.env` to `/etc/py-phone-caller`:
 
 ```bash
 sudo cp src/config/settings.toml /etc/py-phone-caller/settings.toml
@@ -116,3 +116,11 @@ sudo systemctl enable --now \
 
 ### Style B: Rootless Podman Container Systemd Units (`deploy/systemd/as-non-root-container/`)
 If you prefer to supervise rootless Podman containers via `systemd --user`, copy the templates from `deploy/systemd/as-non-root-container/` into `~/.config/systemd/user/` for your service account and enable `loginctl enable-linger <user>`.
+
+---
+
+## See Also
+
+- **[10. End-to-End Installation Validation Checklist](10-end-to-end-installation-validation.md)**
+- **[Day-2 SRE Runbook & Watchdog](../../docs/sre-day2-operations-and-watchdog.md)**
+- **[UV Workspace & Packaging Guide](../../docs/uv-migration-and-workspace-guide.md)**

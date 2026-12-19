@@ -2,6 +2,9 @@
 
 py-phone-caller provides a secure operator UI for scheduling calls, managing on-call coverage, and inspecting PBX events. This tour walks the end-to-end workflow from login to acknowledgment.
 
+> [!NOTE]
+> **Added in `v1.0.1`–`v1.2.0`:** The live Web Console also includes **7-language `Flask-Babel` internationalization** (`en`, `es`, `de`, `fr`, `it` + RTL `ar`, `he`), browser **TTS Audio Preview**, **`Call Flow Mode` (`basic` vs `advanced`)** controls on Home & Schedule Call, **`Advanced`** and amber **`Escalated`** badges + bulk ACK & **Incident Audit Reports** in Managed Calls, **Dual-Channel Address Book** (`phone_number` + `sms_phone_number`) with non-blocking **Shared-Phone Warnings** (`GET /address_book/api/check_phone`) & `Shared` badges, **Managed SMS & SIP `MESSAGE`** history, and **Keycloak OIDC SSO**.
+
 <a id="feature-tiles"></a>
 ## &#9635; Feature Tiles [&#9733;](#feature-tiles)
 
@@ -158,7 +161,7 @@ External systems can trigger calls via HTTP. Alertmanager is shown below.
 Note: example of HTTP **POST** request from the Alertmanager
 
 ```http
-POST http://py-phond-caller.lan:8084/call_only
+POST http://py-phone-caller.lan:8084/call_only
 Content-Type: application/json
 
 {
@@ -213,3 +216,12 @@ Alert-driven call completed and acknowledged.
 <a id="wrap-up"></a>
 ## &#10004; Wrap-up [&#9733;](#wrap-up)
 py-phone-caller keeps the critical path tight: schedule or trigger a call, monitor execution, and confirm acknowledgment, with PBX-level telemetry on demand.
+
+---
+
+## See Also
+
+- **[5-Minute Local Quickstart](../quickstart-5-minutes.md)** · **[Architecture & Call Flows](../architecture-and-call-flows.md)**
+- **[Services & Endpoints Reference](../services-and-endpoints.md)** · **[Interactive OpenAPI 3.0 Explorer](../api-explorer.md)**
+- **[Prometheus Alertmanager Webhook Guide](../../src/caller_prometheus_webhook/README.md)** · **[Enterprise Gateway & Keycloak IAM Guide](../ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)**
+- **[Centralized Deployment Hub](../../deploy/docs/README.md)**

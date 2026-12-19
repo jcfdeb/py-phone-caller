@@ -99,11 +99,11 @@ staging configuration or touching `systemd`.
 
 ## Recorded physical hardware qualification (`2026-11-19`)
 
-All five hardware qualification gates passed on a physical **Orange Pi 5 Plus
+All seven hardware qualification gates passed on a physical **Orange Pi 5 Plus
 (RK3588, 8 cores, 7.7 GiB RAM, Fanxiang S501Q 512 GB NVMe, Armbian 26.11.3 /
 Ubuntu 26.04 LTS `aarch64`, kernel `6.1.115-vendor-rk35xx`, `systemd 259`,
 `cgroup2fs`)** — see [`docs/support-matrix.md`](support-matrix.md) for full
-hashes and command evidence:
+hashes and command evidence (and [`docs/hardware-and-field-kit-bom.md`](../../../docs/hardware-and-field-kit-bom.md) for verified GSM/LoRa/BLE hardware BOM & udev rules):
 
 1. **Native ARM64 builds verified:** `openalertd v1.0.0` (`aarch64-unknown-linux-gnu`,
    Rust `1.99.1`, `1m 19s`, peak `50.8°C`), full `uv sync --frozen --all-packages --no-dev`

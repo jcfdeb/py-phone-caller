@@ -1,5 +1,8 @@
 # 💻 VirtualBox Lab Setup for py-phone-caller
 
+> [!WARNING]
+> **Archived / Historical Document:** This legacy two-VM VirtualBox lab guide is out of scope and preserved for historical traceability only. For current **`v1.2.0`** local labs, Compose stacks, and FreePBX integration, see **[Documentation Home](../README.md)**, **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**, **[5-Minute Local Quickstart](../quickstart-5-minutes.md)**, **[Docker Compose Deployment](../../deploy/docs/03-docker-compose-deployment.md)**, and **[FreePBX Setup Guide](../freepbx-asterisk-setup-guide.md)**.
+
 This guide explains how to configure a two-virtual-machine lab environment in **VirtualBox** for testing **py-phone-caller** alongside **Asterisk / FreePBX**.
 
 ---

@@ -17,14 +17,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Closes the escalating responder's current call row (`cycle_done=true`, `escalated=true`, `escalated_to`) and asynchronously dispatches a brand-new `times_to_dial` retry cycle for the next available on-call contact via `asterisk_caller`, preventing multi-phone ping-pong loops while supporting multi-contact schedules sharing a phone number.
   - Added Piccolo ORM PostgreSQL migration `2026-12-13T14:00:00` (`calls.{call_flow,escalated,escalated_to}`, `scheduled_calls.call_flow`, and B-tree index `idx_address_book_phone_number`).
 - **Indexed Shared-Phone Detection & Web UI Upgrades**:
-  - Added $O(\log N)$ `GET /contact_check_phone` on `caller_address_book` + BFF proxy `GET /address_book/api/check_phone` with non-blocking modal warnings, post-save `duplicate_phone_warning` toasts, and `Shared` contact badges in the Address Book.
+  - Added `O(log N)` `GET /contact_check_phone` on `caller_address_book` + BFF proxy `GET /address_book/api/check_phone` with non-blocking modal warnings, post-save `duplicate_phone_warning` toasts, and `Shared` contact badges in the Address Book.
   - Added `Call Flow Mode` controls on Home & Schedule Call, `Advanced` and amber `Escalated` badges in Managed Calls & Incident Audit Report, and `-infinity` sentinel timestamp filtering (`< year 2000` → `-`).
 - **Silero Neural TTS Number Normalization**:
   - Added `normalize_numbers_for_silero()` (`num2words` with digit-by-digit fallback for integers, decimals, and dotted IPv4/version tokens) in `src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_voices/silero_tts.py` so offline Silero V3 synthesis speaks numbers clearly.
 
 ### Fixed & Changed
 - **Rust Cleanliness & Supply-Chain Security**: Removed unused `anyhow` from `src/openalert/Cargo.toml`, resolved all 15 `cargo clippy -- -D warnings` diagnostics in `sms_rust_backend/src/lib.rs`, added `sms_rust_backend` clippy + unit checks to `Taskfile.yml` (`sec:sast:rust`, `verify:rust`), upgraded `serde_json` (`1.0.157`), `snow` (`0.9.7`), `serde`/`serde_core`/`serde_derive` (`1.0.230`), and `pin-project-lite` (`0.2.19`) across Rust lockfiles, and recorded a time-boxed policy entry for upstream-pinned `RUSTSEC-2026-0620` (mitigated on stable `rustc`).
-- **Test Harness & Documentation Coherence**: Normalized `1.2.0` service catalogs, container defaults, active deployment guides, `docs/services-and-endpoints.md`, OpenAPI 3.0.3 specs, and portable Ansible gateway provisioning test shims (`deploy/ansible/tests/test_python_roles.py` and `tests/test_python_roles.py`).
+- **Test Harness & Documentation Coherence**: Normalized `1.2.0` service catalogs, container defaults, active deployment guides, `docs/services-and-endpoints.md`, OpenAPI 3.0.3 specs (`126` operations across `9` services), and portable Ansible gateway provisioning test shims (`deploy/ansible/tests/test_python_roles.py` and `tests/test_python_roles.py`).
 
 ---
 
@@ -45,7 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Emergency `/sos` Web & Wi-Fi Captive Portal (`OpenAlert-SOS`) with offline HMAC-SHA256 distorted SVG CAPTCHA, one-tap GPS coordinates, and optional NIP-57 Lightning Zap receipt verifier (`Kind 9735`).
   - Embedded Nostr tactical micro-relay (`:8088`, native TLS `wss://` support), `NIP-ALERT` (`Kind 30000` with `XChaCha20-Poly1305` group encryption), and 0xChat NIP-17/59/44 encrypted C2 & thread-aware ACK.
 - **Dual-Channel Contact Routing & Always-UCS-2 GSM SMS**:
-  - Separate voice (`phone_number`) and cellular (`sms_phone_number`) fields in Address Book, `phone=oncall` dynamic resolution, RFC 3428 SIP `MESSAGE` (`asterisk_sip`) delivery/failover, and ready-to-use local SIP Extension `1000` provisioning in Ansible.
+  - Separate voice (`phone_number`) and cellular (`sms_phone_number`) fields in Address Book, `phone=oncall` dynamic resolution, RFC 3428 SIP `MESSAGE` (`sip_message`, alias `asterisk_sip`) delivery/failover, and ready-to-use local SIP Extension `1000` provisioning in Ansible.
   - Always-UCS-2 16-bit Unicode encoding with 70 UTF-16 code-unit multipart splitting across both `rust_engine` and `openalertd` USB GSM modem drivers.
 - **Hybrid GitHub Pages & Documentation Portal**:
   - Automated `.github/workflows/pages.yml` publishing unified product showcase pages (`/`, `/openalert/`) and a searchable MkDocs Material documentation manual (`/manual/`) covering both `docs/` and `deploy/docs/`.

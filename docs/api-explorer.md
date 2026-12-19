@@ -1,6 +1,9 @@
 # Interactive Multi-Service OpenAPI 3.0 Explorer
 
-Explore every HTTP endpoint across all **8 `py-phone-caller` services** and **`openalertd` (`OpenAlert`)** in one place. Specifications and request/response payload examples are extracted directly from the `v1.2.0` source tree at build time, work **100% offline / air-gapped** with zero external CDNs, and include parameter tables, JSON/form payload previews, **`curl` command generation**, and downloadable **OpenAPI 3.0.3 JSON** schemas.
+Explore all **`126` HTTP operations across `9` services** (all **8 `py-phone-caller` HTTP services** plus **`openalertd` / `OpenAlert`**) in one place. Specifications and request/response payload examples are extracted directly from the `v1.2.0` source tree at build time, work **100% offline / air-gapped** with zero external CDNs, and include parameter tables, JSON/form payload previews, **`curl` command generation**, and downloadable **OpenAPI 3.0.3 JSON** schemas.
+
+> [!TIP]
+> **Related Guides:** See **[Services & Endpoints Reference](services-and-endpoints.md)** for full architectural tables and TOML keys, **[Architecture & Call Flows](architecture-and-call-flows.md)** for end-to-end sequences, **[Enterprise Gateway & Keycloak IAM Guide](ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)** for APISIX `/api/v1/*` routing & OAuth2 Bearer setup, **[OpenAlert Architecture Overview](openalert/README.md)** for `openalertd` internals, **[Enterprise Gateway & Observability (`07`)](../deploy/docs/07-enterprise-gateway-and-observability.md)**, and **[12-Gate End-to-End Validation (`10`)](../deploy/docs/10-end-to-end-installation-validation.md)** (Gate 9.3).
 
 <style>
   .oas-shell {
@@ -213,7 +216,7 @@ Explore every HTTP endpoint across all **8 `py-phone-caller` services** and **`o
   </div>
   <div class="oas-pills" id="oas-service-pills"></div>
   <div class="oas-controls">
-    <input class="oas-search" id="oas-search-input" type="search" placeholder="Filter by path, parameter, keyword, or service (e.g. /sos, call_only, on_call, dtmf, sms, audio)…">
+    <input class="oas-search" id="oas-search-input" type="search" placeholder="Filter by path, parameter, keyword, or service (e.g. /sos, call_only, escalate, check_phone, on_call, dtmf, sms, audio)…">
     <select class="oas-method-select" id="oas-method-filter" aria-label="Filter by HTTP method">
       <option value="ALL">All Methods</option>
       <option value="GET">GET</option>

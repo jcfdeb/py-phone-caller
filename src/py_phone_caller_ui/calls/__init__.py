@@ -346,7 +346,7 @@ async def proxy_acknowledge():
                 timeout=5,
             )
         except Exception as exc:
-            if CALL_REGISTER_HOST in ("192.168.101.17", "192.168.101.111"):
+            if CALL_REGISTER_HOST not in ("127.0.0.1", "localhost", "::1"):
                 try:
                     fallback_url = f"{CALL_REGISTER_HTTP_SCHEME}://127.0.0.1:{CALL_REGISTER_PORT}/{CALL_REGISTER_APP_ROUTE_ACKNOWLEDGE}"
                     response = requests.get(
@@ -392,7 +392,7 @@ async def api_bulk_acknowledge():
             try:
                 resp = requests.get(f"{CALL_REGISTER_ENDPOINT}?asterisk_chan={chan}", timeout=3)
             except Exception as exc:
-                if CALL_REGISTER_HOST in ("192.168.101.17", "192.168.101.111"):
+                if CALL_REGISTER_HOST not in ("127.0.0.1", "localhost", "::1"):
                     try:
                         fallback_url = f"{CALL_REGISTER_HTTP_SCHEME}://127.0.0.1:{CALL_REGISTER_PORT}/{CALL_REGISTER_APP_ROUTE_ACKNOWLEDGE}?asterisk_chan={chan}"
                         resp = requests.get(fallback_url, timeout=3)

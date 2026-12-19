@@ -1,6 +1,9 @@
 # 🔌 py-phone-caller Services & Endpoints Reference
 
-This document is the authoritative API and microservices reference for **py-phone-caller** (and its optional **OpenAlert `openalertd`** mesh bridge). Every route below matches the default configuration in [`src/config/settings.toml`](../src/config/settings.toml) and each service's `routes.py`.
+This document is the authoritative API and microservices reference for **py-phone-caller** and **OpenAlert (`openalertd`)**. Every route below matches the default configuration in [`src/config/settings.toml`](../src/config/settings.toml) and each service's `routes.py`.
+
+> [!TIP]
+> **Quick Companions:** Try requests interactively in the **[OpenAPI 3.0 Explorer (`126` Operations)](api-explorer.md)**, trace end-to-end sequences in **[Architecture & Call Flows](architecture-and-call-flows.md)**, or review topology prerequisites in **[Deployment Hub (`01`)](../deploy/docs/01-architecture-and-prerequisites.md)** and **[12-Gate Validation (`10`)](../deploy/docs/10-end-to-end-installation-validation.md)**.
 
 ---
 
@@ -36,7 +39,7 @@ This document is the authoritative API and microservices reference for **py-phon
 | **`generate_audio`** | `8082` | HTTP (aiohttp) | Strategy-pattern multi-engine TTS synthesis (Kokoro, Silero, Piper, MMS, Polly, gTTS) |
 | **`caller_register`** | `8083` | HTTP (aiohttp) | Central call registry, DTMF state tracker, and Piccolo ORM migrations |
 | **`caller_prometheus_webhook`** | `8084` | HTTP (aiohttp) | Alertmanager & OpenAlert webhook receiver with M2M JWT auth & coalescing |
-| **`caller_sms`** | `8085` | HTTP (aiohttp) | Dual-channel SMS & RFC 3428 SIP `MESSAGE` gateway (`on_premise`, `asterisk_sip`, `twilio`) |
+| **`caller_sms`** | `8085` | HTTP (aiohttp) | Dual-channel SMS & RFC 3428 SIP `MESSAGE` gateway (`on_premise`, `sip_message`, `twilio`) |
 | **`caller_scheduler`** | `8086` | HTTP (aiohttp) | Delayed call scheduling via Celery and Redis |
 | **`caller_address_book`** | `8087` | HTTP (aiohttp) | Dual-channel contact directory (`phone_number` + `sms_phone_number`), on-call rotation, CSV tools |
 | **`py_phone_caller_ui`** | `5000` | HTTP (Flask/Gunicorn) | Multilingual (Flask-Babel RTL) web console, dashboard, diagnostics, OIDC/local auth |
@@ -128,6 +131,8 @@ Plays a generated audio WAV file to an active Asterisk channel.
 
 ---
 
+- `POST /call_to_queue` / `POST /place_call` integrate with **[Asterisk PBX Configuration & Examples](asterisk-pbx-configuration-guide.md)**, **[Nagios](../assets/scripts/nagios/README.md)**, and **[Zabbix](../assets/scripts/zabbix/README.md)**.
+
 ### 3.2 `generate_audio` (Port 8082)
 
 Synthesizes Asterisk-compliant 16-bit mono 8000 Hz WAV audio files from text messages using a Strategy-pattern architecture across 6 TTS engines with dynamic on-disk model discovery and cross-engine fallback.
@@ -142,7 +147,7 @@ Asynchronously triggers audio generation for a message or returns cached status 
   - `engine` (string, optional): Explicit TTS engine override (`kokoro_tts`, `silero_tts`, `piper_tts`, `facebook_mms`, `aws_polly`, `google_gtts`).
 - **Supported TTS Engines**:
   - `kokoro_tts`: Offline neural voice synthesis (Kokoro-82M v1.0).
-  - `silero_tts`: Compact offline PyTorch V3 neural synthesis (~50 MB/model; English, Spanish, German, French, Russian, Indic).
+  - `silero_tts`: Compact offline PyTorch V3 neural synthesis (~50 MB/model; English, Spanish, German, French, Russian, Indic) with `v1.2.0` **`num2words` number, decimal & dotted IPv4 normalization** (`normalize_numbers_for_silero()`).
   - `piper_tts`: Ultra-fast offline ONNX neural synthesis (validated on x86_64 and ARM64 RK3588).
   - `facebook_mms`: Offline PyTorch VITS architecture supporting 1,000+ languages.
   - `aws_polly`: Cloud-managed Amazon Polly synthesis.
@@ -248,7 +253,7 @@ Setting `prometheus_webhook_receivers = ["oncall"]` dynamically resolves targets
 
 Dual-channel SMS and RFC 3428 SIP `MESSAGE` gateway service supporting three carriers:
 1. **`on_premise`**: Native Rust PyO3 serial modem engine (`rust_engine`) with SQLite queue (`/tmp/sms.db`), round-robin/failover multi-modem support, **always-UCS-2 UTF-8 encoding**, and **70 UTF-16 code-unit multipart chunking** (preserving emojis and accented/special characters cleanly).
-2. **`asterisk_sip`**: Direct RFC 3428 SIP `MESSAGE` delivery via Asterisk ARI (`endpoints/sendMessage`) for 4–6 digit local SIP extensions (e.g. `1000`) or `sip:`/`pjsip:` URIs—also acts as automatic failover when GSM delivery fails or no cellular `sms_phone_number` is set.
+2. **`sip_message`** *(legacy alias `asterisk_sip` also accepted)*: Direct RFC 3428 SIP `MESSAGE` delivery via Asterisk ARI (`endpoints/sendMessage`) for 4–6 digit local SIP extensions (e.g. `1000`) or `sip:`/`pjsip:` URIs—also acts as automatic failover (`sip_message_fallback`) when GSM delivery fails or no cellular `sms_phone_number` is set.
 3. **`twilio`**: Cloud SMS via Twilio REST API (can also act as optional `sms_saas_fallback = true`).
 
 #### `POST /send_sms`
@@ -338,7 +343,7 @@ Returns all currently active on-call contacts sorted by ascending shift priority
 - **Response (`200 OK`)**: `{"contacts": [...], "count": 2}` (or `{"contacts": [], "count": 0}` if no contacts are currently active).
 
 #### `GET /contact_check_phone`
-Performs an $O(\log N)$ indexed check (`idx_address_book_phone_number`) to detect whether a phone number is already assigned to another contact (`caller_address_book_route_check_phone = "contact_check_phone"`).
+Performs an `O(log N)` indexed check (`idx_address_book_phone_number`) to detect whether a phone number is already assigned to another contact (`caller_address_book_route_check_phone = "contact_check_phone"`).
 - **Query Parameters**:
   - `phone` (string, required): Phone number or SIP extension to check.
   - `exclude_id` (string, optional): Contact UUID to exclude when editing an existing contact.
@@ -420,9 +425,16 @@ Native Rust decentralized field alerting daemon ([`docs/openalert/README.md`](op
 
 ### 3.13 `apache_apisix` (Port 9080 / 9443, Dashboard 9001)
 
-Cloud-native API Gateway acting as the single ingress entry point behind the edge TLS reverse proxy:
+Cloud-native API Gateway acting as the single ingress entry point behind the edge TLS reverse proxy (see **[Enterprise Gateway & Keycloak IAM Guide](ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)**):
 - `/realms/*`, `/resources/*`, `/admin/*`: Proxied to Keycloak (`127.0.0.1:8180`).
-- `/api/v1/*`: Proxied to backend microservices (e.g. `/api/v1/alerts/*` → `caller_prometheus_webhook` `:8084`, `/api/v1/telephony/*` → `asterisk_caller` `:8081`, `/api/v1/sms/*` → `caller_sms` `:8085`).
+- `/api/docs*`: Proxied to `py_phone_caller_ui` (`127.0.0.1:5000`).
+- `/api/v1/telephony/*` → `asterisk_caller` (`:8081`, rate-limited)
+- `/api/v1/audio/*` → `generate_audio` (`:8082`)
+- `/api/v1/registry/*` → `caller_register` (`:8083`, including `GET/POST /api/v1/registry/escalate`)
+- `/api/v1/alerts/*` → `caller_prometheus_webhook` (`:8084`, rate-limited; see **[Alertmanager Guide](../src/caller_prometheus_webhook/README.md)**)
+- `/api/v1/sms/*` → `caller_sms` (`:8085`)
+- `/api/v1/schedules/*` → `caller_scheduler` (`:8086`)
+- `/api/v1/contacts/*` → `caller_address_book` (`:8087`, including `/contacts_on_call` & `/contact_check_phone`)
 - `/*`: Proxied to `py_phone_caller_ui` (`127.0.0.1:5000`).
 - **APISIX Dashboard**: Port `9001` (authenticated Manager API).
 
@@ -443,7 +455,7 @@ Enterprise Identity and Access Management (IAM) provider:
 
 The workspace shared library provides:
 - **`config.py`**: Dynaconf configuration loaders supporting TOML files and `DYNACONF_*` environment variable overrides.
-- **`telemetry.py`**: Standardized OpenTelemetry tracing, `/metrics` scrapers, and `/health`/`/healthz`/`/live` probes.
+- **`telemetry.py`**: Standardized OpenTelemetry tracing, `/metrics` scrapers, and `/health`/`/healthz`/`/live` probes (see **[OpenTelemetry Guide](opentelemetry-guide.md)**).
 - **`redis_lock.py`**: Distributed Redis locks (`call_mutex`) for multi-instance HA safety.
 - **`event_bus.py`**: Asynchronous internal event publishing (`sms_dispatched`, call lifecycle events).
 - **`py_phone_caller_db`**: Piccolo ORM models and async query helpers (`db_call.py`, `db_address_book.py`, `db_sms.py`, `db_user.py`, `db_asterisk_recaller.py`).
@@ -456,10 +468,10 @@ The workspace shared library provides:
 
 ## 5. Database Models & Schemas (Piccolo ORM)
 
-All tables live in PostgreSQL (`src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_db/py_phone_caller_piccolo_app/tables.py`):
+All **7 tables** live in PostgreSQL (`src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_db/py_phone_caller_piccolo_app/tables.py`, including `v1.2.0` migration `2026-12-13T14:00:00`):
 - **`calls`**: Audit trail of originated calls (`phone`, `message`, `asterisk_chan`, `msg_chk_sum`, `times_to_dial`, `dialed_times`, `first_dial`, `last_dial`, `heard_at`, `acknowledge_at`, `cycle_done`, `oncall`, `backup_callee`, `lang`, `call_flow`, `escalated`, `escalated_to`).
 - **`sms`**: Outbound & inbound SMS / SIP `MESSAGE` audit log (`phone`, `message`, `carrier`, `status`, `created_at`, `error`).
-- **`address_book`**: Contact registry with dual-channel fields (`phone_number`, `sms_phone_number`), `on_call_availability` (JSONB schedule windows & priorities), `enabled`, and `annotations`.
+- **`address_book`**: Contact registry with dual-channel fields (`phone_number` backed by B-tree index `idx_address_book_phone_number`, `sms_phone_number`), `on_call_availability` (JSONB schedule windows & priorities), `enabled`, and `annotations`.
 - **`scheduled_calls`**: Future call reservations (`phone`, `message`, `call_chk_sum`, `inserted_at`, `scheduled_at`, `lang`, `call_flow`).
 - **`asterisk_ws_events`**: Raw Asterisk Stasis WebSocket event log (`asterisk_chan`, `event_type`, `json_data` JSONB).
 - **`users`**: Local Web UI operator credentials (`given_name`, `email`, password hash, `is_active`, `created_on`, `last_login`, `annotations`).

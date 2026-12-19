@@ -20,6 +20,8 @@ This guide walks through deploying the complete **16-service all-in-one alerting
 | **Ansible Target Python** | System Python `3.11+` (`python3` in `/usr/bin/python3`) | Used by Ansible modules; `py-phone-caller` itself uses pinned standalone Python `3.14.5` via `uv` |
 | **USB Modems / Radio** | Persistent `/dev/serial/by-id/usb-...` symlinks | Never bind `/dev/ttyUSB0` or `/dev/ttyACM0`, which can renumber across reboots |
 
+See **[Hardware & Sovereign Field-Kit BOM Guide](../../docs/hardware-and-field-kit-bom.md)** for tested USB GSM modems, LoRa radios, and SBC hardware, and **[OpenAlert Architecture](../../docs/openalert/README.md)** / **[OpenAlert Configuration Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)** for `openalertd` mesh settings.
+
 ### Armbian `/var/log` (`zram1`) Production Advisory
 
 Armbian images enable `armbian-ramlog` by default, which mounts a **50 MB compressed RAM filesystem** (`/dev/zram1`) on `/var/log` (`SIZE=50M` in `/etc/default/armbian-ramlog`). On an NVMe-backed long-running appliance running 16 services plus Asterisk and PostgreSQL logs, 50 MB can fill quickly.
@@ -70,13 +72,13 @@ cd /path/to/py-phone-caller
 ./src/openalert/packaging/build_release_bundle.sh \
   --target aarch64-unknown-linux-gnu \
   --toolchain 1.99.1 \
-  --output-dir src/openalert/dist
+  --output-dir dist
 ```
 
 On an Orange Pi 5 Plus (RK3588, 8 cores), the full release build and link completes in roughly **~1m 20s** and produces:
 
-- `src/openalert/dist/openalertd-v1.2.0-linux-aarch64.tar.gz` (~12 MB)
-- `src/openalert/dist/openalertd-v1.2.0-linux-aarch64.tar.gz.sha256`
+- `dist/openalertd-v1.2.0-linux-aarch64.tar.gz` (~12 MB)
+- `dist/openalertd-v1.2.0-linux-aarch64.tar.gz.sha256`
 
 Copy both files back to your Ansible controller and record the SHA-256 digest (`sha256sum openalertd-v1.2.0-linux-aarch64.tar.gz`) for `openalert_release.sha256`.
 
@@ -127,6 +129,8 @@ all:
         asterisk_http_bindaddr: "127.0.0.1"
         asterisk_sip_bindaddr: "127.0.0.1:5060"
         asterisk_sip_trunk_enabled: false
+        asterisk_call_flow_mode: "basic"
+        asterisk_call_flow_max_repeats: 3
         local_sip: false
         local_iax: false
 
@@ -212,7 +216,7 @@ all:
 
         # 8. Verified ARM64 OpenAlert release bundle & loopback hub instance
         openalert_release:
-          source: /abs/path/to/src/openalert/dist/openalertd-v1.2.0-linux-aarch64.tar.gz
+          source: /abs/path/to/dist/openalertd-v1.2.0-linux-aarch64.tar.gz
           sha256: "REPLACE_WITH_YOUR_BUILT_ARM64_TARBALL_SHA256"
         openalert_instances:
           hub:
@@ -392,6 +396,8 @@ ansible-playbook -i ~/ppc-opi5-inventory/hosts-airgapped.yml deploy/ansible/site
 
 ## 5. USB GSM Modem Setup (`caller_sms` + `rust_engine` — SIM7600E-H)
 
+*(See also **[Hardware & Sovereign Field-Kit BOM Guide](../../docs/hardware-and-field-kit-bom.md)** for full USB modem, LoRa 868/915 MHz, and BLE adapter udev rules.)*
+
 When using `caller_sms_carrier: on_premise` with a USB LTE/GSM modem (such as the **SimTech SIM7600E-H**, USB ID `1e0e:9001`):
 
 1. **Identify the persistent AT port** (never use `/dev/ttyUSB*`):
@@ -425,7 +431,7 @@ When using `caller_sms_carrier: on_premise` with a USB LTE/GSM modem (such as th
 Before connecting a production SIP trunk, you can validate the complete voice pipeline (`asterisk_caller` → Asterisk 22 ARI/Stasis → `asterisk_ws_monitor` → offline `generate_audio` Piper TTS → RTP playback → `caller_register` `/heard` & `/ack` callbacks) on your local LAN with any SIP softphone (such as **Linphone**):
 
 1. **Provision local PJSIP extension `1000` via Ansible** (on a trusted management/test VLAN) by setting `asterisk_sip_bindaddr: "0.0.0.0:5060"` (or your LAN IP `:5060`) and `asterisk_sip_exten_1000_enabled: true` in your inventory (or via `-e '{"asterisk_sip_exten_1000_enabled": true}'`). The `asterisk_py_phone_caller` role automatically generates a 24-character random password (persisted in `/etc/asterisk/pjsip_py_phone_caller.conf` for `changed=0` idempotency across reruns), configures `allow=ulaw,alaw,gsm,g722`, `dtmf_mode=auto`, `rewrite_contact=yes`, `rtp_symmetric=yes`, `force_rport=yes`, `direct_media=no`, `max_contacts=1`, `remove_existing=yes`, and `qualify_frequency=0` (so mobile/VPN softphones are never falsely marked `Unavail`), verifies Asterisk loaded `Endpoint: 1000`, and prints the username/password in the Ansible execution log. Restart `asterisk` once if you changed `asterisk_sip_bindaddr`.
-2. **Set `asterisk_chan_type` for local extensions**: in `settings.toml` (or inventory `py_phone_caller_config.asterisk_caller.asterisk_chan_type`), use `"PJSIP"` when dialing a local PJSIP endpoint (`PJSIP/1000`), or `"PJSIP/<trunk-name>"` when dialing external numbers through a configured SIP trunk (`PJSIP/<number>@<trunk-name>`).
+2. **Set `asterisk_chan_type` for local extensions**: in `settings.toml` (or inventory `py_phone_caller_config.asterisk_call.asterisk_chan_type`), use `"PJSIP"` when dialing a local PJSIP endpoint (`PJSIP/1000`), or `"PJSIP/<trunk-name>"` when dialing external numbers through a configured SIP trunk (`PJSIP/<number>@<trunk-name>`). See **[5-Minute Local Quickstart](../../docs/quickstart-5-minutes.md)** and **[Asterisk PBX Configuration & Examples](../../docs/asterisk-pbx-configuration-guide.md)**.
 3. **Register your softphone** to `<appliance-ip>:5060` (UDP, extension `1000`, using the password reported by Ansible) and verify registration:
    ```bash
    sudo asterisk -rx "pjsip show endpoints"
@@ -437,6 +443,10 @@ Before connecting a production SIP trunk, you can validate the complete voice pi
      -H 'Content-Type: application/json' \
      -d '{"phone":"1000","lang":"en_US","message":"Hello from your air-gapped appliance! Press four to acknowledge this alert."}'
    ```
+
+   > [!TIP]
+   > **Testing `v1.2.0` Dual-Mode Escalation & RFC 3428 SIP `MESSAGE` Locally**: Passing `"call_flow":"advanced"` in `POST /place_call` activates the interactive DTMF menu (`4` = acknowledge, `5` = repeat alert message, `6` = escalate live to the next on-call responder, persisting `call_flow`, `escalated`, and `escalated_to` in `calls`). Extension `1000` also receives RFC 3428 SIP `MESSAGE` text alerts via `POST http://127.0.0.1:8085/send_sms` when `caller_sms_carrier = "sip_message"`.
+
 5. **Confirm end-to-end persistence in PostgreSQL**:
    ```bash
    sudo -u postgres psql -d py_phone_caller -x -c \
@@ -455,7 +465,7 @@ The table below records real measurements captured on an **Orange Pi 5 Plus (RK3
 | **Unchanged `site.yml` Rerun** | `ok=225 changed=0 failed=0` (16/16 identical timestamps) | `ok=259 changed=0 failed=0` (16/16 identical timestamps) |
 | **`verify.yml` Read-Only Probe** | `ok=11 changed=0 failed=0` (11 units, 7 APIs, UI `200`, Caddy `200`) | `ok=11 changed=0 failed=0` (11 units, 7 APIs, UI `200`, Caddy `200`) |
 | **System RAM Used (Steady State / Post-Reboot)** | `2.5 GiB / 7.7 GiB` (`5.2 GiB` available) | `2.1 GiB / 7.7 GiB` (`5.6 GiB` available, `0 B` swap after reboot) |
-| **`openalertd v1.1.0` (`arm64`) RSS** | `3.3 MiB` (`MemoryHigh=100M`, `MemoryMax=256M`) | `5.6 MiB` (`MemoryHigh=100M`, `MemoryMax=256M`) |
+| **`openalertd` (`arm64`) RSS** *(v1.1.0 baseline)* | `3.3 MiB` (`MemoryHigh=100M`, `MemoryMax=256M`) | `5.6 MiB` (`MemoryHigh=100M`, `MemoryMax=256M`) |
 | **`generate_audio` / `ui` / `celery_worker` RSS** | `566 MiB` / `172 MiB` / `148 MiB` | Within configured cgroup v2 bounds (`4G` / `1G` / `2G`) |
 | **Piper TTS (`en_US.onnx`, `num_of_cpus=2`) Cold / Warm** | `7,438 ms` / `6,223 ms` (16-bit 8 kHz mono WAV) | `7,642 ms` (`86,828 B`) / `6,372 ms` (`51,756 B`) from offline bundle |
 | **Live USB GSM SMS (`SIMCOM_SIM7600E-H`)** | — | Delivered on Attempt 1 in `14s` (`+CMGS` / `OK`, handset receipt confirmed, `IPAddressDeny=any`) |
@@ -464,4 +474,4 @@ The table below records real measurements captured on an **Orange Pi 5 Plus (RK3
 | **Root NVMe Usage (`/`)** | `16 GB / 469 GB (4%)` | `30 GB / 469 GB (7%)` (includes `6.1 GB` offline bundle + APT mirror) |
 | **Cold Reboot Recovery** | Verified via air-gapped full reboot | All 16/16 services `active`, `NRestarts=0`, ARI `200` + Stasis registered, `verify.yml` `ok=11 failed=0` |
 
-Proceed to **[10. End-to-End Installation Validation Checklist](10-end-to-end-installation-validation.md)** to validate every single layer of your deployment step by step.
+Proceed to **[10. End-to-End Installation Validation Checklist](10-end-to-end-installation-validation.md)** to validate every single layer of your deployment step by step, and see **[Day-2 SRE Runbook & Self-Monitoring Rules](../../docs/sre-day2-operations-and-watchdog.md)** for ongoing operations.

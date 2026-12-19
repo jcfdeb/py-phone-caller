@@ -80,7 +80,7 @@ def _resolve_internal_service_base_url(service_slug: str) -> str | None:
     if scheme not in ("http", "https"):
         scheme = "http"
     host = str(section.get(host_key) or "127.0.0.1").strip()
-    if host in ("", "0.0.0.0", "::", "192.168.101.17", "192.168.101.111"):
+    if host in ("", "0.0.0.0", "::"):
         host = "127.0.0.1"
     raw_port = section.get(port_key)
     try:
@@ -88,6 +88,54 @@ def _resolve_internal_service_base_url(service_slug: str) -> str | None:
     except (TypeError, ValueError):
         port = default_port
     return f"{scheme}://{host}:{port}"
+
+
+from contextlib import asynccontextmanager
+from urllib.parse import urlparse, urlunparse
+
+
+def _loopback_fallback_url(url: str) -> str | None:
+    """Returns a 127.0.0.1 equivalent URL if url points to a non-loopback host, else None."""
+    parsed = urlparse(url)
+    if parsed.hostname and parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+        netloc = f"127.0.0.1:{parsed.port}" if parsed.port else "127.0.0.1"
+        return urlunparse(parsed._replace(netloc=netloc))
+    return None
+
+
+@asynccontextmanager
+async def _aiohttp_get_with_loopback_fallback(session_http: aiohttp.ClientSession, url: str):
+    """Performs an internal GET context manager, retrying once against 127.0.0.1 if the host fails."""
+    try:
+        ctx = session_http.get(url)
+        resp = await ctx.__aenter__()
+    except (aiohttp.ClientError, OSError):
+        fallback_url = _loopback_fallback_url(url)
+        if not fallback_url:
+            raise
+        ctx = session_http.get(fallback_url)
+        resp = await ctx.__aenter__()
+    try:
+        yield resp
+    except BaseException as exc:
+        if not await ctx.__aexit__(type(exc), exc, exc.__traceback__):
+            raise
+    else:
+        await ctx.__aexit__(None, None, None)
+
+
+async def _post_make_audio_with_fallback(
+    session_http: aiohttp.ClientSession, audio_host: str, audio_port: int | str, gen_params: dict
+) -> None:
+    """Pre-generates audio via generate_audio, retrying once against 127.0.0.1 if the host fails."""
+    url = f"http://{audio_host}:{audio_port}/make_audio"
+    try:
+        await session_http.post(url, params=gen_params)
+    except (aiohttp.ClientError, OSError):
+        fallback_url = _loopback_fallback_url(url)
+        if not fallback_url:
+            raise
+        await session_http.post(fallback_url, params=gen_params)
 
 
 @home_blueprint.route("/api/docs")
@@ -118,7 +166,7 @@ async def api_v1_service_swagger_json(service_slug: str):
     try:
         timeout = aiohttp.ClientTimeout(total=3.0)
         async with aiohttp.ClientSession(timeout=timeout) as session_http:
-            async with session_http.get(target_url) as resp:
+            async with _aiohttp_get_with_loopback_fallback(session_http, target_url) as resp:
                 if resp.status == 200:
                     payload = await resp.json(content_type=None)
                     return jsonify(payload), 200
@@ -295,15 +343,15 @@ async def test_call_dispatch():
     try:
         if message:
             chksum = await gen_msg_chk_sum(message)
-            audio_host = settings.get("generate_audio.generate_audio_host") or "127.0.0.1"
-            audio_port = settings.get("generate_audio.generate_audio_port") or 8082
-            if audio_host in ("192.168.101.17", "192.168.101.111"):
+            audio_host = str(settings.get("generate_audio.generate_audio_host") or "127.0.0.1").strip()
+            if audio_host in ("", "0.0.0.0", "::"):
                 audio_host = "127.0.0.1"
+            audio_port = settings.get("generate_audio.generate_audio_port") or 8082
             gen_params = {"message": message, "msg_chk_sum": chksum}
             if lang:
                 gen_params["lang"] = lang
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=5)) as session_http:
-                await session_http.post(f"http://{audio_host}:{audio_port}/make_audio", params=gen_params)
+                await _post_make_audio_with_fallback(session_http, audio_host, audio_port, gen_params)
     except Exception as tts_err:
         logger.warning("Pre-generation of test call audio failed: %s", tts_err)
 
@@ -385,15 +433,15 @@ async def api_audio_proxy(filename: str):
     if not re.match(r"^[a-zA-Z0-9_\-.]+\.wav$", filename):
         return jsonify({"error": "Invalid audio filename"}), 400
 
-    audio_host = settings.get("generate_audio.generate_audio_host") or "127.0.0.1"
-    audio_port = settings.get("generate_audio.generate_audio_port") or 8082
-    if audio_host in ("192.168.101.17", "192.168.101.111"):
+    audio_host = str(settings.get("generate_audio.generate_audio_host") or "127.0.0.1").strip()
+    if audio_host in ("", "0.0.0.0", "::"):
         audio_host = "127.0.0.1"
+    audio_port = settings.get("generate_audio.generate_audio_port") or 8082
 
     target_url = f"http://{audio_host}:{audio_port}/audio/{filename}"
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=4)) as session_http:
-            async with session_http.get(target_url) as resp:
+            async with _aiohttp_get_with_loopback_fallback(session_http, target_url) as resp:
                 if resp.status == 200:
                     data = await resp.read()
                     return Response(data, mimetype="audio/wav")
@@ -409,15 +457,15 @@ async def api_languages():
     Proxies language discovery requests from the browser to generate_audio (/languages).
     Returns available languages for the active TTS engine with safe fallback.
     """
-    audio_host = settings.get("generate_audio.generate_audio_host") or "127.0.0.1"
-    audio_port = settings.get("generate_audio.generate_audio_port") or 8082
-    if audio_host in ("192.168.101.17", "192.168.101.111"):
+    audio_host = str(settings.get("generate_audio.generate_audio_host") or "127.0.0.1").strip()
+    if audio_host in ("", "0.0.0.0", "::"):
         audio_host = "127.0.0.1"
+    audio_port = settings.get("generate_audio.generate_audio_port") or 8082
 
     target_url = f"http://{audio_host}:{audio_port}/languages"
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as session_http:
-            async with session_http.get(target_url) as resp:
+            async with _aiohttp_get_with_loopback_fallback(session_http, target_url) as resp:
                 if resp.status == 200:
                     data = await resp.json()
                     return jsonify(data)

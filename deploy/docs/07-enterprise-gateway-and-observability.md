@@ -68,7 +68,7 @@ python3 deploy/gateway/apisix/setup_apisix_routes.py
 
 ## Part 2: Prometheus & Turnkey Grafana Dashboard (`deploy/dashboards`)
 
-Every HTTP microservice in `py-phone-caller` exposes Prometheus metrics at `/metrics`, and `deploy/dashboards/grafana-py-phone-caller.json` provides a turnkey NOC/SRE dashboard.
+Every HTTP microservice in `py-phone-caller` exposes Prometheus metrics at `/metrics`, [`deploy/dashboards/grafana-py-phone-caller.json`](../dashboards/grafana-py-phone-caller.json) provides a turnkey NOC/SRE dashboard, and [`deploy/dashboards/prometheus-alerting-rules.yml`](../dashboards/prometheus-alerting-rules.yml) provides ready-to-load self-monitoring alerting rules. Also see **[OpenTelemetry & Observability Guide](../../docs/opentelemetry-guide.md)**, **[Grafana Tempo Tracing Guide](../../docs/tempo_traces.md)**, **[Day-2 SRE Runbook & Watchdog](../../docs/sre-day2-operations-and-watchdog.md)**, and **[Interactive OpenAPI 3.0 Explorer](../../docs/api-explorer.md)**.
 
 ### Step 1: Configure Prometheus Scrape Targets (`prometheus.yml`)
 
@@ -85,7 +85,7 @@ scrape_configs:
           - "127.0.0.1:8082" # generate_audio (TTS synthesis metrics)
           - "127.0.0.1:8083" # caller_register (DTMF Ack & call lifecycle metrics)
           - "127.0.0.1:8084" # caller_prometheus_webhook (Alert ingestion metrics)
-          - "127.0.0.1:8085" # caller_sms (USB GSM Modem & Twilio SMS metrics)
+          - "127.0.0.1:8085" # caller_sms (USB GSM Modem, SIP MESSAGE & Twilio SMS metrics)
           - "127.0.0.1:8086" # caller_scheduler (Scheduled call metrics)
           - "127.0.0.1:8087" # caller_address_book (On-call roster metrics)
 
@@ -114,6 +114,6 @@ curl -X POST http://admin:YOUR_GRAFANA_PASS@127.0.0.1:3000/api/dashboards/db \
 ### Visualized Telemetry Rows
 - **Executive Overview**: Total calls dispatched, DTMF acknowledgment percentage, SMS delivery rate, and in-flight calls.
 - **Call Lifecycle & DTMF Speed**: Throughput by status (`answered`, `failed`, `unacknowledged`, `busy`) and `p50`/`p90`/`p99` responder acknowledgment latency.
-- **TTS Synthesis Latency**: Generation duration by engine (`piper_tts`, `kokoro_tts`, `silero_tts`, `mms_tts`, `aws_polly`, `gtts`).
-- **SMS Gateway Health**: Throughput and failover metrics across `on_premise` USB GSM modems and `twilio`.
+- **TTS Synthesis Latency**: Generation duration by engine (`piper_tts`, `kokoro_tts`, `silero_tts`, `facebook_mms`, `aws_polly`, `google_gtts`).
+- **SMS Gateway Health**: Throughput and failover metrics across `on_premise` USB GSM modems, `sip_message` (`sip_message_fallback`), and `twilio`.
 - **APISIX Gateway & System Resources**: HTTP status distribution (`2xx`/`4xx`/`5xx`), latency buckets, and per-service RSS memory/CPU usage.

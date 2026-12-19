@@ -204,14 +204,28 @@ When publishing an alert event to `N` configured relays:
 2. Each relay maintains an exponential moving average health score `S ∈ [0.0, 1.0]`:
     - On NIP-20 acceptance: `S ← 0.8 × S + 0.2`
     - On timeout, socket error, or NIP-20 rejection: `S ← 0.6 × S`
-3. Delivery succeeds when at least `quorum_min_relays` (`M ≤ N`) relays return `accepted = true` within `nip20_timeout_seconds`. If quorum is not met, the alert remains in the local SQLite persistent spool (`status = 'pending'`) for automatic retry or failover routing (e.g., LoRa peering or GSM SMS).
+3. Delivery succeeds when at least `quorum_min_relays` (`M ≤ N`) relays return `accepted = true` within `nip20_timeout_secs` (default `5`). If quorum is not met, the alert remains in the local SQLite persistent spool (`status = 'pending'`) for automatic retry or failover routing (e.g., LoRa peering or GSM SMS).
 
 ---
 
-## 8. Reference Implementation
+## 8. NIP-57 Lightning Zap Alert Verification & Egress Isolation (`Kind 9735`)
+
+When `[nostr.zaps] enabled = true`, `openalertd` validates paid Lightning Zap receipts via a **6-stage cryptographic pipeline** before routing an alert:
+
+1. **Kind & Deduplication**: Confirms `Kind 9735` and checks persistent SQLite deduplication (`zap:<event_id>`).
+2. **Outer Schnorr & Provider Allowlist**: Verifies the outer `Kind 9735` SHA-256 ID and BIP-340 Schnorr signature, and enforces `trusted_provider_pubkeys` when configured.
+3. **Inner `Kind 9734` Zap Request**: Extracts raw JSON from the `description` tag, parses the inner `Kind 9734` Zap Request, and verifies the zapper's BIP-340 Schnorr signature.
+4. **Dual `#p` Recipient Match**: Confirms both outer `Kind 9735` and inner `Kind 9734` target the daemon's resolved Nostr pubkey.
+5. **BOLT-11 Cryptographic Binding**: Parses the Bech32 `bolt11` tag natively, extracts tagged field `h` (`32` bytes), verifies constant-time equality `SHA256(description_json) == bolt11.description_hash`, and checks `bolt11.amount_msats >= requested_amount_msats`.
+6. **Satoshi Tiering & Egress Isolation**: Maps satoshi amounts to severity tiers (`min_sats_warning = 21`, `min_sats_critical = 1000`, `min_sats_emergency = 10000`) and enforces **strict Nostr/0xChat-only egress isolation** (mirrored to the embedded `:8088` relay and NIP-17 Gift Wrap DMs to 0xChat subscribers, never triggering PSTN voice calls, SMS, BLE, or LoRa radios).
+
+---
+
+## 9. Reference Implementation & Related Guides
 
 - **Daemon**: `openalertd` (`src/openalert/`)
   - Egress Publisher & NIP-20 Quorum: [`src/openalert/src/egress/nostr.rs`](../../src/openalert/src/egress/nostr.rs)
-  - Ingress Subscriber & C2 Engine: [`src/openalert/src/ingress/nostr.rs`](../../src/openalert/src/ingress/nostr.rs)
+  - Ingress Subscriber, NIP-57 Verifier & C2 Engine: [`src/openalert/src/ingress/nostr.rs`](../../src/openalert/src/ingress/nostr.rs)
   - Emergency `/sos` Portal & Canonical Formatter: [`src/openalert/src/ingress/sos.rs`](../../src/openalert/src/ingress/sos.rs)
   - Embedded Nostr Micro-Relay (NIP-01 / NIP-11 / NIP-20 / NIP-33 / NIP-40 / NIP-57): [`src/openalert/src/nostr_relay/mod.rs`](../../src/openalert/src/nostr_relay/mod.rs)
+- **Related Manuals**: **[OpenAlert Architecture Overview](README.md)** · **[OpenAlert Configuration Guide](CONFIGURATION_GUIDE.md)** · **[`py-phone-caller` Architecture & Call Flows](../architecture-and-call-flows.md)**

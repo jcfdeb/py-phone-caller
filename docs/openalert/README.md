@@ -35,13 +35,13 @@ For civilians, bystanders, or field personnel who do not have **BitChat** or **0
 * **One-Tap Browser GPS Geolocation (`gps_enabled = true`):** Optional mobile geolocation button appending `GPS:lat,lon (±acc_m)` to the SOS alert summary.
 * **⚡ NIP-57 Lightning Zap Alert Adapter (`[sos] zap_enabled` & `[nostr.zaps]`):** Optional collapsible section on `/sos` (`POST /api/v1/sos/zap-invoice` & `GET /api/v1/sos/zap-status/{id}`) that constructs a signed `Kind 9734` Zap Request, resolves the node's `lud16` Lightning Address, renders an inline SVG BOLT-11 QR code + `lightning:` wallet deep-link, and verifies the resulting `Kind 9735` Zap Receipt via a 6-stage cryptographic pipeline with tiered satoshi severity escalation (`min_sats_warning = 21`, `min_sats_critical = 1000`, `min_sats_emergency = 10000`) and **strict Nostr/0xChat-only egress isolation**.
 * **Configurable Authentication & Rate-Limiting (`[sos.auth]`):** Open access by default (protected by the offline SVG CAPTCHA and `cooldown_seconds` rate-limiting), with optional HTTP Basic Auth (`username` + SHA-256 `password_hash`) configurable in `openalertd.toml`.
-* **Turnkey Linux Wi-Fi Access Point & Port 80 Isolation (`packaging/wifi-ap/`):** Includes an optional, standard Linux OS configuration bundle (`hostapd` + `dnsmasq` + `nginx-light`) for embedded ARM SBCs (such as Orange Pi Zero 3 and Raspberry Pi). Broadcasts the `OpenAlert-SOS` Wi-Fi network (`10.42.0.1/24`), intercepts iOS/Android/Windows captive portal probes on Port 80, and automatically pops up the `/sos` emergency form on any smartphone that joins the Wi-Fi hotspot—even when the node has zero Ethernet or internet connectivity.
+* **Turnkey Linux Wi-Fi Access Point & Port 80 Isolation (`packaging/wifi-ap/`):** Includes an optional, standard Linux OS configuration bundle (`hostapd` + `dnsmasq` + `nginx-light`) for embedded ARM SBCs (such as Orange Pi Zero 3 and Raspberry Pi). `dnsmasq` binds strictly to the AP interface (`10.42.0.1/24`, `bind-dynamic`, `except-interface=lo`, `no-resolv`) so host DNS resolution stays intact, advertises **RFC 8910 DHCP Option 114** (`http://10.42.0.1/sos`) alongside wildcard captive-portal DNS, and routes Port 80 through an `nginx` allowlist exposing **only** `^/(sos|api/v1/sos|api/v1/logo|logo\.png|health)` while `302`-redirecting all other paths—preventing untrusted Wi-Fi clients from reaching `/dashboard` or `/api/v1/config`.
 
 ### Standardized Nostr Alert Events ([`NIP-ALERT.md`](NIP-ALERT.md))
 
 OpenAlert defines a formal Nostr specification ([`NIP-ALERT.md`](NIP-ALERT.md)) for addressable parameterized replaceable alert events (`Kind 30000`):
 
-* **Standardized Tag Schema:** Mandatory `d` (`<alert_id>`), `severity` (`warning`, `critical`, `emergency`, `info`), `source` (`rest`, `prometheus`, `nostr`, `bitchat`, `peering`, `sms`), `expiration` (NIP-40 Unix timestamp), and `t` (`alert`, `openalert`), plus optional `sender`, `node`, and `enc` (`xchacha20poly1305-v1`) tags.
+* **Standardized Tag Schema:** Mandatory `d` (`<alert_id>`), `severity` (`warning`, `critical`, `emergency`, `info`), `source` (`rest`, `prometheus`, `nostr`, `bitchat`, `peering`, `sms`), `expiration` (NIP-40 Unix timestamp), and `t` (`alert`, `openalert`), plus optional `sender`, `node`, `["enc", "xchacha20poly1305"]`, and `["v", "1"]` tags.
 * **Dual Privacy Modes:** Cleartext mode (`[nostr.privacy] mode = "public"`) for public community advisories, and Authenticated AEAD Group-Encrypted mode (`mode = "encrypted"`, `XChaCha20-Poly1305` with 24-byte random nonce and 256-bit pre-shared key) so untrusted relays cannot inspect alert contents or originating node metadata.
 
 ### 0xChat & Embedded Nostr Tactical Micro-Relay
@@ -59,8 +59,9 @@ To provide secure, human-in-the-loop mobile alerting and Command & Control (C2) 
 
 To guarantee event delivery when standard internet routing (TCP/IP) fails, OpenAlert natively implements the BitChat protocol.
 
-* **Offline-First Ad-Hoc Mesh:** Utilizes Bluetooth Low Energy (BLE) peripheral GATT services via Linux BlueZ D-Bus, bypassing ISPs, cellular networks, and centralized servers.
-* **Noise XX End-to-End Encryption:** Direct private messages to `openalertd` are secured via the `Noise_XX_25519_ChaChaPoly_SHA256` pattern, providing mutual authentication, identity hiding, and forward secrecy.
+* **Offline-First Ad-Hoc Mesh & Wire Framing:** Utilizes Bluetooth Low Energy (BLE) peripheral GATT services via Linux BlueZ D-Bus, bypassing ISPs, cellular networks, and centralized servers. Datagrams are PKCS#7-padded to fixed **256-byte** buckets (14-byte `v0x01` header, 8-byte truncated SHA-256 `sender_id`, `[0xFF; 8]` mesh broadcast or peer recipient, and 64-byte Ed25519 signature over a normalized zeroed-`TTL` preimage so multi-hop relays can decrement `TTL` without breaking verification).
+* **Noise XX End-to-End Encryption:** Direct private messages (`Type 0x11`) to `openalertd` are secured via `Noise_XX_25519_ChaChaPoly_SHA256` with a 4-byte big-endian nonce counter prefix and inner TLV payload tags (`0x00` message ID, `0x01` UTF-8 text), providing mutual authentication, identity hiding, and forward secrecy.
+* **BlueZ GATT Pacing & HCI Self-Healing:** Enforces `150 ms` inter-notification pacing, `250 ms` private-DM ACK to public-mesh handoff delay, `+300 ms` redundant lossy-environment broadcast, and `30 s` `Announce` beacons. On startup/recovery, `openalertd` disconnects stale connected centrals so phones refresh cached GATT handles, and retries UART HCI adapters cleanly on transient busy responses.
 * **1-on-1 Alert Ingress & Public Escalation:**
     - Emergency alerts sent via 1-on-1 encrypted private chat to `openalertd` are decrypted and acknowledged privately, preserving the exact user message payload end-to-end across LoRa, SMS, and voice synthesis.
     - The daemon immediately escalates the alert to the **public BitChat mesh** (addressed to `[0xFF; 8]`), publishes it across **Nostr relays**, and dispatches it to **py-phone-caller**'s Prometheus webhook for automated telephony dispatch.
@@ -86,8 +87,9 @@ cd src/openalert
 # Build in release or dev mode
 cargo build --release
 
-# Run automated tests (unit + integration tests)
-cargo test
+# Run automated Rust unit & integration tests (121 tests) + strict Clippy check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
 
 # Launch openalertd with the default configuration
 cargo run -- config/openalertd.toml
@@ -101,7 +103,8 @@ docker build -t openalertd:1.2.0 -f Dockerfile .
 # Build ARM64 Image via Fast Cross-Compilation (no QEMU rustc slowdown):
 docker buildx build --platform linux/arm64 -f Dockerfile.arm64 -t openalertd:1.2.0-arm64 --load .
 
-# Launch Docker Compose stack (from repo root, with optional hardware passthrough):
+# Launch standalone 3-service OpenAlert Compose stack from repo root
+# (for the full 15-container suite stack, see deploy/docs/03-docker-compose-deployment.md):
 docker compose -f ../../docker-compose.yml -f ../../docker-compose.hardware.yml up -d
 ```
 
@@ -118,8 +121,9 @@ OpenAlert features a zero-dependency, self-contained real-time Web Dashboard ser
 * **Live SSE Telemetry:** Server-Sent Events streaming daemon diagnostics, topology links, Nostr relay health, and BitChat radar every 2s without external web servers or frameworks.
 * **💻 Interactive Console & Live Log Terminal:** Dedicated streaming terminal with real-time log filtering (by text or level: `ALL`, `INFO`, `WARN`, `ERROR`), auto-scroll locking, 1-click clipboard export, and buffer clearance.
 * **🛠️ Integrated Operational Tools:** In-browser Nostr Secp256k1 keypair generator, BIP-340 Bech32 converter & deriver, cellular SMS UCS-2 hex translator, and 256-bit cryptographic keygen.
-* **⚙️ Live Configuration & ACL Management:** Web-based editing of Nostr 0xChat operator lists, SMS authorized sender ACLs, and live TOML configuration file with automatic `.bak` backups and syntax validation.
-* **Authentication (`[dashboard.auth]`):** Zero-friction open access by default; configurable HTTP Basic and Bearer authentication backed by timing-safe constant-time comparisons (`subtle::ConstantTimeEq`) and SHA-256 password hashing.
+* **⚙️ Live Configuration & ACL Management:** Web-based editing of Nostr 0xChat operator lists (`POST /api/v1/nostr/oxchat`), SMS authorized sender ACLs (`POST /api/v1/sms/config`), and live TOML configuration (`POST /api/v1/config/validate` + `POST /api/v1/config` with automatic `.bak` backups).
+* **🚑 Operator Recovery & Synthetic Drill APIs:** Interactive recovery triggers including `POST /api/v1/peers/{name}/reset` (clear tripped circuit breakers), `POST /api/v1/spool/purge` (drain unacknowledged SQLite spool backlogs), `POST /api/v1/alerts`, `POST /api/v1/bitchat/broadcast`, and `POST /api/v1/sms/send`.
+* **Authentication (`[dashboard.auth]`):** Zero-friction open access by default; configurable HTTP Basic (`SHA-256` hash) and Bearer token authentication backed by timing-safe constant-time comparisons (`subtle::ConstantTimeEq`), separate from `[rest.auth]` and `[sos.auth]` while `/health` stays unauthenticated for orchestrators.
 
 ---
 
@@ -175,3 +179,12 @@ Operators have 4 distinct ways to configure the daemon:
 
 > [!TIP]
 > For the comprehensive configuration guide, full environment variable mapping table, and Kubernetes / Docker Compose manifests, see the [OpenAlert Configuration Guide](CONFIGURATION_GUIDE.md).
+
+---
+
+## Related Suite & Deployment Guides
+
+- **[NIP-ALERT Specification (`Kind 30000` & NIP-57 Zaps)](NIP-ALERT.md)** · **[OpenAlert Configuration Guide](CONFIGURATION_GUIDE.md)**
+- **[`py-phone-caller` Architecture & Call Flows](../architecture-and-call-flows.md)** · **[Services & Endpoints Reference](../services-and-endpoints.md)** · **[Interactive OpenAPI 3.0 Explorer (`24` `openalertd` ops)](../api-explorer.md)**
+- **[Hardware Compatibility & Field-Kit BOM](../hardware-and-field-kit-bom.md)** · **[Day-2 SRE Runbook & Watchdog](../sre-day2-operations-and-watchdog.md)**
+- **Deployment Pillars:** **[02. Native Ansible](../../deploy/docs/02-ansible-deployment.md)** · **[03. Docker Compose](../../deploy/docs/03-docker-compose-deployment.md)** · **[05. Linux `.deb`/`.rpm`](../../deploy/docs/05-linux-deb-rpm-deployment.md)** · **[09. ARM64 & Air-Gapped Appliance](../../deploy/docs/09-arm64-appliance-and-airgapped-deployment.md)**

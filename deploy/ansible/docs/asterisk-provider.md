@@ -4,7 +4,9 @@ The shared PBX role supports an **explicitly selected AllStarLink provider** for
 Debian 13 (`trixie`) on AMD64 and ARM64. It is not an architecture-based fallback.
 AllStarLink packages are third-party Asterisk builds with radio extensions, not
 official Debian packages. Only the AMD64 installation/API/rerun scenarios below
-have been exercised; this is not live PSTN/trunk telephony or physical ARM64 qualification.
+have been exercised on Debian 13 (physical Orange Pi 5 Plus RK3588 ARM64 qualification
+ran on Ubuntu 26.04 LTS using `asterisk_package_provider: distro`); live public
+PSTN trunk peering and Debian 13 ARM64 remain separate validation gates.
 
 An explicit **Tucny Asterisk 22** provider (`22.9.0-1.el10`) is also implemented and
 runtime-qualified for **online Rocky Linux 10 and AlmaLinux 10 AMD64** (`SELinux Enforcing`).
@@ -179,9 +181,9 @@ On 2026-11-01, testing `22.11.0-1.el10` exposed an upstream packaging symbol mis
 
 ### Explicit inventory selection
 
-Use the shared entry point only after its strict platform checks permit the
-target; do not use a legacy-platform or distribution override to bypass them.
-The role itself additionally requires online Rocky 10 `x86_64`. A private
+The shared entry point permits Rocky Linux 10 and AlmaLinux 10 (`x86_64`) for `tucny`.
+Do not use a legacy-platform or distribution override to bypass platform checks.
+The role itself requires online EL10 `x86_64`. See also **[Asterisk PBX Configuration & Examples](../../../docs/asterisk-pbx-configuration-guide.md)**. A private
 PBX-only inventory can select:
 
 ```yaml
@@ -364,12 +366,14 @@ before recording the passing results. No calls were processed. Existing OpenAler
 test services were not restarted. See [tests](../tests/README.md) and the
 [support matrix](support-matrix.md).
 
-**Still unqualified:** physical ARM64 appliance execution, live local-extension/trunk calls, media/audio
-delivery over live trunks, package-version upgrades, and adoption/rollback. The
-broader consolidation remains in progress. Pinning also means security updates
-need active review: monitor upstream Asterisk and AllStarLink advisories, select
-a fixed updated version, and rehearse it on an isolated host before production.
-No security-update SLA or production-readiness certification is asserted here.
+**Still unqualified:** Debian 13 on physical ARM64 hardware (ARM64 qualification
+ran on Ubuntu 26.04 LTS RK3588 with `distro` + LAN SIP softphone call/audio),
+media/audio delivery over live public PSTN trunks, package-version upgrades, and
+adoption/rollback. The broader consolidation remains in progress. Pinning also means
+security updates need active review: monitor upstream Asterisk and AllStarLink
+advisories, select a fixed updated version, and rehearse it on an isolated host
+before production. No security-update SLA or production-readiness certification is
+asserted here.
 
 Publisher references: [repository policy](https://allstarlink.github.io/developers/aptly/),
 [package sources](https://github.com/AllStarLink/asl3-asterisk),

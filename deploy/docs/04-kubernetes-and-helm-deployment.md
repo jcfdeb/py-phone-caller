@@ -74,7 +74,7 @@ global:
   imagePullPolicy: IfNotPresent
   timezone: "Europe/Rome"
 
-# Point to your external Asterisk PBX ARI host
+# Point to your external Asterisk PBX ARI host (see Asterisk PBX Guide & FreePBX Guide for dialplan & basic/advanced DTMF setup)
 asterisk:
   externalIp: "192.0.2.10"
   webPort: 8088
@@ -97,7 +97,7 @@ secrets:
 
 # TTS & UI settings
 tts:
-  engine: "piper_tts"      # or kokoro_tts / silero_tts
+  engine: "piper_tts"      # or kokoro_tts / silero_tts / facebook_mms / aws_polly / google_gtts
   languageCode: "en"
   storage: "5Gi"
 
@@ -105,7 +105,7 @@ ui:
   adminUser: "admin@py-phone-caller.link"
   resetPassword: true      # Set true on initial install to bootstrap admin user
 
-# Optional Enterprise Gateway (APISIX + etcd + Keycloak OIDC)
+# Optional Enterprise Gateway (APISIX + etcd + Keycloak OIDC — see Guide 07 & Enterprise IAM Guide)
 gateway:
   enabled: false
 
@@ -160,7 +160,7 @@ If you prefer raw YAML manifests over Helm, `deploy/k8s/` contains all 20 manife
 | `04_caller_secrets.yml` | `Secret` (`py-phone-caller-secrets`) | Mounts `/app/py-phone-caller/config/.secrets.toml` and environment credentials |
 | `05` – `15_*.yml` | `Deployment` + `Service` (11 microservices) | All 11 Python services + `audio-pvc` |
 | `16_haproxy.yml` | `ConfigMap`, `Deployment`, `Service` (`haproxy-service:8080`) | Internal HAProxy aggregator |
-| `17_openalertd.yml` | `PVC`, `Deployment`, `Service` (`openalertd-service`) | OpenAlert daemon (`:8090`, `:8088` Nostr relay — isolated in its own pod so it does not collide with external `asterisk-service:8088` — and `:19876/udp`) with `OPENALERT_TEMPLATES__TEMPLATE_DIR=/templates` and `fsGroup: 10001` |
+| `17_openalertd.yml` | `PVC`, `Deployment`, `Service` (`openalertd-service`) | OpenAlert daemon (`:8090`, `:8088` Nostr relay — isolated in its own pod so it does not collide with external `asterisk-service:8088` — and `:19876/udp`) with `OPENALERT_TEMPLATES__TEMPLATE_DIR=/templates` and `fsGroup: 10001` (see **[OpenAlert Configuration Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)**) |
 | `18_gateway_apisix_keycloak.yml` | `ConfigMap`, `Deployment`, `Service` (`apisix`, `etcd`, `keycloak`) | Enterprise APISIX + Keycloak OIDC gateway (`apisix-config` pointing to `apisix-etcd-service:2379`) |
 
 ### 1. Edit Asterisk IP, Secrets & Registry Prefix Before Applying
@@ -219,3 +219,11 @@ kubectl apply -k deploy/k8s/
    kubectl port-forward -n py-phone-caller svc/py-phone-caller-ui-service 5000:5000
    ```
    Then open `http://127.0.0.1:5000/login` in your browser.
+
+---
+
+## See Also
+
+- **[Asterisk PBX Configuration & Examples](../../docs/asterisk-pbx-configuration-guide.md)** · **[FreePBX Setup Guide](../../docs/freepbx-asterisk-setup-guide.md)**
+- **[Guide 07 (Enterprise Gateway & Observability)](07-enterprise-gateway-and-observability.md)** · **[Enterprise Gateway & IAM Guide](../../docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)**
+- **[Services & Endpoints Reference](../../docs/services-and-endpoints.md)** · **[Interactive OpenAPI 3.0 Explorer](../../docs/api-explorer.md)** · **[Day-2 SRE Runbook & Watchdog](../../docs/sre-day2-operations-and-watchdog.md)**

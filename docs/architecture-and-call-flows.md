@@ -123,13 +123,16 @@ Each stateful service in `py-phone-caller` encapsulates its specific business do
 
 | Service | Domain Responsibility | Owned Database Tables | Primary HTTP Endpoints |
 | :--- | :--- | :--- | :--- |
-| **`caller_register`** | Central call registry, state tracker, live escalation orchestrator, and Piccolo ORM migration engine | `calls`<br>`scheduled_calls`<br>`asterisk_ws_events`<br>`dead_letter_queue` | `POST /register_call`<br>`POST /msg`<br>`POST /scheduled_call`<br>`GET /heard`<br>`GET /ack`<br>`GET /escalate` |
-| **`caller_address_book`** | Dual-channel contact directory (`phone_number` + `sms_phone_number`) and time-based on-call availability | `address_book` | `POST /contact_add`<br>`PUT /contact_modify/{id}`<br>`DELETE /contact_delete`<br>`GET /contact_on_call`<br>`GET /contacts_on_call`<br>`GET /contacts_export_csv`<br>`POST /contacts_import_csv` |
+| **`caller_register`** | Central call registry, state tracker, live escalation orchestrator, and Piccolo ORM migration engine | `calls`<br>`scheduled_calls`<br>`asterisk_ws_events`<br>`dead_letter_queue` | `POST /register_call`<br>`POST /msg`<br>`POST /scheduled_call`<br>`GET /heard`<br>`GET /ack`<br>`GET/POST /escalate` |
+| **`caller_address_book`** | Dual-channel contact directory (`phone_number` + `sms_phone_number`) and time-based on-call availability | `address_book` | `POST /contact_add`<br>`PUT /contact_modify/{id}`<br>`DELETE /contact_delete`<br>`GET /contact_on_call`<br>`GET /contacts_on_call`<br>`GET /contact_check_phone`<br>`GET /contacts_export_csv`<br>`POST /contacts_import_csv` |
 | **`caller_sms`** | Smart dual-channel SMS & RFC 3428 SIP `MESSAGE` dispatch, inbound ACK correlation, and delivery tracking | `sms` | `POST /send_sms`<br>`GET /get_sms`<br>`POST /sms/inbound` |
-| **`py_phone_caller_ui`** | Multilingual Flask-Babel (RTL) operator console, live TTS preview, diagnostics, auth, and audit reporting | `users` | `GET /`<br>`GET /calls`<br>`GET /address_book`<br>`GET /sms`<br>`POST /login`<br>`GET /oauth2/login` |
-| **`generate_audio`** | Strategy-pattern multi-engine offline TTS synthesis (Kokoro, Silero, Piper, MMS) & cloud fallbacks | *Stateless (Language-Scoped Audio Cache)* | `POST /make_audio`<br>`GET /is_audio_ready`<br>`GET /languages`<br>`GET /audio/{filename}` |
+| **`py_phone_caller_ui`** | Multilingual Flask-Babel (RTL) operator console, live TTS preview, `Call Flow Mode` & shared-phone guardrails, auth, and audit reporting | `users` | `GET /`<br>`GET /calls`<br>`GET /address_book`<br>`GET /address_book/api/check_phone`<br>`GET /sms`<br>`POST /login`<br>`GET /oauth2/login` |
+| **`generate_audio`** | Strategy-pattern multi-engine offline TTS synthesis (Kokoro, Silero with `num2words` digit normalization, Piper, MMS) & cloud fallbacks | *Stateless (Language-Scoped Audio Cache)* | `POST /make_audio`<br>`GET /is_audio_ready`<br>`GET /languages`<br>`GET /audio/{filename}` |
 | **`asterisk_caller`** | Call placement queue, Asterisk ARI originate client, ARI Circuit Breaker, and playback bridge | *Stateless (Async Worker Queue)* | `POST /call_to_queue`<br>`POST /place_call`<br>`POST /play` |
 | **`caller_prometheus_webhook`** | Alertmanager & OpenAlert webhook ingestion, M2M Bearer JWT verification, deduplication, and coalescing | *Stateless (Dedup / Coalescing Buffer)* | `POST /call_only`<br>`POST /sms_only`<br>`POST /sms_before_call`<br>`POST /call_and_sms` |
+
+> [!TIP]
+> For full parameter schemas and interactive OpenAPI 3.0.3 specs (`126` HTTP operations across `9` services), see **[Services & Endpoints Reference](services-and-endpoints.md)**, **[Interactive OpenAPI 3.0 Explorer](api-explorer.md)**, and **[Deployment Architecture & Prerequisites (`01`)](../deploy/docs/01-architecture-and-prerequisites.md)**.
 
 ---
 
@@ -181,12 +184,12 @@ sequenceDiagram
 
     WSM->>AC: POST /play?asterisk_chan=channel_1786970067.10&msg_chk_sum=1e971032
     AC->>AST: POST /ari/channels/channel_1786970067.10/play?media=sound:/path/1e971032
-    AST->>Operator: Plays Audio: "Database Down... Press 4 to acknowledge, 5 to repeat"
+    AST->>Operator: Plays Audio: "Database Down..." + basic (4=ACK) or advanced (4=ACK, 5=Repeat, 6=Escalate)
     deactivate WSM
 ```
 
 > [!NOTE]
-> **`asterisk_caller` ARI Circuit Breaker**: If Asterisk ARI suffers repeated timeouts or connection errors, the built-in Circuit Breaker trips to `OPEN` state and returns HTTP `503 Service Unavailable` immediately to protect upstream workers until PBX connectivity recovers.
+> **`asterisk_caller` ARI Circuit Breaker**: If Asterisk ARI suffers repeated timeouts or connection errors, the built-in Circuit Breaker trips to `OPEN` state and returns HTTP `503 Service Unavailable` immediately to protect upstream workers until PBX connectivity recovers. See **[Asterisk PBX Configuration & Examples](asterisk-pbx-configuration-guide.md)** and **[FreePBX Setup Guide](freepbx-asterisk-setup-guide.md)** for complete dialplan and ARI wiring.
 
 ---
 
@@ -286,7 +289,7 @@ flowchart LR
         MODEM2["/dev/ttyUSB* (SIM 2)"]
     end
 
-    subgraph SipMessageBackend[" Local SIP MESSAGE Backend (asterisk_sip) "]
+    subgraph SipMessageBackend[" Local SIP MESSAGE Backend (sip_message) "]
         ARI_MSG["Asterisk ARI endpoints/sendMessage<br/>(RFC 3428 SIP MESSAGE)"]
         SIP_PHONE["Local SIP Softphone (e.g. Ext 1000)"]
     end
@@ -311,7 +314,7 @@ flowchart LR
     RUST_BIND -->|"Persist Status"| PG_SMS
 
     %% Asterisk SIP MESSAGE Path
-    ROUTER -- "4-6 digit SIP ext / sip: URI<br/>or GSM Failover (asterisk_sip)" --> ARI_MSG
+    ROUTER -- "4-6 digit SIP ext / sip: URI<br/>or GSM Failover (sip_message)" --> ARI_MSG
     ARI_MSG --> SIP_PHONE
     ARI_MSG -->|"Persist Status"| PG_SMS
 
@@ -324,7 +327,7 @@ flowchart LR
 ### Smart Routing & Failover Rules
 1. **`phone=oncall` Dual-Channel Resolution**: `caller_sms` fetches `(sms_phone_number, phone_number)` from `caller_address_book` (`GET /contact_on_call`).
    - If `sms_phone_number` is populated, cellular SMS is dispatched via the configured carrier (`on_premise` USB GSM modem or `twilio`).
-   - If cellular GSM delivery fails (or no `sms_phone_number` is configured) and `phone_number` is a local SIP extension (`4–6` digits or `sip:`/`pjsip:` URI), `caller_sms` automatically falls back to **RFC 3428 SIP `MESSAGE`** via Asterisk ARI (`asterisk_sip`) so local softphones (e.g., Linphone on Extension `1000`) still receive the text alert immediately.
+   - If cellular GSM delivery fails (or no `sms_phone_number` is configured) and `phone_number` is a local SIP extension (`4–6` digits or `sip:`/`pjsip:` URI), `caller_sms` automatically falls back to **RFC 3428 SIP `MESSAGE`** via Asterisk ARI (`sip_message` / `sip_message_fallback`, also accepting legacy `"asterisk_sip"`) so local softphones (e.g., Linphone on Extension `1000`) still receive the text alert immediately.
 2. **Always-UCS-2 UTF-8 Encoding & Multipart Chunking**:
    - In both `py_phone_caller_utils` (`rust_engine`) and `openalertd`, on-premise USB GSM modems **always** transmit SMS using **UCS-2 16-bit Unicode encoding** (`AT+CSCS="UCS2"`, `AT+CSMP=17,167,0,8`, hex-encoded UTF-16BE destination and payload). This guarantees that brackets (`[SOS]`), accents (`ù`, `é`, `ñ`), symbols, and non-Latin scripts render cleanly without GSM-7 charset corruption across different cellular modems.
    - Messages longer than **70 UTF-16 code units** are automatically split into numbered multipart segments (`(1/N) ...`) on clean UTF-16 boundaries without ever splitting surrogate pairs (such as emojis).
@@ -334,7 +337,7 @@ flowchart LR
 
 ## 7. Prometheus Alertmanager & OpenAlert Webhook Pipeline
 
-The `caller_prometheus_webhook` service (`:8084`) ingests standard Prometheus Alertmanager JSON payloads from both IT monitoring systems and **`openalertd`** field gateways (LoRa RF, BitChat BLE, `/sos` Captive Portal, Nostr). Setting `prometheus_webhook_receivers = ["oncall"]` dynamically routes alerts through the Address Book.
+The `caller_prometheus_webhook` service (`:8084`) ingests standard Prometheus Alertmanager JSON payloads from both IT monitoring systems (**[Alertmanager Guide](../src/caller_prometheus_webhook/README.md)**) and **`openalertd`** field gateways (**[OpenAlert Architecture](openalert/README.md)** — LoRa RF, BitChat BLE, `/sos` Captive Portal, Nostr). Setting `prometheus_webhook_receivers = ["oncall"]` dynamically routes alerts through the Address Book.
 
 ```mermaid
 sequenceDiagram
@@ -445,8 +448,8 @@ flowchart TB
     TLS -->|"Direct or Proxied /auth (:8180)"| KC
 
     APISIX -->|"Path / (Web UI & Static)"| UI
-    APISIX -->|"Path /webhook (Alert Ingestion)"| WEBHOOK
-    APISIX -->|"Path /api/* (Internal Proxy)"| REST_APIS
+    APISIX -->|"Path /api/v1/alerts/* (Alert Ingestion)"| WEBHOOK
+    APISIX -->|"Paths /api/v1/{telephony,audio,registry,sms,schedules,contacts}/*"| REST_APIS
 ```
 
 ### Key Security Guardrails:
@@ -508,11 +511,14 @@ sequenceDiagram
 
     AM->>KC: POST /realms/py-phone-caller/protocol/openid-connect/token<br/>(grant_type=client_credentials, client_id=py-phone-caller-m2m)
     KC-->>AM: 200 OK {"access_token": "JWT_TOKEN", "expires_in": 300}
-    AM->>APISIX: POST /webhook<br/>Authorization: Bearer JWT_TOKEN<br/>{"alerts": [{"status": "firing", "labels": {"alertname": "HostDown"}}]}
+    AM->>APISIX: POST /api/v1/alerts/call_only<br/>Authorization: Bearer JWT_TOKEN<br/>{"alerts": [{"status": "firing", "labels": {"alertname": "HostDown"}}]}
     APISIX->>APISIX: Verify JWT token signature, expiry, and realm issuer
-    APISIX->>Webhook: Forward POST /webhook (stripped or validated)
+    APISIX->>Webhook: Forward POST /call_only (prefix stripped via regex_uri)
     Webhook->>Caller: POST /call_to_queue (Initiate emergency phone call)
     Caller-->>Webhook: 200 OK
     Webhook-->>APISIX: 200 OK
     APISIX-->>AM: 200 OK {"status": "dispatched"}
 ```
+
+> [!TIP]
+> For APISIX route provisioning, Keycloak realm/PKCE configuration, and observability stacks, see **[Enterprise Gateway & Keycloak IAM Guide](ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)** and **[Deployment Guide 07: Enterprise Gateway & Observability](../deploy/docs/07-enterprise-gateway-and-observability.md)**.

@@ -79,8 +79,10 @@
             <strong>py-phone-caller</strong> and <strong>OpenAlert (<code>openalertd</code>)</strong> form a unified emergency alerting suite—bridging Prometheus, Grafana, Nostr, BitChat BLE, LoRa RF, and off-grid <code>/sos</code> Wi-Fi portals into Asterisk 22 voice calls, dual-channel GSM/Twilio SMS, and SIP messaging.
           </p>
           <div class="cta">
-            <a class="btn primary" href="manual/deploy/">Deployment Hub</a>
+            <a class="btn primary" href="manual/quickstart-5-minutes/">5-Min Quickstart</a>
+            <a class="btn ghost" href="manual/deploy/">Deployment Hub</a>
             <a class="btn ghost" href="manual/">Documentation Manual</a>
+            <a class="btn ghost" href="manual/api-explorer/">OpenAPI Explorer (126 Ops)</a>
             <a class="btn ghost" href="openalert/">OpenAlert Control Plane</a>
             <a class="btn ghost" href="manual/CHANGELOG/">Changelog v1.2.0</a>
             <a class="btn ghost" href="https://github.com/jcfdeb/py-phone-caller" target="_blank" rel="noopener">GitHub</a>
@@ -95,7 +97,7 @@
               <div class="stat-label">TTS engines</div>
             </div>
             <div class="stat">
-              <div class="stat-value">709+</div>
+              <div class="stat-value">760+</div>
               <div class="stat-label">automated tests</div>
             </div>
           </div>
@@ -188,7 +190,7 @@
       <section id="services" class="section">
         <div class="section-head">
           <p class="eyebrow">Microservice lineup</p>
-          <h2>14 services, one coordinated response</h2>
+          <h2>15 services &amp; gateways, one coordinated response</h2>
           <p>
             Each service is independently deployable, Docker-ready, and wired through Apache APISIX edge routing,
             Keycloak IAM single sign-on, REST APIs, and asynchronous queues.
@@ -224,7 +226,7 @@
           </a>
           <a class="service-card" style="--delay: 0.15s" href="https://github.com/jcfdeb/py-phone-caller/blob/main/src/caller_register/README.md">
             <h3>caller_register</h3>
-            <p>Call registry that stores attempts, acknowledgements, and message payloads.</p>
+            <p>Call registry that stores attempts, dual-mode call flows, acknowledgements, and live DTMF 6 escalations.</p>
             <div class="service-meta">
               <span class="meta-chip">Port 8083</span>
             </div>
@@ -232,7 +234,7 @@
           </a>
           <a class="service-card" style="--delay: 0.2s" href="https://github.com/jcfdeb/py-phone-caller/blob/main/src/generate_audio/README.md">
             <h3>generate_audio</h3>
-            <p>Neural &amp; cloud TTS engine supporting Kokoro-82M, Silero V3, Piper ONNX, Facebook MMS, AWS Polly, and gTTS.</p>
+            <p>Neural &amp; cloud TTS engine supporting Kokoro-82M, Silero V3 (with num2words digit normalization), Piper ONNX, Facebook MMS, AWS Polly, and gTTS.</p>
             <div class="service-meta">
               <span class="meta-chip">Port 8082</span>
             </div>
@@ -248,7 +250,7 @@
           </a>
           <a class="service-card" style="--delay: 0.3s" href="https://github.com/jcfdeb/py-phone-caller/blob/main/src/caller_address_book/README.md">
             <h3>caller_address_book</h3>
-            <p>Contact and on-call rotation management, including CSV import and export.</p>
+            <p>Dual-channel contact rotation management with indexed shared-phone detection and CSV import/export.</p>
             <div class="service-meta">
               <span class="meta-chip">Port 8087</span>
             </div>
@@ -256,7 +258,7 @@
           </a>
           <a class="service-card" style="--delay: 0.35s" href="https://github.com/jcfdeb/py-phone-caller/blob/main/src/caller_sms/README.md">
             <h3>caller_sms</h3>
-            <p>SMS gateway with Twilio support and an on-premise USB modem backend.</p>
+            <p>Always-UCS-2 SMS &amp; RFC 3428 SIP MESSAGE gateway across USB GSM modems, Asterisk ARI, and Twilio.</p>
             <div class="service-meta">
               <span class="meta-chip">Port 8085</span>
             </div>
@@ -348,12 +350,12 @@
             <p>Call-only, SMS-only, SMS-before-call, or parallel call-and-SMS workflows.</p>
           </div>
           <div class="panel">
-            <h3>Multi-engine voice</h3>
-            <p>Generate audio with multiple cloud or offline TTS engines and cache outputs.</p>
+            <h3>Dual-mode DTMF menus</h3>
+            <p>Basic (4 = ACK) and Advanced (4 = ACK, 5 = Repeat, 6 = Live Escalation) flows with offline number-normalized TTS.</p>
           </div>
           <div class="panel">
             <h3>On-call intelligence</h3>
-            <p>Contact routing, rotations, and escalation paths keep teams in the loop.</p>
+            <p>Priority contact rotations, indexed shared-phone detection, and fresh-cycle responder escalation.</p>
           </div>
           <div class="panel">
             <h3>Observability ready</h3>
@@ -524,13 +526,12 @@ docker compose up -d</code></pre>
           <p class="eyebrow">Get started</p>
           <h2>Local run example</h2>
           <p>
-            Each service can run standalone with a shared configuration and PYTHONPATH.
+            Each service runs standalone inside the Python 3.14 <code>uv</code> workspace.
           </p>
         </div>
         <div class="panel">
           <pre><code>export CALLER_CONFIG_DIR=src/config
-export PYTHONPATH="src:$PYTHONPATH"
-python3 -m asterisk_caller.asterisk_caller</code></pre>
+uv run python -m asterisk_caller.asterisk_caller</code></pre>
         </div>
       </section>
     </main>

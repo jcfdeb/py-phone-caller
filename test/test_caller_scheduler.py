@@ -63,7 +63,7 @@ async def test_schedule_this_call_success(aiohttp_client):
 
     with patch.object(do_this_call, "apply_async") as mock_apply:
         resp = await client.post(
-            "/schedule_call?phone=00393349246425&message=Test+alert&scheduled_at=2026-08-25+14:30"
+            "/schedule_call?phone=00390123456789&message=Test+alert&scheduled_at=2026-08-25+14:30"
         )
         assert resp.status == 200
         data = await resp.json()
@@ -71,7 +71,7 @@ async def test_schedule_this_call_success(aiohttp_client):
         mock_apply.assert_called_once()
         args, kwargs = mock_apply.call_args
         call_args = args[0] if args else kwargs.get("args")
-        assert call_args == ["00393349246425", "Test alert"]
+        assert call_args == ["00390123456789", "Test alert"]
         assert kwargs["eta"] is not None
 
 
@@ -85,7 +85,7 @@ async def test_schedule_this_call_celery_error(aiohttp_client):
         do_this_call, "apply_async", side_effect=Exception("Redis connection error")
     ):
         resp = await client.post(
-            "/schedule_call?phone=00393349246425&message=Test+alert&scheduled_at=2026-08-25+14:30"
+            "/schedule_call?phone=00390123456789&message=Test+alert&scheduled_at=2026-08-25+14:30"
         )
         assert resp.status == 200
         data = await resp.json()
@@ -102,7 +102,7 @@ async def test_caller_scheduler_init_app():
 def test_do_this_call_task():
     with patch("requests.post") as mock_post:
         mock_post.return_value.status_code = 200
-        status = do_this_call("00393349246425", "Scheduled emergency alert")
+        status = do_this_call("00390123456789", "Scheduled emergency alert")
         assert status == 200
         mock_post.assert_called_once()
 
@@ -111,7 +111,7 @@ def test_insert_the_scheduled_call_helper():
     with patch("requests.post") as mock_post:
         mock_post.return_value.status_code = 200
         status = insert_the_scheduled_call(
-            "00393349246425", "Scheduled emergency alert", "2026-08-25 14:30"
+            "00390123456789", "Scheduled emergency alert", "2026-08-25 14:30"
         )
         assert status == 200
         mock_post.assert_called_once()
@@ -121,7 +121,7 @@ def test_enqueue_the_call_helper():
     with patch("requests.post") as mock_post:
         mock_post.return_value.status_code = 200
         status = enqueue_the_call(
-            "00393349246425", "Scheduled emergency alert", "2026-08-25 14:30"
+            "00390123456789", "Scheduled emergency alert", "2026-08-25 14:30"
         )
         assert status == 200
         mock_post.assert_called_once()

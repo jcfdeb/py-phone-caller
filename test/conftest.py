@@ -85,7 +85,7 @@ def sample_contact():
     return {
         "name": "Jane",
         "surname": "Doe",
-        "phone_number": "00393349246425",
+        "phone_number": "00390123456789",
         "city": "Rome",
         "country": "Italy",
         "enabled": True,

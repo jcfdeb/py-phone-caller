@@ -168,8 +168,8 @@ msgstr "उपनाम"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:156
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:277
-msgid "International format starting with + (e.g. +393349246425)"
-msgstr "+ से शुरू होने वाला अंतर्राष्ट्रीय प्रारूप (उदा. +393349246425)"
+msgid "International format starting with + (e.g. +15550100100)"
+msgstr "+ से शुरू होने वाला अंतर्राष्ट्रीय प्रारूप (उदा. +15550100100)"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:167
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:288
@@ -299,11 +299,11 @@ msgstr "संपर्क विवरण और फ़ोन नंबर"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:405
 msgid ""
-"Contacts must include standard E.164 phone numbers (e.g. +393349246425) "
+"Contacts must include standard E.164 phone numbers (e.g. +15550100100) "
 "to dial properly through Asterisk ARI SIP trunks and GSM modems."
 msgstr ""
 "एस्टरिस्क एआरआई एसआईपी ट्रंक और जीएसएम मोडेम के माध्यम से सही ढंग से डायल"
-" करने के लिए संपर्कों में मानक E.164 फोन नंबर (उदा. +393349246425) शामिल "
+" करने के लिए संपर्कों में मानक E.164 फोन नंबर (उदा. +15550100100) शामिल "
 "होने चाहिए।"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:408
@@ -1137,8 +1137,8 @@ msgstr "गंतव्य फ़ोन नंबर"
 
 #: src/py_phone_caller_ui/templates/base.html:254
 #: src/py_phone_caller_ui/templates/base.html:292
-msgid "E.164 international format (e.g. +393349246425)."
-msgstr "E.164 अंतर्राष्ट्रीय प्रारूप (उदा. +393349246425)।"
+msgid "E.164 international format (e.g. +15550100100)."
+msgstr "E.164 अंतर्राष्ट्रीय प्रारूप (उदा. +15550100100)।"
 
 #: src/py_phone_caller_ui/templates/base.html:269
 msgid "Speech Audio Message"

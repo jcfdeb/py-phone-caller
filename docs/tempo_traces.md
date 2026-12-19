@@ -118,7 +118,7 @@ Tempo uses **TraceQL** for fast span and trace search:
 
 ### Trace search for specific HTTP routes:
 ```traceql
-{span.http.route = "/call_to_queue" || span.http.route = "/make_audio" || span.http.route = "/send_sms"}
+{span.http.route = "/call_to_queue" || span.http.route = "/make_audio" || span.http.route = "/send_sms" || span.http.route = "/escalate"}
 ```
 
 ### Complex multi-service trace query:
@@ -173,4 +173,4 @@ Clicking any individual span reveals:
 - Database query strings and execution duration
 - Python exception stack traces in case of failure
 
-For Prometheus scraping, health/readiness probes, and turnkey Grafana dashboards, see the [OpenTelemetry & Observability Guide](opentelemetry-guide.md) and [`deploy/docs/07-enterprise-gateway-and-observability.md`](../deploy/docs/07-enterprise-gateway-and-observability.md).
+For Prometheus scraping, health/readiness probes, and turnkey Grafana dashboards, see the [OpenTelemetry & Observability Guide](opentelemetry-guide.md), [Architecture & Call Flows](architecture-and-call-flows.md), [Day-2 SRE Runbook & Watchdog](sre-day2-operations-and-watchdog.md), and [`deploy/docs/07-enterprise-gateway-and-observability.md`](../deploy/docs/07-enterprise-gateway-and-observability.md).

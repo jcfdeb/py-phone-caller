@@ -52,7 +52,7 @@ docker compose build
 
 > [!TIP]
 > **Preloading Additional TTS Models in `generate_audio`**
-> By default, `src/generate_audio/Dockerfile` preloads the fast **Piper ONNX (`piper_tts`)** voice model during `docker build` (`ARG PRELOAD_ALL_MODELS=false`) so builds finish quickly. If you want to bake **all 4 local neural TTS model families** (`piper_tts`, `kokoro_tts`, `silero_tts`, `mms_tts`) into the image at build time, run:
+> By default, `src/generate_audio/Dockerfile` preloads the fast **Piper ONNX (`piper_tts`)** voice model during `docker build` (`ARG PRELOAD_ALL_MODELS=false`) so builds finish quickly. If you want to bake **all 4 local neural TTS model families** (`piper_tts`, `kokoro_tts`, `silero_tts`, `facebook_mms`) into the image at build time, run:
 > ```bash
 > docker compose build --build-arg PRELOAD_ALL_MODELS=true generate_audio
 > ```
@@ -112,7 +112,7 @@ chmod 600 deploy/compose/env/py-phone-caller.secrets.env
 
 ### 2. Review `deploy/compose/.env`
 
-Check or customize `deploy/compose/.env` for your host:
+Check or customize `deploy/compose/.env` for your host (for Asterisk PBX wiring, see **[Asterisk PBX Configuration & Examples](../../docs/asterisk-pbx-configuration-guide.md)**, **[FreePBX GUI Setup Guide](../../docs/freepbx-asterisk-setup-guide.md)**, and **[5-Minute Local Quickstart](../../docs/quickstart-5-minutes.md)**):
 
 ```dotenv
 # IP or hostname of your Asterisk PBX (defaults to host.containers.internal)
@@ -148,6 +148,7 @@ docker compose up -d
 ```
 
 ### With Physical USB GSM / LoRa / BLE Hardware Passthrough
+See **[Hardware & Field-Kit BOM](../../docs/hardware-and-field-kit-bom.md)** for `udev` rules (`ID_USB_INTERFACE_NUM=="02"`, `ID_MM_DEVICE_IGNORE="1"`) and **[OpenAlert Configuration Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)**:
 ```bash
 cd deploy/compose
 OPENALERT_GSM_DEVICE=/dev/ttyUSB2 \
@@ -157,6 +158,7 @@ docker compose -f docker-compose.yml -f docker-compose.hardware.yml up -d
 ```
 
 ### With Enterprise APISIX Gateway & Keycloak OIDC Overlay
+After starting the gateway overlay, initialize the Keycloak realm and APISIX routes as detailed in **[Guide 07 (Enterprise Gateway & Observability)](07-enterprise-gateway-and-observability.md)** and **[Enterprise Gateway & IAM Guide](../../docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)**:
 ```bash
 cd deploy/compose
 docker compose -f docker-compose.yml -f docker-compose.gateway.yml up -d
@@ -189,7 +191,9 @@ docker compose -f docker-compose.yml -f docker-compose.gateway.yml up -d
    curl -fsS http://127.0.0.1:5000/health
    curl -fsS http://127.0.0.1:8090/api/v1/status
    ```
-   `openalertd` returns `{"node_name":"openalertd-compose-hub","status":"operational",...}`.
+   `openalertd` returns `{"node_name":"openalertd-hub","status":"operational",...}` (configured via `OPENALERT_DAEMON__NAME` in `docker-compose.yml`).
 
 4. **Log in to the Web UI**:
    Open `http://127.0.0.1:5000/login` (or `https://py-phone-caller.lan` via Caddy) and sign in with `admin@py-phone-caller.link` and your `UI_ADMIN_PASSWORD`. Once verified, set `UI_USER_RESET_PASSWORD=false` in `.env` and run `docker compose up -d py_phone_caller_ui`.
+
+   For complete endpoint specs and live testing, see **[Services & Endpoints Reference](../../docs/services-and-endpoints.md)** and **[Interactive OpenAPI 3.0 Explorer](../../docs/api-explorer.md)**.

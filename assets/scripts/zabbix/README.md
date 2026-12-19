@@ -42,7 +42,7 @@ This directory contains a Zabbix script media integration for `py-phone-caller`.
 | `PY_PHONE_CALLER_API_BASE_URL` | Yes, unless parameter 4 is passed | none | Full `asterisk_caller` queue endpoint, for example `http://py-phone-caller.lan:8081/call_to_queue`. |
 | `PY_PHONE_CALLER_CURL_TIMEOUT` | No | `10` | Maximum request time in seconds. Keep this low so Zabbix alert workers do not hang. |
 
-Do not include `phone` or `message` in `PY_PHONE_CALLER_API_BASE_URL`. The script appends those query parameters with `curl --data-urlencode` and sends the request as `POST`, which matches the current `asterisk_caller` API.
+Do not include `phone` or `message` in `PY_PHONE_CALLER_API_BASE_URL`. The script appends those query parameters with `curl --data-urlencode` and sends the request as `POST`, which matches the current `asterisk_caller` API. You can optionally append `?call_flow=advanced` (or `&lang=en`) to the URL—or target Apache APISIX via `https://<domain>/api/v1/telephony/call_to_queue`—to enable the `v1.2.0` interactive DTMF menu (`4` = ACK, `5` = Repeat, `6` = Live Escalation) without modifying the script.
 
 ## Configuration in Zabbix UI
 
@@ -118,3 +118,9 @@ Then keep the media type parameters to only:
 * `Error: curl is required but was not found in PATH`: install `curl` on the Zabbix server.
 * `curl: (22)`: the API returned an HTTP error such as `400` or `500`; check the `asterisk_caller` service logs.
 * `curl: (7)` or timeout errors: verify DNS, firewall rules, and that `asterisk_caller` is listening on the configured host and port.
+
+## See Also
+
+- **[Services & Endpoints Reference (`asterisk_caller` `:8081`)](../../../docs/services-and-endpoints.md)** · **[Interactive OpenAPI 3.0 Explorer](../../../docs/api-explorer.md)**
+- **[Architecture & Call Flows (`basic` vs `advanced` DTMF)](../../../docs/architecture-and-call-flows.md)**
+- **[Prometheus Alertmanager Webhook Guide](../../../src/caller_prometheus_webhook/README.md)** · **[Nagios Event Handler](../nagios/README.md)** · **[Deployment Hub](../../../deploy/docs/README.md)**

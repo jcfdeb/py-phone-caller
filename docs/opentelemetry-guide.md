@@ -45,7 +45,7 @@ Every HTTP microservice automatically registers uniform JSON liveness endpoints 
 }
 ```
 
-These endpoints are used by Docker `HEALTHCHECK` directives, Kubernetes `livenessProbe`/`readinessProbe` manifests (`deploy/k8s/` & `deploy/helm/`), `verify_deployment.py`, and the [12-Gate End-to-End Validation Checklist](../deploy/docs/10-end-to-end-installation-validation.md).
+These endpoints are used by Docker `HEALTHCHECK` directives, Kubernetes `livenessProbe`/`readinessProbe` manifests (`deploy/k8s/` & `deploy/helm/`), `verify_deployment.py`, [Day-2 SRE Runbook & Watchdog](sre-day2-operations-and-watchdog.md), [Services & Endpoints Reference](services-and-endpoints.md), and the [12-Gate End-to-End Validation Checklist](../deploy/docs/10-end-to-end-installation-validation.md).
 
 ---
 
@@ -55,14 +55,15 @@ Each HTTP microservice exposes Prometheus metrics on its primary port:
 
 | Microservice | Port | Metric URL | Liveness / Readiness URLs |
 | :--- | :---: | :--- | :--- |
-| **`py_phone_caller_ui`** | `5000` | `http://<host>:5000/metrics` | `/health`, `/live` |
+| **`py_phone_caller_ui`** | `5000` | `http://<host>:5000/metrics` | `/health`, `/live`, `/ready` |
 | **`asterisk_caller`** | `8081` | `http://<host>:8081/metrics` | `/health`, `/ready` (Asterisk ARI & PJSIP) |
-| **`generate_audio`** | `8082` | `http://<host>:8082/metrics` | `/health`, `/languages` |
+| **`generate_audio`** | `8082` | `http://<host>:8082/metrics` | `/health`, `/ready`, `/languages` |
 | **`caller_register`** | `8083` | `http://<host>:8083/metrics` | `/health`, `/ready` (PostgreSQL pool) |
-| **`caller_prometheus_webhook`** | `8084` | `http://<host>:8084/metrics` | `/health`, `/live` |
+| **`caller_prometheus_webhook`** | `8084` | `http://<host>:8084/metrics` | `/health`, `/live`, `/ready` |
 | **`caller_sms`** | `8085` | `http://<host>:8085/metrics` | `/health`, `/ready` (PostgreSQL pool) |
 | **`caller_scheduler`** | `8086` | `http://<host>:8086/metrics` | `/health`, `/ready` (Redis broker) |
 | **`caller_address_book`** | `8087` | `http://<host>:8087/metrics` | `/health`, `/ready` (PostgreSQL pool) |
+| **`openalertd`** *(optional)* | `8090` | `http://<host>:8090/metrics` | `/health`, `/api/v1/status` |
 
 ### Prometheus Scrape Configuration (`prometheus.yml`):
 ```yaml

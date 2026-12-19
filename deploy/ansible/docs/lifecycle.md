@@ -3,9 +3,12 @@
 **Phase 4 implementation and disposable `systemd` rehearsals on Debian 13 and
 Ubuntu 26.04 LTS AMD64 are complete; this is not live-migration authorization.**
 Always rehearse on an isolated target before using these operations on an existing
-site. All temporary qualification VMs have been deleted. Production maintenance and live dispatch/physical ARM64 hardware tests require separate
-authorization. Phase 3's role-prefix naming findings remain explicitly deferred as
-tracked debt (not suppressed).
+site. All temporary qualification VMs have been deleted. Production maintenance and
+live public dispatch require separate authorization (physical Orange Pi 5 Plus ARM64
+appliance deployment and cold-reboot recovery are documented in
+[ARM64 Appliance Guide](../../docs/09-arm64-appliance-and-airgapped-deployment.md) and
+[Day-2 SRE Runbook](../../../docs/sre-day2-operations-and-watchdog.md)). Phase 3's
+role-prefix naming findings remain explicitly deferred as tracked debt (not suppressed).
 
 ## Explicit scope, not automatic discovery
 
@@ -306,7 +309,8 @@ were completed on 2026-11-07 (`ppc-qual-debian-standard-20261107` and
 - Full `backup.yml` -> `restore.yml` (SQLite + PostgreSQL 17/18 `py_phone_caller_runtime`),
   assets-only `rollback.yml`, and incompatible-schema rollback refusal.
 
-See the [support matrix](support-matrix.md) for recorded image and artifact identities.
-Before any live-host migration, rehearse the exact site inventory/templates on an
-isolated target; physical Orange Pi 5 Plus ARM64 hardware and live dispatch remain
-separate operational gates.
+See the [support matrix](support-matrix.md) for recorded image and artifact identities,
+and **[Day-2 SRE Runbook & Self-Monitoring Rules](../../../docs/sre-day2-operations-and-watchdog.md)**
+for ongoing backup/restore and secret rotation procedures. Before any live-host
+migration, rehearse the exact site inventory/templates on an isolated target; live
+public PSTN/RF dispatch remains a separate operational gate.

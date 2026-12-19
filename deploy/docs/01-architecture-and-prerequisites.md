@@ -6,7 +6,7 @@ Before running any installer, use this reference to verify your infrastructure p
 
 ## 1. Suite Architecture & Microservice Inventory
 
-The platform consists of **11 Python microservices** (sharing `py_phone_caller_utils`) plus the **`openalertd` Rust daemon**, backed by **PostgreSQL**, **Redis / Valkey**, and **Asterisk PBX**.
+The platform consists of **11 Python microservices** (sharing `py_phone_caller_utils`) plus the **`openalertd` Rust daemon**, backed by **PostgreSQL**, **Redis / Valkey**, and **Asterisk PBX**. See **[Architecture & Call Flows](../../docs/architecture-and-call-flows.md)** for complete end-to-end sequence diagrams (`basic` vs `advanced` DTMF, escalation, dual-channel SMS/SIP `MESSAGE`, and OpenAlert).
 
 ```mermaid
 flowchart TB
@@ -47,22 +47,22 @@ flowchart TB
 
 ### Canonical Service & Port Reference
 
-Every deployment method (Ansible, Docker Compose, Kubernetes, Helm, RPM/DEB, and PyPI) uses the same default internal ports and health probe endpoints:
+Every deployment method (Ansible, Docker Compose, Kubernetes, Helm, RPM/DEB, and PyPI) uses the same default internal ports and health probe endpoints (full schemas in **[Services & Endpoints Reference](../../docs/services-and-endpoints.md)** and **[Interactive OpenAPI 3.0 Explorer](../../docs/api-explorer.md)**):
 
 | Service / Binary | CLI Entrypoint | Default Port | Health Probe | Responsibility |
 | :--- | :--- | :--- | :--- | :--- |
-| `asterisk_caller` | `ppc-asterisk-caller` | `8081/tcp` | `GET /health` | Originates outbound calls via Asterisk ARI and streams synthesized WAV audio |
-| `generate_audio` | `ppc-generate-audio` | `8082/tcp` | `GET /health` | Synthesizes 8 kHz mono WAV audio via Piper, Kokoro, Silero, MMS, Polly, or gTTS |
-| `caller_register` | `ppc-caller-register` | `8083/tcp` | `GET /health` | Central call/event registry; initializes & migrates PostgreSQL schema via Piccolo ORM |
-| `caller_prometheus_webhook` | `ppc-caller-prometheus-webhook` | `8084/tcp` | `GET /health` | Receives Prometheus Alertmanager / OpenAlert webhooks and dispatches calls/SMS |
-| `caller_sms` | `ppc-caller-sms` | `8085/tcp` | `GET /health` | Dispatches SMS via Twilio API or local USB GSM/LTE modems (`rust_sms_engine`) |
-| `caller_scheduler` | `ppc-caller-scheduler` | `8086/tcp` | `GET /health` | Schedules future and recurring calls into Redis for Celery execution |
-| `caller_address_book` | `ppc-caller-address-book` | `8087/tcp` | `GET /health` | Manages contacts, priority rankings, and time-windowed on-call calendars |
-| `py_phone_caller_ui` | `ppc-ui` | `5000/tcp` | `GET /health` | Multilingual Flask operator console, audio previewer, and incident audit viewer |
-| `asterisk_ws_monitor` | `ppc-asterisk-ws-monitor` | *(worker)* | Process / systemd | Connects to Asterisk ARI WebSocket (`Stasis`), triggers TTS playback & DTMF capture |
-| `asterisk_recaller` | `ppc-asterisk-recaller` | *(worker)* | Process / systemd | Polls `caller_register` for unacknowledged calls and triggers retries or backup escalation |
-| `celery_worker` | `ppc-celery-worker` | *(worker)* | Process / systemd | Executes queued priority (`P0`) and scheduled call jobs from Redis |
-| `openalertd` | `/usr/local/bin/openalertd` | `8090/tcp` (`HTTP`)<br>`8088/tcp` (`Nostr`)<br>`19876/udp` (`Peer`) | `GET /health`<br>`GET /api/v1/status` | Decentralized Nostr (`NIP-ALERT`), Captive Portal (`/sos`), LoRa RF, and BLE mesh daemon |
+| `asterisk_caller` | `ppc-asterisk-caller` | `8081/tcp` | `GET /health` | Originates outbound calls (`call_flow` `basic`/`advanced`), manages ARI Circuit Breaker & WAV playback |
+| `generate_audio` | `ppc-generate-audio` | `8082/tcp` | `GET /health` | Synthesizes 8 kHz mono WAV audio via Piper, Kokoro, Silero (with `num2words` digit normalization), MMS, Polly, or gTTS |
+| `caller_register` | `ppc-caller-register` | `8083/tcp` | `GET /health` | Central call/event registry (`/register_call`, `/heard`, `/ack`, `GET/POST /escalate`); runs PostgreSQL schema migrations (`2026-12-13T14:00:00`) |
+| `caller_prometheus_webhook` | `ppc-caller-prometheus-webhook` | `8084/tcp` | `GET /health` | Receives Prometheus Alertmanager / OpenAlert webhooks (`call_flow`, coalescing, M2M auth) and dispatches calls/SMS |
+| `caller_sms` | `ppc-caller-sms` | `8085/tcp` | `GET /health` | Dispatches always-UCS-2 (70-unit chunked) SMS via USB GSM (`rust_engine` / `sms_rust_backend`), RFC 3428 SIP `MESSAGE` (`sip_message`), or Twilio |
+| `caller_scheduler` | `ppc-caller-scheduler` | `8086/tcp` | `GET /health` | Schedules future and recurring calls (`call_flow`, `lang`) into Redis for Celery execution |
+| `caller_address_book` | `ppc-caller-address-book` | `8087/tcp` | `GET /health` | Manages dual-channel contacts (`phone_number` + `sms_phone_number`), priority schedules (`/contacts_on_call`), and indexed `/contact_check_phone` |
+| `py_phone_caller_ui` | `ppc-ui` | `5000/tcp` | `GET /health` | Multilingual Flask operator console, `Call Flow Mode`, shared-phone warnings/badges, `Advanced`/`Escalated` status, audio preview & `/api/docs` |
+| `asterisk_ws_monitor` | `ppc-asterisk-ws-monitor` | *(worker)* | Process / systemd | Connects to Asterisk ARI WebSocket (`StasisStart`), logs events, requests TTS & triggers `POST /play` (DTMF is captured in dialplan) |
+| `asterisk_recaller` | `ppc-asterisk-recaller` | *(worker)* | Process / systemd | Polls PostgreSQL for unacknowledged calls (skipping live-escalated closed rows) and dispatches retries or backup escalation |
+| `celery_worker` | `ppc-celery-worker` | *(worker)* | Process / systemd | Executes queued priority (`telephony.p0`, `celery`, `telephony.p2`, `telephony.dlq`) and scheduled call jobs from Redis |
+| `openalertd` | `/usr/local/bin/openalertd` | `8090/tcp` (`HTTP`)<br>`8088/tcp` (`Nostr`)<br>`19876/udp` (`Peer`) | `GET /health`<br>`GET /api/v1/status` | Decentralized Nostr (`NIP-ALERT`), Captive Portal (`/sos`), LoRa RF, and BLE mesh daemon ([OpenAlert Manual](../../docs/openalert/README.md) · [Config Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)) |
 
 > [!WARNING]
 > **Port `8088` Co-Location Note**: Both Asterisk's built-in HTTP/ARI server and `openalertd`'s embedded Nostr Micro-Relay default to port `8088`. When running Asterisk and `openalertd` on the **same host** (as in the Ansible combined topology), bind `openalertd`'s relay to a distinct port (e.g., `127.0.0.1:8089` or disable `[nostr.relay_server]` if unused) so it does not collide with Asterisk ARI on `8088`.
@@ -89,7 +89,7 @@ Every deployment method (Ansible, Docker Compose, Kubernetes, Helm, RPM/DEB, and
    - Container stacks (`Docker Compose`, `Kubernetes`, `Helm`) ship **`postgres:17-alpine`**; native Linux/ARM64 appliance deployments on Ubuntu 26.04 LTS qualify **PostgreSQL `18`**.
    - Database name: `py_phone_caller` (default)
    - User: `py_phone_caller` (default)
-   - You do **not** need to run SQL migrations manually: when `caller_register` starts, it automatically creates and migrates all required tables (`calls`, `address_book`, `scheduled_calls`, `sms`, `asterisk_ws_events`, `users`, `dead_letter_queue`).
+   - You do **not** need to run SQL migrations manually: when `caller_register` starts, it automatically creates and migrates all **7** PostgreSQL tables (`calls`, `address_book`, `scheduled_calls`, `sms`, `asterisk_ws_events`, `users`, `dead_letter_queue`), including `v1.2.0` migration `2026-12-13T14:00:00` (`calls.{call_flow,escalated,escalated_to}`, `scheduled_calls.call_flow`, `idx_address_book_phone_number`).
 2. **Redis (`7+` / `8+`) or Valkey (`8+`)**:
    - Container stacks ship **`redis:7-alpine`**; Ubuntu 26.04 LTS / ARM64 appliance qualifies **Redis `8`**; Rocky Linux 10 qualifies **Valkey `8`**.
    - Used as the Celery message broker (`redis://<host>:6379/7` by default) and distributed lock store.
@@ -100,7 +100,7 @@ Every deployment method (Ansible, Docker Compose, Kubernetes, Helm, RPM/DEB, and
 
 If you use the **[Native Ansible Installer](02-ansible-deployment.md)** with `stack_deploy_asterisk: true`, Ansible installs and configures Asterisk automatically.
 
-If you connect `py-phone-caller` to an **existing/external Asterisk or FreePBX server** (Docker Compose, Kubernetes, Helm, or DEB/RPM), see **[Asterisk PBX Configuration & Examples](../../docs/asterisk-pbx-configuration-guide.md)** for full `/etc/asterisk/*.conf` examples and ensure your Asterisk server has:
+If you connect `py-phone-caller` to an **existing/external Asterisk or FreePBX server** (Docker Compose, Kubernetes, Helm, or DEB/RPM), see **[Asterisk PBX Configuration & Examples](../../docs/asterisk-pbx-configuration-guide.md)**, **[FreePBX & Asterisk Setup Guide](../../docs/freepbx-asterisk-setup-guide.md)**, and the **[5-Minute Local Quickstart](../../docs/quickstart-5-minutes.md)** for full `/etc/asterisk/*.conf` + Extension `1000` examples and ensure your Asterisk server has:
 
 1. **HTTP Server Enabled (`/etc/asterisk/http.conf`)**:
    ```ini
@@ -120,20 +120,45 @@ If you connect `py-phone-caller` to an **existing/external Asterisk or FreePBX s
    read_only = no
    password = <PASSWORD>
    ```
-3. **Stasis Dialplan & DTMF Acknowledgment (`/etc/asterisk/extensions.conf`)**:
-   When `asterisk_caller` originates a call, it drops the answered channel into the `py-phone-caller` Stasis application (`context = "py-phone-caller"`, `extension = "3216"` by default). After `Stasis` finishes playing the TTS message, the dialplan marks the call as heard (`GET /heard`), prompts the callee to press **`4`** (default acknowledgment digit, matching `deploy/ansible/roles/asterisk_py_phone_caller/templates/extensions.conf.j2`), and invokes `GET /ack` on `caller_register` (`:8083`) when `4` is entered:
+3. **Dual-Mode Stasis Dialplan & DTMF Handling (`/etc/asterisk/extensions.conf`)**:
+   When `asterisk_caller` originates a call, it injects `PPC_CALL_FLOW` (`"basic"` | `"advanced"`, defaulting to `[asterisk_call].call_flow_mode = "basic"`) and `PPC_MAX_REPEATS` (`call_flow_max_repeats = 3`) onto the channel and drops the answered call into `Stasis(py-phone-caller)`. After playback finishes, the dialplan invokes `GET /heard` and runs either `basic_menu` (DTMF `4` = ACK via `/ack`) or `adv_menu` (DTMF `4` = ACK, `5` = Repeat alert audio without replaying greeting up to `MAX_REPEATS`, `6` = Live Escalation via `GET /escalate?format=text` with `NO_BACKUP` fallback to `basic_menu`, matching [`extensions.conf.j2`](../ansible/roles/asterisk_py_phone_caller/templates/extensions.conf.j2)). Ensure all **5 custom 8 kHz 16-bit mono PCM `.wav` prompts** (`greeting-message.wav`, `press-4-for-acknowledgement.wav`, `acknowledgement-extended.wav`, `no-other-oncall-contact.wav`, `escalating-to-next-contact.wav`) are installed in Asterisk's sounds directory:
    ```ini
    [py-phone-caller]
-   exten => 3216,1,NoOp(py-phone-caller outbound alert call)
+   exten => 3216,1,NoOp(Py-Phone-Caller Start)
+    same => n,Set(FLOW_MODE=${IF($["${PPC_CALL_FLOW}"!=""]?${PPC_CALL_FLOW}:basic)})
+    same => n,Set(MAX_REPEATS=${IF($["${PPC_MAX_REPEATS}"!=""]?${PPC_MAX_REPEATS}:3)})
+    same => n,Set(REPEAT_COUNT=0)
+    same => n,Set(INVALID_COUNT=0)
     same => n,Playback(greeting-message)
-    same => n,Stasis(py-phone-caller)
+    same => n(play_alert),Stasis(py-phone-caller)
     same => n,Set(RES=${CURL(http://127.0.0.1:8083/heard?asterisk_chan=${CHANNEL(uniqueid)})})
-    same => n,Playback(press-4-for-acknowledgement)
+    same => n,GotoIf($["${FLOW_MODE}" = "advanced"]?adv_menu)
+    same => n(basic_menu),Playback(press-4-for-acknowledgement)
     same => n,Playback(beep)
-    same => n,Read(get,"silence/1",,,,2)
-    same => n,GotoIf($["${get}" = "4"]?ack:done)
-    same => n(ack),Set(RES=${CURL(http://127.0.0.1:8083/ack?asterisk_chan=${CHANNEL(uniqueid)})})
-    same => n(done),Playback(vm-goodbye)
+    same => n,Read(get,"silence/1",1,,,5)
+    same => n,GotoIf($[ "${get}" = "4" ]?ack_ok:no_ack)
+    same => n(adv_menu),Playback(acknowledgement-extended)
+    same => n,Playback(beep)
+    same => n,Read(get,"silence/1",1,,,5)
+    same => n,GotoIf($[ "${get}" = "4" ]?ack_ok)
+    same => n,GotoIf($[ "${get}" = "5" ]?repeat_req)
+    same => n,GotoIf($[ "${get}" = "6" ]?escalate_req)
+    same => n,Set(INVALID_COUNT=$[${INVALID_COUNT} + 1])
+    same => n,GotoIf($[ ${INVALID_COUNT} <= 1 ]?adv_menu:no_ack)
+    same => n(repeat_req),Set(REPEAT_COUNT=$[${REPEAT_COUNT} + 1])
+    same => n,GotoIf($[ ${REPEAT_COUNT} <= ${MAX_REPEATS} ]?play_alert:basic_menu)
+    same => n(escalate_req),Set(ESC_RES=${CURL(http://127.0.0.1:8083/escalate?asterisk_chan=${CHANNEL(uniqueid)}&format=text)})
+    same => n,GotoIf($["${ESC_RES}" = "ESCALATED"]?escalated_ok)
+    same => n,Playback(no-other-oncall-contact)
+    same => n,Goto(basic_menu)
+    same => n(escalated_ok),Playback(escalating-to-next-contact)
+    same => n,Playback(vm-goodbye)
+    same => n,Hangup()
+    same => n(no_ack),Set(NOTIFYACK=2)
+    same => n,Playback(vm-goodbye)
+    same => n,Hangup()
+    same => n(ack_ok),Set(RES=${CURL(http://127.0.0.1:8083/ack?asterisk_chan=${CHANNEL(uniqueid)})})
+    same => n,Playback(vm-goodbye)
     same => n,Hangup()
    ```
 4. **Audio Playback Access**:
@@ -159,7 +184,7 @@ Because each packaging pillar follows its platform's native conventions, file lo
 | :--- | :--- | :--- | :--- |
 | **Native Ansible (`02`, `09`, `10`)** | `/opt/py-phone-caller/app/` | `/opt/py-phone-caller/app/config/` (`CALLER_CONFIG_DIR`) | `/opt/py-phone-caller/app/generate_audio/audio/` |
 | **Native `.deb`/`.rpm` & PyPI/Systemd (`05`, `06`)** | `/opt/py-phone-caller/py-phone-caller/` | `/etc/py-phone-caller/` (`CALLER_CONFIG_DIR`) | `/opt/py-phone-caller/py-phone-caller/generate_audio/audio/` |
-| **Docker Compose & Kubernetes/Helm (`03`, `04`)** | `/app/py-phone-caller/` *(in-container)* | `/app/py-phone-caller/config/` *(ConfigMap/Secret mount + `DYNACONF_*` env)* | `/app/py-phone-caller/generate_audio/audio/` *(volume / `audio-pvc`)* |
+| **Docker Compose & Kubernetes/Helm (`03`, `04`)** | `/app/py-phone-caller/` *(in-container)* | `/app/py-phone-caller/config/` *(ConfigMap/Secret mount + `DYNACONF_*` env)* | `/app/audio/` *(Compose volume)* / `/app/py-phone-caller/generate_audio/audio/` *(`audio-pvc`)* |
 | **Local Development (`uv`)** | `./src/` | `./src/config/` | `./src/generate_audio/audio/` |
 
 In addition, **any setting** in `settings.toml` or `.secrets.toml` can be overridden via environment variables using the pattern:
@@ -185,7 +210,7 @@ asterisk_pass = "REPLACE_WITH_ARI_PASSWORD"
 db_password = "REPLACE_WITH_POSTGRES_PASSWORD"
 
 [caller_sms]
-# Required only when caller_sms_carrier = "twilio" (leave empty "" for on_premise USB GSM modem)
+# Required only when caller_sms_carrier = "twilio" (leave empty "" for on_premise USB GSM or sip_message)
 twilio_account_sid = ""
 twilio_auth_token = ""
 
@@ -203,9 +228,10 @@ ui_admin_password = "REPLACE_WITH_ADMIN_PASSWORD"
 ### Text-to-Speech (`[generate_audio] tts_engine`)
 - **`piper_tts`** *(Fastest offline CPU synthesis, default in Docker/K8s/Helm)*: Uses ONNX voice models in `pre_trained_models/piper_tts`. Low RAM (~200 MB), sub-second synthesis on 2 vCPUs.
 - **`kokoro_tts`** *(Highest natural quality offline neural TTS)*: Uses `kokoro-v1_0.pth` (~320 MB) + `espeak-ng`. Recommended on hosts with 4+ vCPUs and 8+ GB RAM.
-- **`silero_tts` / `mms_tts`**: Offline PyTorch/HuggingFace multi-language models.
-- **`aws_polly` / `gtts`**: Online cloud synthesis (requires internet access; `aws_polly` requires AWS credentials).
+- **`silero_tts` / `facebook_mms`**: Offline PyTorch/HuggingFace multi-language models (`silero_tts` includes `v1.2.0` `num2words` normalization for integers, decimals, and dotted IPv4 addresses via `normalize_numbers_for_silero()`).
+- **`aws_polly` / `google_gtts`**: Online cloud synthesis (requires internet access; `aws_polly` requires AWS credentials).
 
-### SMS Backend (`[caller_sms] caller_sms_carrier`)
+### SMS & Messaging Backend (`[caller_sms] caller_sms_carrier`)
 - **`twilio`**: Cloud delivery via Twilio REST API (`twilio_account_sid`, `twilio_auth_token`, `twilio_sms_from`).
-- **`on_premise`**: Air-gapped hardware delivery via USB GSM/3G/4G LTE modems (`/dev/ttyUSB0`..`/dev/ttyUSB3`) powered by the native Rust `rust_sms_engine` extension. Requires the service user (`py-phone-caller`) to belong to the `dialout` group.
+- **`on_premise`**: Air-gapped hardware delivery via USB GSM/3G/4G LTE modems (always-UCS-2 UTF-16BE with 70-unit multipart chunking) powered by the native Rust `rust_engine` extension (`sms_rust_backend`). Requires the service user (`py-phone-caller`) to belong to the `dialout` group — see **[Hardware & Field-Kit BOM](../../docs/hardware-and-field-kit-bom.md)** for SIM7600/Quectel `udev` rules.
+- **`sip_message`**: Air-gapped RFC 3428 SIP `MESSAGE` delivery to local SIP extensions (`1000`, `sip:`/`pjsip:` URIs) via Asterisk ARI, plus automatic SIP failover when `sms_sip_message_enabled = true` and a dual-channel `oncall` contact has both `sms_phone_number` and a local SIP `phone_number`.

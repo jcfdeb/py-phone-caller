@@ -5,10 +5,10 @@
 [![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org)
 [![HRF Grant](https://img.shields.io/badge/supported%20by-HRF%20Bitcoin%20Dev%20Fund-f7931a.svg)](https://x.com/gladstein/status/2092304843037884677)
 [![Version](https://img.shields.io/badge/version-1.2.0-blue.svg)](../../CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/tests-114%20passed-success.svg)]()
-[![Clippy](https://img.shields.io/badge/clippy-0%20warnings-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-121%20passed-success.svg)](../../.github/workflows/ci.yml)
+[![Clippy](https://img.shields.io/badge/clippy-0%20warnings-brightgreen.svg)](../../.github/workflows/ci.yml)
 
-> **OpenAlert** is a decentralized, resilient alerting daemon designed to bridge emergency notifications across isolated networks and physical air gaps. Developed with the support of a grant from the **[Human Rights Foundation (HRF) Bitcoin Development Fund](https://x.com/gladstein/status/2092304843037884677)**, `openalertd` ensures that life-safety alarms, disaster advisories, and critical infrastructure telemetries reach first responders even under total internet blackouts, grid collapses, or adversarial censorship.
+> **OpenAlert** is a decentralized, resilient alerting daemon designed to bridge emergency notifications across isolated networks and physical air gaps. Developed with the support of a grant from the **[Human Rights Foundation (HRF) Bitcoin Development Fund](https://x.com/gladstein/status/2092304843037884677)**, `openalertd` ensures that life-safety alarms, disaster advisories, and critical infrastructure telemetries reach first responders even under total internet blackouts, grid collapses, or adversarial censorship. See also **[docs/openalert/README.md](../../docs/openalert/README.md)**, **[Configuration Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)**, **[Ansible Deployment](../../deploy/docs/02-ansible-deployment.md)**, and **[ARM64 Appliance Guide](../../deploy/docs/09-arm64-appliance-and-airgapped-deployment.md)**.
 
 ---
 
@@ -20,8 +20,9 @@
 4. [Quickstart Guide](#4-quickstart-guide)
 5. [Configuration & Profiles](#5-configuration--profiles)
    - [Turnkey Profiles Matrix](#turnkey-profiles-matrix)
+   - [Nostr Group Privacy & Encrypted Mode](#nostr-group-privacy--encrypted-mode-nostrprivacy)
    - [Disabling Absent Hardware](#disabling-absent-hardware)
-   - [Dashboard Authentication](#dashboard-authentication)
+   - [Dashboard & Emergency SOS Authentication](#dashboard--emergency-sos-authentication-dashboardauth--sosauth)
 6. [Web UI Mission Control](#6-web-ui-mission-control)
 7. [CLI Utility Reference](#7-cli-utility-reference)
 8. [REST API Specification](#8-rest-api-specification)
@@ -81,7 +82,7 @@ Traditional alerting stacks rely heavily on centralized SaaS endpoints, public c
 ### 📱 Cellular GSM/LTE AT Modem SMS Subsystem
 * **Direct Hardware Interfacing:** Async serial AT command engine (`tokio-serial`) communicating directly with standard GSM/LTE cellular modems (e.g. SIMCom SIM7600, SIM7100, Quectel) attached via USB (`/dev/ttyUSB*`).
 * **Bidirectional Operation:** Transparently delivers critical alerts as outbound SMS to designated phone numbers and continuously polls inbound SMS from the SIM card to ingest and route alerts into the OpenAlert engine.
-* **Strict UTF-8 & UCS-2 Transcoding:** Full bidirectional conversion between internal UTF-8 strings and modem UCS-2 hexadecimal / 7-bit GSM, ensuring international accents, diacritics, and emojis are transmitted without data corruption.
+* **Strict UTF-8 & Always-UCS-2 Outbound Transcoding:** Outbound GSM AT modem SMS is always encoded in UCS-2 hexadecimal (`AT+CSCS="UCS2"`, `AT+CSMP=17,167,0,8`, 70 UTF-16 code units per segment) while inbound SMS decoding supports both UCS-2 hex and 7-bit GSM, ensuring international accents, diacritics, and emojis transmit cleanly without data corruption.
 * **Zero-Crash Resilience:** Serial hardware disconnects, loose cables, missing ports, or SIM errors will NEVER panic or crash `openalertd`. The daemon logs rate-limited warnings and continues running unaffected.
 * **Dynamic Hot-Reload & Web UI:** Recipients and authorized senders can be updated live via the embedded NOC Dashboard or REST API, immediately taking effect in RAM and permanently persisting to SQLite across daemon restarts.
 * **Configurable SQLite TTL:** All incoming and outgoing SMS transactions are recorded in the embedded SQLite database with a configurable retention TTL in minutes (`0` = never deleted).
@@ -131,7 +132,7 @@ Traditional alerting stacks rely heavily on centralized SaaS endpoints, public c
               ▼                                               ▼
 ┌───────────────────────────────┐               ┌───────────────────────────────┐
 │       SQLite Flash Spool      │               │   Egress & Dispatch Drivers   │
-│   (Store-and-Forward Buffer)  │               │   - Nostr Relay Quorum (NIP20 │
+│   (Store-and-Forward Buffer)  │               │   - Nostr Relay Quorum (NIP-20)│
 └─────────────┬─────────────────┘               │   - BitChat BLE Broadcast     │
               │ (drain on reconnect)            │   - py-phone-caller Webhooks  │
               ▼                                 │   - Heterogeneous Peering     │
@@ -153,8 +154,8 @@ Traditional alerting stacks rely heavily on centralized SaaS endpoints, public c
 
 ### Prerequisites
 * **Operating System:** Linux (Kernel 5.4+, glibc 2.31+ or musl)
-* **Rust Toolchain:** Stable 1.80 or newer (`rustup default stable`)
-* **Bluetooth Dependencies (optional, only if BitChat BLE is used):** `libdbus-1-dev` / `dbus-devel`
+* **Rust Toolchain:** Stable 1.85 or newer (`rustup default stable`)
+* **Native C/LLVM & Bluetooth Dependencies:** `pkg-config`, `libudev-dev`, `libssl-dev`, `clang`, `libclang-dev`, `cmake` (required by `oqs-sys` for BitChat ML-KEM / post-quantum primitives), plus `libdbus-1-dev` / `dbus-devel` on Linux for BitChat BLE.
 * **SQLite:** Bundled automatically by `rusqlite` (no system installation needed)
 
 ### Building the Project
@@ -398,8 +399,8 @@ All HTTP endpoints bind to unprivileged ports (≥ 1024), default `8090`.
   Dynamically hot-reloads and persists alert recipients and authorized senders into SQLite:
   ```json
   {
-    "recipients": ["+393349246425"],
-    "authorized_senders": ["+393349246425"]
+    "recipients": ["+15550100100"],
+    "authorized_senders": ["+15550100100"]
   }
   ```
 * **`GET /api/v1/sms/history`**  
@@ -408,7 +409,7 @@ All HTTP endpoints bind to unprivileged ports (≥ 1024), default `8090`.
   Manually dispatches an ad-hoc test SMS to a specified phone number:
   ```json
   {
-    "phone_number": "+393349246425",
+    "phone_number": "+15550100100",
     "message": "Allarme test OpenAlertD: temperatura 42C 🚨"
   }
   ```
@@ -508,7 +509,7 @@ src/openalert/
     ├── sms/
     │   ├── mod.rs                # Cellular SMS service coordinator & background poller
     │   ├── modem.rs              # Asynchronous AT command driver (tokio-serial)
-    │   └── codec.rs              # UTF-8 and UCS-2 / GSM7 bidirectional transcoding
+    │   └── codec.rs              # UTF-8 to always-UCS-2 outbound encoding & UCS-2 / GSM-7 inbound decoding
     ├── bitchat.rs                # BitChat BLE GATT peripheral & Noise XX engine
     ├── ingress/
     │   ├── rest.rs               # Axum REST API, Bearer & HMAC auth, operator endpoints

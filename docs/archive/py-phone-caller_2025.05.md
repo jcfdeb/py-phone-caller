@@ -1,12 +1,10 @@
 # py-phone-caller Documentation (2025 Architecture Archive)
 
-> [!TIP]
-> **Looking for the modern 1.0.0 Architecture & API reference?**
-> - For current end-to-end call flows, state machines, and sequence diagrams: see **[Architecture & Call Flows Guide](../architecture-and-call-flows.md)**.
-> - For full REST API endpoint specifications: see **[Services and Endpoints Reference](../services-and-endpoints.md)**.
-> - For deployment instructions: see **[Operator Installation Guide (A to Z)](OPERATOR_INSTALLATION_GUIDE.md)**.
->
-> *This document is preserved for historical reference.*
+> [!WARNING]
+> **Archived / Historical Document:** This May 2025 architecture archive (pre-`uv` workspace, pre-Python 3.14) is preserved for historical traceability only. For current **`v1.2.0`** references, see:
+> - **[Documentation Home](../README.md)** & **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**
+> - **[Architecture & Call Flows Guide](../architecture-and-call-flows.md)**
+> - **[Services and Endpoints Reference](../services-and-endpoints.md)**
 
 ## Table of Contents
 1. [Introduction](#introduction)

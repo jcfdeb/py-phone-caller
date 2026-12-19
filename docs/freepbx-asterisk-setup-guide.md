@@ -4,7 +4,7 @@ This guide details the configuration of **Asterisk PBX (18 / 20 / 21 / 22)** and
 
 > [!TIP]
 > **Looking for Complete Native `/etc/asterisk/*.conf` Examples (No FreePBX GUI)?**  
-> See **[Asterisk PBX Configuration & Examples (Native Linux)](asterisk-pbx-configuration-guide.md)** for complete, copy-pasteable configurations (`http.conf`, `ari_py_phone_caller.conf`, `pjsip_py_phone_caller.conf` with SIP trunks & local softphone extension `1000`, `extensions_py_phone_caller.conf` with DTMF `4` acknowledgment callbacks, `modules.conf`, SELinux rules, and matching `settings.toml` / `.secrets.toml`).
+> See **[Asterisk PBX Configuration & Examples (Native Linux)](asterisk-pbx-configuration-guide.md)** for complete, copy-pasteable configurations (`http.conf`, `ari_py_phone_caller.conf`, `pjsip_py_phone_caller.conf` with SIP trunks & local softphone extension `1000`, dual-mode `extensions_py_phone_caller.conf` supporting `basic` [`4` = ACK] and `advanced` [`4` = ACK, `5` = Repeat, `6` = Live Escalation] callbacks, `modules.conf`, SELinux rules, and matching `settings.toml` / `.secrets.toml`).
 >
 > **Automated Native Asterisk 22 Provisioning (Ansible):**  
 > If you are deploying Asterisk directly on Linux (Debian 13 via AllStarLink, Ubuntu 26.04 LTS official packages, or Rocky Linux 10 / AlmaLinux 10 via Tucny `22.9.0-1.el10`), use the automated [`asterisk_py_phone_caller`](../deploy/ansible/docs/asterisk-provider.md) Ansible role documented in [`deploy/docs/02-ansible-deployment.md`](../deploy/docs/02-ansible-deployment.md).
@@ -28,7 +28,7 @@ This guide details the configuration of **Asterisk PBX (18 / 20 / 21 / 22)** and
 
 ## 1. Architectural Role of Asterisk & FreePBX
 
-**py-phone-caller** uses the **Asterisk REST Interface (ARI)** to dynamically originate outbound phone calls, control audio playback, deliver optional RFC 3428 SIP `MESSAGE` notifications (`caller_sms` `asterisk_sip` carrier), and capture real-time dual-tone multi-frequency (DTMF) keypad responses from on-call personnel.
+**py-phone-caller** uses the **Asterisk REST Interface (ARI)** to dynamically originate outbound phone calls, control audio playback, deliver optional RFC 3428 SIP `MESSAGE` notifications (`caller_sms` `sip_message` carrier), and capture real-time dual-tone multi-frequency (DTMF) keypad responses from on-call personnel.
 
 ```text
 +-----------------------+                         +---------------------------+
@@ -261,3 +261,12 @@ asyncio.run(test())
 ```
 
 Once verified, configure `asterisk_host`, `asterisk_user`, and `asterisk_pass` in `src/config/settings.toml` or your deployment `.env` file!
+
+---
+
+## See Also
+
+- **[Asterisk PBX Configuration & Examples (Native Linux)](asterisk-pbx-configuration-guide.md)**
+- **[5-Minute Local Quickstart (Zero VoIP Trunk Needed)](quickstart-5-minutes.md)**
+- **[Architecture & Call Flows](architecture-and-call-flows.md)** · **[Services & Endpoints Reference](services-and-endpoints.md)**
+- **[Deployment Architecture & Prerequisites (`01`)](../deploy/docs/01-architecture-and-prerequisites.md)** · **[12-Gate End-to-End Validation (`10`)](../deploy/docs/10-end-to-end-installation-validation.md)**

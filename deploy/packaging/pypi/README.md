@@ -19,7 +19,7 @@ The release produces 13 publishable Python packages (both `.whl` and `.tar.gz` s
 | `caller-prometheus-webhook` | `ppc-caller-prometheus-webhook` | Prometheus Alertmanager webhook service |
 | `caller-register` | `ppc-caller-register` | Call attempt & status registry service |
 | `caller-scheduler` | `ppc-caller-scheduler` | Celery-backed scheduled call service |
-| `caller-sms` | `ppc-caller-sms` | Twilio and on-premise USB GSM modem SMS gateway |
+| `caller-sms` | `ppc-caller-sms` | Twilio, on-premise USB GSM modem, and RFC 3428 SIP `MESSAGE` SMS gateway |
 | `celery-worker` | `ppc-celery-worker` | Celery worker for priority and scheduled call tasks |
 | `generate-audio` | `ppc-generate-audio` | Multi-engine neural TTS synthesis service |
 | `py-phone-caller-ui` | `ppc-ui` | Multilingual Flask management Web UI |
@@ -39,3 +39,5 @@ All 26 artifacts (13 wheels + 13 sdists), `SHA256SUMS`, and `release.json` are w
 ```bash
 uv publish dist/pypi/*.whl dist/pypi/*.tar.gz
 ```
+
+See also **[UV Workspace & Packaging Guide](../../../docs/uv-migration-and-workspace-guide.md)** and **[10. End-to-End Installation Validation Checklist](../../docs/10-end-to-end-installation-validation.md)**.

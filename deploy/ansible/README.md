@@ -6,26 +6,31 @@
 Python application and Asterisk components. **Component-only, combined, `standard`
 `airgapped`, `enterprise`, and OpenAlert lifecycle/relocation checks are qualified
 on Debian 13 AMD64, Ubuntu 26.04 LTS AMD64, Rocky Linux 10 AMD64, and AlmaLinux 10
-AMD64 VMs/cloud instances; physical Orange Pi 5 Plus ARM64 hardware and live
-telephony/radio dispatch remain separate validation gates.**
+AMD64 VMs/cloud instances, as well as physical Orange Pi 5 Plus (RK3588 `aarch64`)
+hardware in both connected (`online`) and `airgapped` modes (including live USB GSM
+SMS and LAN SIP voice call/audio verification). Live public PSTN/LoRa/BLE RF
+dispatch remains a separate operator-authorized validation gate.**
 Start on a disposable, explicitly authorized host. This documentation does not
 authorize changing or migrating a live installation.
 
 - [OpenAlert contract and variable reference](docs/openalert.md)
 - [Python inputs and compatibility/ownership mapping](docs/python-native.md)
 - [Standard/enterprise topologies and fully offline installation](docs/topologies.md)
-- [ARM64 appliance profile (Orange Pi 5 Plus pre-hardware contract)](docs/appliance-arm64.md)
+- [ARM64 appliance profile (Orange Pi 5 Plus RK3588 contract)](docs/appliance-arm64.md)
 - [Asterisk: Ubuntu, AllStarLink and Tucny (`22.9.0-1.el10`) providers, PJSIP/IAX2](docs/asterisk-provider.md)
 - [Deployment consolidation and asset classification](docs/consolidation.md)
+- [Lifecycle adoption, backup, restore, and rollback runbook](docs/lifecycle.md)
 - [Support matrix and qualification evidence](docs/support-matrix.md)
 - [Ansible release bundle packaging](packaging/README.md)
 - [Native release packaging](../../src/openalert/packaging/README.md)
+- **Cross-cutting references**: [Asterisk PBX Configuration Guide](../../docs/asterisk-pbx-configuration-guide.md) · [Enterprise Gateway & IAM Guide](../../docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md) · [Day-2 SRE Runbook & Watchdog](../../docs/sre-day2-operations-and-watchdog.md)
 
 ## Scope and prerequisites
 
-The new entry point accepts Debian 13 or Ubuntu 26.04 on AMD64 (`x86_64`) or
-ARM64 (`aarch64`), and Rocky 10 on AMD64 (online with `asterisk_package_provider: tucny`
-pinned to `22.9.0-1.el10`), with `systemd`. OpenAlert requires managed-host Python 3.11+,
+The shared entry point accepts Debian 13 (`trixie`) or Ubuntu 26.04 (`resolute`) on
+AMD64 (`x86_64`) or ARM64 (`aarch64`), and Rocky Linux 10 / AlmaLinux 10 (`SELinux Enforcing`)
+on AMD64 (online with `asterisk_package_provider: tucny` pinned to `22.9.0-1.el10`),
+with `systemd`. OpenAlert requires managed-host Python 3.11+,
 SSH access with privilege escalation, and a compatible trusted release bundle.
 An accepted platform is not a qualified deployment; see the support matrix.
 OpenAlert uses prebuilt releases; its Rust binary is not compiled on the managed
@@ -176,17 +181,18 @@ relocated (`relocate: true`) adoption, backup, restore and compatible asset-roll
 operations. There is no live migration authorization here.
 
 The [support matrix](docs/support-matrix.md) separates build/static evidence from
-runtime qualification: **335 automated tests and 1,247 subtests pass** across the
-Ansible, OpenAlert, air-gap, and multi-pillar packaging suites. VM scenarios cover
+runtime qualification: **hundreds of automated tests and subtests pass** across the
+Ansible, OpenAlert, air-gap, and multi-pillar packaging suites. Verified hardware and VM scenarios cover
 OpenAlert isolation/safety, Python-only and combined startup, PJSIP/IAX2 (AllStarLink
-on Debian 13, official `distro` on Ubuntu 26.04, and Tucny `22.9.0-1.el10` on Rocky
+on Debian 13, official `distro` on Ubuntu 26.04 AMD64 & Orange Pi 5 Plus ARM64, and Tucny `22.9.0-1.el10` on Rocky
 10 / AlmaLinux 10 — ensure `iptables-nft` is present on minimal AlmaLinux 10 images),
 `standard` `airgapped` provisioning with offline Piper TTS synthesis and UI
-login, connected `enterprise` provisioning with live Keycloak OIDC login, OpenAlert
+login, connected `enterprise` provisioning with live Keycloak OIDC login, physical
+ARM64 Orange Pi 5 Plus `online` + `airgapped` USB GSM SMS / LAN SIP call validation, OpenAlert
 in-place and relocated adoption/recovery, zero-change reruns, external-service
 ownership, legacy entry points and pinned Git/local delivery. Whole-tree lint is not
 clean because role-prefix naming findings remain explicitly deferred as tracked debt
-(not suppressed). Physical Orange Pi 5 Plus ARM64 hardware execution and live
-telephony/radio dispatch remain separate operational validation gates.
+(not suppressed). Live public SIP trunk / LoRa RF / BLE dispatch requires explicit
+operator authorization.
 
 See [tests/README.md](tests/README.md) for reproduction and test runner details.

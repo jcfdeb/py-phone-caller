@@ -40,4 +40,4 @@ sudo apt install ./dist/linux/py-phone-caller_1.2.0-1_all.deb ./dist/linux/opena
 sudo dnf install ./dist/linux/py-phone-caller-1.2.0-1.noarch.rpm ./dist/linux/openalertd-1.2.0-1.x86_64.rpm
 ```
 
-After installing the package, initialize `/opt/py-phone-caller/venv` from the bundled `/opt/py-phone-caller/wheels` and configure `/etc/py-phone-caller/.secrets.toml` as detailed in **[`deploy/docs/05-linux-deb-rpm-deployment.md`](../../docs/05-linux-deb-rpm-deployment.md)**.
+After installing the package, initialize `/opt/py-phone-caller/venv` from the bundled `/opt/py-phone-caller/wheels` and configure `/etc/py-phone-caller/.secrets.toml` as detailed in **[`deploy/docs/05-linux-deb-rpm-deployment.md`](../../docs/05-linux-deb-rpm-deployment.md)**, then run **[10. End-to-End Installation Validation Checklist](../../docs/10-end-to-end-installation-validation.md)** (note: the native system service user is `py-phone-caller`).

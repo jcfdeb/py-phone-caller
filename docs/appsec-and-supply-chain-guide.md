@@ -48,7 +48,7 @@ The pipeline covers the entire polyglot repository:
 +-----------------------------------------------------------------------------------+
 | 2. PRE-PUSH / PR GATE (~30-90s)                                                   |
 |    task verify:all  +  task sec:ci                                                |
-|    ├── verify:smoke / verify:py / verify:rust (300 Python + 114 Rust tests)       |
+|    ├── verify:smoke / verify:py / verify:rust (321+ verify:py / 636+ suite Python + 124 Rust) |
 |    ├── sec:sast:full  (Ruff S + Bandit SARIF + Semgrep OSS + Cargo Clippy -D W)   |
 |    ├── sec:sca:all    (uv export -> pip-audit, cargo-deny, cargo-audit, OSV)      |
 |    └── sec:iac        (Trivy config across Dockerfiles, Compose, K8s, Helm)       |
@@ -216,7 +216,7 @@ Run `task --list` anytime from the repository root to view all tasks.
 | `task sec:secrets:history` | Secrets | `gitleaks detect` + `trufflehog git --only-verified` | `.security-reports/gitleaks.sarif` |
 | `task sec:sast:fast` | Python SAST | `uv run ruff check --select S src/ test/ tests/ deploy/` | — |
 | `task sec:sast:py` | Deep SAST | Bandit (`pyproject.toml`) + Semgrep OSS (`p/python`, `p/rust`, `p/owasp-top-ten`) | `bandit.sarif`, `semgrep.sarif` |
-| `task sec:sast:rust` | Rust Lint | `cargo clippy --manifest-path src/openalert/Cargo.toml --all-targets --locked -- -D warnings` | — |
+| `task sec:sast:rust` | Rust Lint | `cargo clippy --locked -- -D warnings` on both `src/openalert` (`--all-targets`) and `sms_rust_backend` | — |
 | `task sec:sca:py` | Python SCA | `uv export --all-packages --no-emit-workspace` piped into `pip-audit` (prod & all) | `pip-audit-prod.json`, `pip-audit-all.json` |
 | `task sec:sca:rust` | Rust SCA | `cargo deny check` (`deny.toml`) + `cargo audit` on `openalertd` & `sms_rust_backend` | `cargo-audit.json`, `cargo-audit-sms.json` |
 | `task sec:sca:osv` | Multi-SCA | `osv-scanner scan source` across `uv.lock` + both `Cargo.lock` files | `osv.sarif` |
@@ -236,7 +236,7 @@ Run `task --list` anytime from the repository root to view all tasks.
 | `task verify:build:sms-rust` | Compiles and installs the editable `rust_engine` (`sms_rust_backend`) PyO3 extension into `.venv` |
 | `task verify:smoke` | ~15s smoke gate: `uv lock --check` + headless import of all 12 Python services & `rust_engine` + `cargo check --locked` |
 | `task verify:py` | Runs Python unit, Web UI, SMS Rust engine, AppSec contract, packaging, and documentation/site coherence tests (`test/`, `tests/`, `tests/test_docs_coherence.py`, Ansible bundle) |
-| `task verify:rust` | Runs `cargo clippy -- -D warnings` + all **114** `openalertd` unit & integration tests |
+| `task verify:rust` | Runs `cargo clippy -- -D warnings` + all **`124` Rust tests** (`121` `openalertd` + `3` `sms_rust_backend`) |
 | `task verify:all` | Runs `verify:smoke` -> `verify:py` -> `verify:rust` -> `sec:fast` |
 | `task sec:fix:py PKG=<name>` | Upgrades **one** Python package in `uv.lock`, runs `verify:smoke` + `verify:py`, and **auto-rolls back `uv.lock`** if anything fails |
 | `task sec:fix:rust PKG=<crate>` | Upgrades **one** Rust crate in `src/openalert/Cargo.lock`, runs `verify:rust` + `cargo deny`, and **auto-rolls back `Cargo.lock`** on failure |
@@ -254,7 +254,7 @@ Security hardening and dependency updates must never break alerting, telephony, 
 2. **Full Python, Packaging & Coherence Suite (`task verify:py`):**
    - Runs the regression suite covering Asterisk ARI callers/recallers, WebSocket monitoring, Prometheus webhooks, Kokoro/Silero/Piper TTS generation, Flask Web UI routes, OIDC/gateway integration, SQLite/Rust SMS queueing, AppSec pipeline contracts, PyPI/DEB/RPM/K8s/Air-gap/Ansible packaging, and [`tests/test_docs_coherence.py`](../tests/test_docs_coherence.py) (unified version parity, zero broken relative links, zero raw LaTeX arrows, and rendered `_site/manual/*.html` checks when `_site/` is built).
 3. **Full Rust Suite (`task verify:rust`):**
-   - Enforces zero Clippy warnings (`-D warnings`) and executes all 64 unit tests + 50 integration tests in `src/openalert`.
+   - Enforces zero Clippy warnings (`-D warnings`) and executes all `121` unit & integration tests in `src/openalert` plus Clippy and `3` unit tests in `sms_rust_backend` (`124` Rust tests total).
 4. **Hybrid GitHub Pages Build (`task docs:build`):**
    - Stages and normalizes Markdown via [`deploy/pages/build_pages.py`](../deploy/pages/build_pages.py), builds the MkDocs Material portal from [`mkdocs.yml`](../mkdocs.yml) into `_site/manual/`, and copies the landing pages (`docs/index.html`, `docs/openalert/index.html`, `docs/404.html`, assets). Run this **before** `task verify:all` so `tests/test_docs_coherence.py` also inspects the freshly rendered `_site/manual/` HTML.
 
@@ -283,7 +283,7 @@ Security hardening and dependency updates must never break alerting, telephony, 
    - Backs up `uv.lock` to `.security-reports/uv.lock.bak`.
    - Runs `uv lock --upgrade-package aiohttp`.
    - Syncs `.venv` via `uv sync --frozen --all-packages --inexact` (preserving all 12 workspace members **and** the compiled `rust_engine` extension).
-   - Runs `task verify:smoke` and `task verify:py` (300 tests).
+   - Runs `task verify:smoke` and `task verify:py` (`321+` tests).
    - **If any test fails:** automatically restores the backup `uv.lock`, re-syncs `.venv`, and exits non-zero!
 4. **Confirm the vulnerability is gone:**
    ```bash
@@ -312,6 +312,7 @@ Security hardening and dependency updates must never break alerting, telephony, 
    ```bash
    cargo update --manifest-path src/py-phone-caller-utils/py_phone_caller_utils/sms/rust_engine/Cargo.toml -p <crate>
    task verify:build:sms-rust
+   task verify:rust
    uv run --no-sync pytest test/test_caller_sms.py
    ```
 4. **When an advisory is blocked by an upstream major dependency** (for example, transitive crates pinned inside `bitchat-qudag = "0.1.0"` or major `pyo3`/`sqlx`/`rusqlite` upgrades):
@@ -356,7 +357,7 @@ Follow these secure coding patterns across `src/` so Ruff `S`, Bandit, and Semgr
 
 ### 7.3 Rust Static Analysis & Supply-Chain Policy (`sec:sast:rust` & `deny.toml`)
 
-- **Clippy (`-D warnings`):** Run `task sec:sast:rust` after editing `src/openalert/**/*.rs`. Every compiler or Clippy warning is treated as an error so real defects are never buried in noise.
+- **Clippy (`-D warnings`):** Run `task sec:sast:rust` after editing `src/openalert/**/*.rs` or `src/py-phone-caller-utils/py_phone_caller_utils/sms/rust_engine/src/**/*.rs`. Every compiler or Clippy warning is treated as an error so real defects are never buried in noise.
 - **Adding a New Crate to `src/openalert/Cargo.toml`:**
   Run `cargo deny --manifest-path src/openalert/Cargo.toml --config deny.toml check licenses bans sources`.
   - [`deny.toml`](../deny.toml) rejects copyleft licenses (`GPL-*`, `AGPL-*`), wildcard version specs (`*`), yanked crates, and non-`crates.io` git/registry sources across both `x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu`.
@@ -470,3 +471,10 @@ While the `py-phone-caller` workspace runs natively on **Python 3.14**, `semgrep
 
 ### Q5: Running `pip-audit` manually fails on `kokoro==0.9.4`
 Always run `task sec:sca:py` (or pass `--no-deps --disable-pip` to `pip-audit`). `uv export --frozen --all-packages --no-emit-workspace` already resolves the exact transitive graph for Python 3.14, whereas `pip`'s internal resolver trips over upstream `Requires-Python` metadata on transitive ML/TTS packages.
+
+---
+
+## See Also
+
+- **[UV Workspace & Packaging Guide](uv-migration-and-workspace-guide.md)** · **[Contributing Guide](../CONTRIBUTING.md)** · **[Security Policy](../SECURITY.md)**
+- **[Release Packaging (`08`)](../deploy/docs/08-release-packaging.md)** · **[ARM64 & Air-Gapped Appliance (`09`)](../deploy/docs/09-arm64-appliance-and-airgapped-deployment.md)**

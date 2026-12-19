@@ -1,5 +1,8 @@
 # 📖 py-phone-caller Operator Installation Guide (A to Z)
 
+> [!WARNING]
+> **Archived / Historical Document:** This monolithic `v1.0.0` installation guide has been superseded by the modular **`v1.2.0`** manuals and is preserved for historical traceability only. For current installation, configuration, and operations, see **[Documentation Home](../README.md)** and **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**.
+
 Welcome to the comprehensive, step-by-step installation and operations guide for **py-phone-caller**. This document is designed for system administrators, DevOps engineers, and Site Reliability Engineers (SREs) who are deploying **py-phone-caller** for the first time.
 
 Whether you are deploying onto bare-metal servers, virtual machines with native systemd services, or containerized environments using Docker/Podman Compose, this guide walks you through every single step from A to Z.

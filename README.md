@@ -40,7 +40,7 @@ Sovereign emergency alerting, voice telephony, dual-channel SMS/SIP messaging, a
 
 The repository delivers two tightly integrated—yet independently deployable—pillars:
 
-1. **`py-phone-caller` (Python 3.14 + Rust GSM Engine)**: Turns monitoring alerts (*Prometheus Alertmanager, Nagios, Zabbix, Grafana*), scheduled jobs, or manual dispatches into outbound **Asterisk 22 voice calls** (with offline neural TTS and DTMF `4` acknowledgment) and **dual-channel SMS / RFC 3428 SIP `MESSAGE`** notifications (*on-premise USB GSM/LTE modems with always-UCS-2 encoding or Twilio*).
+1. **`py-phone-caller` (Python 3.14 + Rust GSM Engine)**: Turns monitoring alerts (*Prometheus Alertmanager, Nagios, Zabbix, Grafana*), scheduled jobs, or manual dispatches into outbound **Asterisk 22 voice calls** (with offline neural TTS, Silero `num2words` digit/IP normalization, and dual-mode DTMF `4` ACK / `5` repeat / `6` live escalation) and **triple-backend SMS / RFC 3428 SIP `MESSAGE`** notifications (*on-premise USB GSM/LTE modems with always-UCS-2 encoding, Twilio, or Asterisk PJSIP SIP `MESSAGE`*).
 2. **`OpenAlert` (`openalertd`, pure Rust)**: Autonomous store-and-forward edge and mesh router bridging off-grid **LoRa 868 MHz RF**, **BitChat Bluetooth LE**, **`/sos` Wi-Fi Captive Portals** (offline SVG CAPTCHA), and **Nostr (`NIP-ALERT` Kind 30000 & 0xChat NIP-17 E2EE C2)** directly into `py-phone-caller` or standalone webhooks.
 
 ## Start Here — Pick Your Deployment Tier
@@ -58,14 +58,14 @@ You do **not** need to configure all microservices or optional layers on day one
 
 ## Key Features
 
-- **Outbound Voice Calls**: Originated via Asterisk ARI with automated retry and backup escalation logic.
+- **Dual-Mode Outbound Voice Calls & Live Escalation**: Originated via Asterisk ARI supporting **`basic`** (DTMF `4` acknowledgment) and **`advanced`** (DTMF `4` acknowledge, `5` repeat, `6` live responder escalation with a fresh retry cycle) flows, plus automatic unacknowledged escalation via `asterisk_recaller`.
 - **Prometheus Alertmanager Integration**: Native webhook supporting call-only, SMS-only, simultaneous, or SMS-before-call escalation.
-- **Multi-Engine Neural TTS**: Kokoro-82M, Silero, Piper ONNX, Facebook MMS, AWS Polly, and Google gTTS with dynamic language discovery, speech rate control, and automated model preloading.
+- **Multi-Engine Neural TTS**: Kokoro-82M (`kokoro_tts`), Silero (`silero_tts`, with `num2words` digit/decimal/IPv4 expansion), Piper ONNX (`piper_tts`), Facebook MMS (`facebook_mms`), AWS Polly (`aws_polly`), and Google gTTS (`google_gtts`) with dynamic language discovery, speech rate control, and automated model preloading.
 - **Dynamic Language & Engine Routing**: Intelligent fallback resolving language aliases and delegating to installed offline models across engines.
-- **SMS Delivery**: Dual-backend support for cloud delivery via Twilio API or local air-gapped delivery via on-premise USB GSM/LTE modems (native Rust engine).
-- **Scheduling & Priority Queues**: Redis and Celery-backed execution supporting priority queues (P0 emergency routing) and scheduled delivery.
-- **Contact & On-Call Rotations**: Multi-tiered address book with time-windowed on-call coverage, priority rankings, and interactive calendar.
-- **Multilingual Web UI**: Flask management console with internationalization (`Flask-Babel`), RTL layout support (Arabic, Hebrew), European translations (German, Spanish, French, Italian, English), live TTS audio preview, bulk call acknowledgment, and incident audit reporting.
+- **Triple-Backend SMS & SIP `MESSAGE` Delivery**: Cloud delivery via Twilio (`twilio`), local air-gapped USB GSM/LTE modems (`on_premise` via `sms_rust_backend` with always-UCS-2 `70`-unit chunking), or zero-cost RFC 3428 Asterisk SIP `MESSAGE` (`sip_message` + optional `sip_message_fallback`), with dual-channel voice/SMS routing (`sms_phone_number`).
+- **Scheduling & Priority Queues**: Redis and Celery-backed execution supporting priority queues (`telephony.p0` emergency routing, `telephony.p2` scheduled) and dead-letter persistence.
+- **Contact & On-Call Rotations**: Multi-tiered address book with time-windowed on-call coverage, priority rankings, interactive calendar, and O(log N) indexed shared-phone warnings (`Shared` badges).
+- **Multilingual Web UI**: Flask management console with internationalization (`Flask-Babel`, 7 compiled languages including RTL `ar`/`he`), `Advanced`/`Escalated` status pills, live TTS audio preview, bulk call acknowledgment, `/api/docs` OpenAPI 3.0 portal, and incident audit reporting.
 - **Enterprise Resilience**: Asterisk ARI Circuit Breakers, distributed Redis locks, standardized health/readiness probes, and OpenTelemetry instrumentation.
 
 ## Architecture
@@ -114,8 +114,8 @@ flowchart TB
 | `asterisk_recaller` | Retries failed or unacknowledged calls and escalates to backups. | [README](src/asterisk_recaller/README.md) |
 | `caller_register` | Central registry for call attempts, status, and metadata. | [README](src/caller_register/README.md) |
 | `caller_scheduler` | Schedules future calls through Celery tasks. | [README](src/caller_scheduler/README.md) |
-| `celery_worker` | Executes queued and scheduled call tasks with priority routing. | [src/README.md](src/README.md) |
-| `caller_sms` | SMS notifications via Twilio or on-premise modem backend. | [README](src/caller_sms/README.md) |
+| `celery_worker` | Executes queued and scheduled call tasks with priority routing. | [README](src/celery_worker/README.md) |
+| `caller_sms` | SMS & SIP `MESSAGE` notifications via on-premise GSM modem, Twilio, or Asterisk PJSIP. | [README](src/caller_sms/README.md) |
 | `caller_prometheus_webhook` | Alertmanager-compatible webhook for calls and SMS. | [README](src/caller_prometheus_webhook/README.md) |
 | `caller_address_book` | Contact and on-call rotation management. | [README](src/caller_address_book/README.md) |
 | `generate_audio` | Multi-engine text-to-speech audio generation with dynamic language discovery and preloading. | [README](src/generate_audio/README.md) |
@@ -148,24 +148,25 @@ Depending on your environment and the features you plan to enable (outbound voic
   - In-memory message broker used by Celery for asynchronous call scheduling, priority queues, and distributed locking.
 
 ### 3. Text-to-Speech (TTS) Engines: Local vs. Cloud
-`generate_audio` converts alert text messages into Asterisk-compliant 8 kHz mono WAV audio files. You can choose between 100% offline local neural TTS or cloud-hosted synthesis:
+`generate_audio` converts alert text messages into Asterisk-compliant 8 kHz mono WAV audio files. You can choose between 100% offline local neural TTS or cloud-hosted synthesis (`src/config/settings.toml` defaults to `facebook_mms`, Ansible defaults to `kokoro_tts`, and Docker Compose / Helm / ARM64 appliance profiles default to `piper_tts`):
 
 | TTS Engine | Mode | What You Need | Key Benefits & Notes |
 | :--- | :--- | :--- | :--- |
-| **Kokoro-82M** *(Default & Recommended)* | **Local / Offline** | • CPU/RAM for inference<br>• Model weights (`kokoro-v1_0.pth` ~320MB) & voice embeddings cached in `pre_trained_models/kokoro_tts`<br>• `ffmpeg` for 8 kHz audio encoding | **Zero cloud accounts needed.** Runs 100% locally on CPU in air-gapped environments. Natural human-like speech. |
-| **Silero TTS** | **Local / Offline** | • PyTorch runtime & weights (`v3_<lang>.pt` ~50MB) cached in `pre_trained_models/silero_tts`<br>• `ffmpeg` for 8 kHz audio resampling | **Zero cloud accounts needed.** Ultra-compact, highly reliable offline neural TTS with multi-language speaker models (English, Spanish, German, French, Russian, Indic). Runs efficiently on low-resource hardware. |
-| **Piper ONNX** | **Local / Offline** | • ONNX voice model files (`.onnx` + `.onnx.json`) in `pre_trained_models/piper_tts`<br>• `ffmpeg` | Ultra-fast, lightweight neural speech synthesizer designed for local devices. |
-| **Facebook MMS** | **Local / Offline** | • Hugging Face MMS model checkpoint (`facebook/mms-tts-<lang>`)<br>• `ffmpeg` | Supports over 1,000+ languages completely offline. |
-| **AWS Polly** | **Cloud / Online** | • **Active AWS Account**<br>• AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `aws_polly_region_name`)<br>• IAM permission: `polly:SynthesizeSpeech`<br>• Outbound Internet connectivity | Cloud-managed TTS service with diverse multilingual voices. |
-| **gTTS** | **Cloud / Online** | • Outbound Internet access to Google Translate TTS | Lightweight cloud fallback for quick testing without API keys. |
+| **Kokoro-82M** (`kokoro_tts`) *(Ansible default)* | **Local / Offline** | • CPU/RAM for inference<br>• Model weights (`kokoro-v1_0.pth` ~320MB) & voice embeddings cached in `pre_trained_models/kokoro_tts`<br>• `ffmpeg` for 8 kHz audio encoding | **Zero cloud accounts needed.** Runs 100% locally on CPU in air-gapped environments. Natural human-like speech. |
+| **Silero TTS** (`silero_tts`) | **Local / Offline** | • PyTorch runtime & weights (`v3_<lang>.pt` ~50MB) cached in `pre_trained_models/silero_tts`<br>• `ffmpeg` for 8 kHz audio resampling | **Zero cloud accounts needed.** Ultra-compact offline neural TTS with `num2words` normalization (`normalize_numbers_for_silero()`) so numbers, decimals, and IPs speak cleanly across languages. |
+| **Piper ONNX** (`piper_tts`) *(Compose / ARM64 default)* | **Local / Offline** | • ONNX voice model files (`.onnx` + `.onnx.json`) in `pre_trained_models/piper_tts`<br>• `ffmpeg` | Ultra-fast, lightweight neural speech synthesizer designed for local devices and SBCs. |
+| **Facebook MMS** (`facebook_mms`) *(Base config default)* | **Local / Offline** | • Hugging Face MMS model checkpoint (`facebook/mms-tts-<lang>`)<br>• `ffmpeg` | Supports over 1,000+ languages completely offline. |
+| **AWS Polly** (`aws_polly`) | **Cloud / Online** | • **Active AWS Account**<br>• AWS credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `aws_polly_region_name`)<br>• IAM permission: `polly:SynthesizeSpeech`<br>• Outbound Internet connectivity | Cloud-managed TTS service with diverse multilingual voices. |
+| **gTTS** (`google_gtts`) | **Cloud / Online** | • Outbound Internet access to Google Translate TTS | Lightweight cloud fallback for quick testing without API keys. |
 
-### 4. SMS Dispatch Backends: Hardware USB Modem vs. Cloud
-`caller_sms` provides two distinct SMS dispatch backends:
+### 4. SMS & SIP `MESSAGE` Dispatch Backends: Hardware Modem vs. Cloud vs. Asterisk SIP
+`caller_sms` provides three distinct text dispatch backends:
 
 | SMS Backend | Mode | What You Need | Configuration & Details |
 | :--- | :--- | :--- | :--- |
-| **On-Premise Hardware Modem** (`on_premise`) | **Local / Offline** | • **Physical USB GSM / 3G / 4G LTE Modem** connected to the host.<br>• **Active SIM Card** with an SMS texting plan.<br>• Serial device nodes (e.g. `/dev/ttyUSB0`..`/dev/ttyUSB3`) accessible by the service user (`dialout` group).<br>• Compiled native Rust engine (`rust_engine`). | Set `caller_sms_carrier = "on_premise"` in `settings.toml`. **Zero cloud accounts needed.** High-availability modem pool with round-robin or failover strategy. Fully resilient when internet is down. |
+| **On-Premise Hardware Modem** (`on_premise`) | **Local / Offline** | • **Physical USB GSM / 3G / 4G LTE Modem** connected to the host.<br>• **Active SIM Card** with an SMS texting plan.<br>• Persistent `/dev/serial/by-id/...` device node accessible by the service user (`dialout` group + `ID_MM_DEVICE_IGNORE="1"` udev rule).<br>• Compiled native Rust engine (`sms_rust_backend` / `rust_engine`). | Set `caller_sms_carrier = "on_premise"` in `settings.toml`. **Zero cloud accounts needed.** High-availability modem pool with round-robin or failover strategy. Always-UCS-2 (`70` UTF-16 units/segment) ensures Unicode/accents transmit reliably. |
 | **Twilio Cloud SMS** (`twilio`) | **Cloud / Online** | • **Active Twilio Account**.<br>• Twilio Account SID (`twilio_account_sid`), Auth Token (`twilio_auth_token`), and an SMS-enabled sender number (`twilio_sms_from`).<br>• Outbound Internet access to `api.twilio.com`. | Set `caller_sms_carrier = "twilio"` in `settings.toml`. **Zero hardware required.** Immediate cloud dispatch worldwide. |
+| **Asterisk PJSIP SIP `MESSAGE`** (`sip_message`) | **Local / LAN / Trunk** | • **Asterisk PBX** with ARI `/ari/endpoints/sendMessage` enabled.<br>• Registered PJSIP endpoints or trunk supporting RFC 3428 SIP `MESSAGE`. | Set `caller_sms_carrier = "sip_message"` (legacy alias `"asterisk_sip"` accepted; optional `sip_message_fallback = true`). **Zero SIM/cloud cost** for on-net softphones such as Linphone on extension `1000`. |
 
 #### Hardware USB GSM Modem Inspection Example (`lsusb -tv`)
 When using the on-premise SMS engine with a USB cellular modem (e.g., Qualcomm, Option, Huawei, SIMCom, Quectel devices), verify that the Linux kernel attaches the `option` or `qcserial` serial driver:
@@ -185,10 +186,10 @@ operator@alert-host:~> lsusb -tv
             ID 1e0e:9001 Qualcomm / Option
 ```
 
-The native Rust engine automatically communicates over the AT command interface (`/dev/ttyUSB*`) with full UTF-8 / UCS-2 character support and active duplicate suppression.
+The native Rust engine communicates over persistent `/dev/serial/by-id/...` AT command interfaces with always-UCS-2 (`AT+CSCS="UCS2"`) encoding and active duplicate suppression (see [`docs/hardware-and-field-kit-bom.md`](docs/hardware-and-field-kit-bom.md)).
 
 ### 5. Monitoring System Integrations (Optional)
-- **Prometheus Alertmanager**: Webhook receiver configured to POST to `http://<host>:8084/alert`.
+- **Prometheus Alertmanager**: Webhook receiver configured to POST to `http://<host>:8084/call_only` (or `/sms_only`, `/sms_before_call`, `/call_and_sms`; see [`src/caller_prometheus_webhook/README.md`](src/caller_prometheus_webhook/README.md)).
 - **Nagios Core / XI**: Event handler script (`assets/scripts/nagios/nagios_event_handler_call.sh`) configured in commands.
 - **Zabbix Server / Proxy**: Alert script (`assets/scripts/zabbix/zabbix_alert_call.sh`) configured in Media Types.
 
@@ -200,14 +201,14 @@ All deployment guides are centralized under **[`deploy/docs/README.md`](deploy/d
 - **[01. Architecture, Prerequisites & Configuration Reference](deploy/docs/01-architecture-and-prerequisites.md)**: Service port map (`:8081`–`:8087`, `:5000`, `:8090`), Asterisk ARI dialplan setup, `settings.toml`, `.secrets.toml`, TTS models, and USB GSM modems.
 - **[02. Native Ansible Deployment Guide](deploy/docs/02-ansible-deployment.md)** ([`deploy/ansible/`](deploy/ansible/README.md)): Independently select OpenAlert, Python, and Asterisk (`standard` / `enterprise`, `online` / `airgapped`, plus `adopt.yml`, `backup.yml`, `restore.yml`, `rollback.yml`).
 - **[03. Docker & Docker Compose Deployment Guide](deploy/docs/03-docker-compose-deployment.md)** ([`deploy/compose/`](deploy/compose/README.md)): Full 15-container stack, USB GSM/LoRa/BLE hardware passthrough (`docker-compose.hardware.yml`), and APISIX/Keycloak gateway overlay (`docker-compose.gateway.yml`).
-- **[04. Kubernetes & Helm v3 Deployment Guide](deploy/docs/04-kubernetes-and-helm-deployment.md)** ([`deploy/helm/py-phone-caller/`](deploy/helm/py-phone-caller/README.md) & [`deploy/k8s/`](deploy/k8s/README.md)): Parameterized Helm v3 chart (`py-phone-caller-1.2.0.tgz`) and 43-resource Kustomize manifests.
+- **[04. Kubernetes & Helm v3 Deployment Guide](deploy/docs/04-kubernetes-and-helm-deployment.md)** ([`deploy/helm/py-phone-caller/`](deploy/helm/py-phone-caller/README.md) & [`deploy/k8s/`](deploy/k8s/README.md)): Parameterized Helm v3 chart (`py-phone-caller-1.2.0.tgz`) and 44-resource Kustomize manifests.
 - **[05. Native Linux Packages (`.deb` & `.rpm`) Guide](deploy/docs/05-linux-deb-rpm-deployment.md)** ([`deploy/packaging/linux/`](deploy/packaging/linux/README.md)): Native `apt` (`.deb`) and `dnf` (`.rpm`) installation for Debian/Ubuntu and RHEL/Rocky/AlmaLinux.
 - **[06. Python Wheels (`PyPI`) & Systemd Deployment Guide](deploy/docs/06-pypi-and-systemd-deployment.md)** ([`deploy/packaging/pypi/`](deploy/packaging/pypi/README.md) & `deploy/systemd/`): Installing `py-phone-caller[all]==1.2.0` into a custom virtual environment with `systemd` units.
 - **[07. Enterprise Gateway (`APISIX` + `Keycloak`) & Observability](deploy/docs/07-enterprise-gateway-and-observability.md)** ([`docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md`](docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md) & [`deploy/dashboards/`](deploy/dashboards/README.md)): Zero-Trust OIDC SSO, 3-tier RBAC, Prometheus scraping, and turnkey Grafana dashboard.
 - **[08. Release Packaging & Verification Guide](deploy/docs/08-release-packaging.md)** ([`deploy/packaging/`](deploy/packaging/README.md)): Reproducibly building all 33 distributable release archives/packages in `dist/` via `deploy/packaging/build_all_releases.py`.
 - **[09. ARM64 Appliance & Air-Gapped Deployment Guide](deploy/docs/09-arm64-appliance-and-airgapped-deployment.md)**: All-in-one Orange Pi 5 Plus (RK3588 `aarch64`) deployment in both `online` and 100% `airgapped` modes (`unshare --net`), signed `file:` APT mirror, USB GSM SIM7600E-H, and local SIP softphone verification.
 - **[10. End-to-End Installation Validation Checklist](deploy/docs/10-end-to-end-installation-validation.md)**: Copy-pasteable 12-Gate verification procedure covering systemd, private listeners, DB/Redis, Asterisk ARI/Stasis, `openalertd`, Rust SMS, Piper TTS, strict-TLS Web UI + `/api/docs`, air-gap isolation, idempotency, and cold reboot recovery.
-- **OpenAlert Nostr Alert Specification (`NIP-ALERT`)**: [`docs/openalert/NIP-ALERT.md`](docs/openalert/NIP-ALERT.md)
+- **OpenAlert Configuration & Nostr Specs**: [`docs/openalert/README.md`](docs/openalert/README.md) · [`docs/openalert/CONFIGURATION_GUIDE.md`](docs/openalert/CONFIGURATION_GUIDE.md) · [`docs/openalert/NIP-ALERT.md`](docs/openalert/NIP-ALERT.md)
 
 ## Quick Start
 
@@ -299,7 +300,7 @@ Legacy [combined](deploy/ansible/deploy_all/README.md), [Python](deploy/ansible/
 - **[Enterprise Gateway & Keycloak SSO Guide](docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)** - Automated and manual guide for Apache APISIX & Keycloak OIDC.
 - **[Asterisk PBX Configuration & Examples](docs/asterisk-pbx-configuration-guide.md)** - Complete `/etc/asterisk/*.conf` examples (ARI, PJSIP VoIP trunks, local softphone extension `1000`, Stasis + DTMF `4` ACK dialplan, `modules.conf`, and SELinux).
 - **[FreePBX & Asterisk GUI Setup Guide](docs/freepbx-asterisk-setup-guide.md)** - Visual FreePBX walkthrough plus native Asterisk 22 Ansible automation & local SIP Extension `1000`.
-- **[OpenAlert Architecture & Nostr Alerting (`NIP-ALERT`)](docs/openalert/README.md)** - Decentralized LoRa RF, BitChat BLE, `/sos` Captive Portal, and Nostr bridge (`openalertd`).
+- **[OpenAlert Architecture & Configuration](docs/openalert/README.md)** ([TOML & Env Guide](docs/openalert/CONFIGURATION_GUIDE.md), [`NIP-ALERT.md`](docs/openalert/NIP-ALERT.md)) - Decentralized LoRa RF, BitChat BLE, `/sos` Captive Portal, NIP-57 Zaps, and Nostr bridge (`openalertd`).
 - **[Web UI Operator Tour](docs/web-ui-tour/README.md)** - Visual walkthrough of the multilingual Web Management UI, calls table, SMS dashboard, and on-call calendars.
 - **[OpenTelemetry & Observability Guide](docs/opentelemetry-guide.md)** - Metrics scraping (`/metrics`), health/readiness probes (`/health`, `/ready`), and distributed tracing ([Tempo](docs/tempo_traces.md)).
 - **[UV Workspace & Packaging Guide](docs/uv-migration-and-workspace-guide.md)** - Python 3.14 UV workspace, Maturin Rust SMS engine, dependency management, and container builds.
@@ -318,7 +319,8 @@ Legacy [combined](deploy/ansible/deploy_all/README.md), [Python](deploy/ansible/
 - [Caller Prometheus Webhook](src/caller_prometheus_webhook/README.md) - Alertmanager webhook that turns Prometheus alerts into calls and SMS.
 - [Caller Register](src/caller_register/README.md) - Call registry service for call attempts, statuses, and scheduled calls.
 - [Caller Scheduler](src/caller_scheduler/README.md) - Celery-backed scheduler for future call execution.
-- [Caller SMS](src/caller_sms/README.md) - SMS gateway service with Twilio and on-premise modem backends.
+- [Celery Worker](src/celery_worker/README.md) - Background Celery worker executing priority (`telephony.p0`/`p2`) and scheduled call tasks.
+- [Caller SMS](src/caller_sms/README.md) - Triple-backend messaging gateway (`on_premise` USB GSM always-UCS-2, `twilio`, and `sip_message`).
 - [Generate Audio](src/generate_audio/README.md) - Text-to-speech service for generating call audio files.
 - [py-phone-caller-utils](src/py-phone-caller-utils/README.md) - Shared utility library for config, DB, TTS, SMS, and telemetry helpers.
 - [py_phone_caller_ui](src/py_phone_caller_ui/README.md) - Flask web UI for calls, schedules, users, and WS events.

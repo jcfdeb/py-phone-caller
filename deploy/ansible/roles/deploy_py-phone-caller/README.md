@@ -1,18 +1,20 @@
 ## Shared role and migration contract
 
+See **[`deploy/docs/02-ansible-deployment.md`](../../../docs/02-ansible-deployment.md)** for the complete Ansible deployment walkthrough and **[Enterprise Gateway & Keycloak SSO Guide](../../../../docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)** for `enterprise` APISIX/Keycloak OIDC details.
+
 The role remains named `deploy_py-phone-caller`; existing `py_phone_caller_*`
 variables are retained. It explicitly includes `postgresql`, `queue`, `gateway`,
 `reverse_proxy`, and `firewall`, which consume the same variable namespace and
 effective configuration. Entrypoints own inventory loading and platform preflight:
-the new native path targets Debian 13 / Ubuntu 26.04; legacy RedHat package,
-PostgreSQL initialization, Valkey, COPR, and firewalld branches remain available.
+the native path supports Debian 13, Ubuntu 26.04 (`x86_64` and `aarch64`), Rocky Linux 10,
+and AlmaLinux 10 (`SELinux Enforcing`); legacy RedHat package, PostgreSQL
+initialization, Valkey, COPR, and firewalld branches remain available.
 
 `py_phone_caller_topology` defaults to `legacy`, preserving the switches below.
 Explicit `standard`/`enterprise` profiles add consistent authentication, ingress
 and TLS policy; `py_phone_caller_connectivity: airgapped` requires a complete
 offline artifact set. See [the topology contract](../../docs/topologies.md).
-New profiles are not yet runtime-qualified; no existing ingress is adopted or
-disabled automatically.
+Both `standard` (`online` and `airgapped`) and `enterprise` (`APISIX` + `Keycloak OIDC`) profiles have passed live VM/appliance qualification; no pre-existing external ingress is adopted or disabled automatically.
 
 | Management selector | Default / compatibility |
 | --- | --- |
@@ -40,9 +42,9 @@ is copied, not controller inventories or credentials. Existing `src/`, `data/`,
 models, rendered config, and generated audio survive migration. Inspect/copy any
 legacy state to its configured runtime path yourself; the role does not delete it.
 
-Native installation retains `uv sync --frozen --all-packages --no-dev`. Full ARM
-lock qualification is a later gate. AMD64 startup/rerun checks passed on Debian 13
-and Ubuntu 26.04 LTS with uv **0.11.15** / Python **3.14.5**; the uv catalogue does
+Native installation retains `uv sync --frozen --all-packages --no-dev`. Startup and
+zero-change rerun checks passed on Debian 13, Ubuntu 26.04 LTS (`x86_64` and Orange
+Pi 5 Plus `aarch64`), Rocky Linux 10, and AlmaLinux 10 with uv **0.11.15** / Python **3.14.5**; the uv catalogue does
 not offer 3.14.6. See [tested inputs and mappings](../../docs/python-native.md).
 `--inexact` preserves the explicitly installed native SMS/spaCy extras only when
 selected. Supply reviewed `sha256:<64 lowercase hex>` values for

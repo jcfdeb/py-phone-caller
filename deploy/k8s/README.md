@@ -1,8 +1,8 @@
 ### Kubernetes Deployment Guide (py-phone-caller 1.2.0)
 
-> **Centralized Step-by-Step Guide**: See **[`deploy/docs/04-kubernetes-and-helm-deployment.md`](../docs/04-kubernetes-and-helm-deployment.md)** (and the **[Deployment Documentation Hub](../docs/README.md)**) for the complete, verified step-by-step Kubernetes and Helm v3 installation guide.
+> **Centralized Step-by-Step Guide**: See **[`deploy/docs/04-kubernetes-and-helm-deployment.md`](../docs/04-kubernetes-and-helm-deployment.md)** (and the **[Deployment Documentation Hub](../docs/README.md)**) for the complete, verified step-by-step Kubernetes and Helm v3 installation guide. See also **[Architecture & Call Flows](../../docs/architecture-and-call-flows.md)** and **[Enterprise Gateway & IAM Guide](../../docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)**.
 
-This directory contains production-ready Kubernetes manifests for deploying the complete `py-phone-caller` stack:
+This directory contains **44** production-ready Kubernetes resources (across 21 manifest files, 18 Deployments) for deploying the complete `py-phone-caller` stack:
 - **Infrastructure**: PostgreSQL 17, Redis 7, HAProxy reverse proxy & Ingress.
 - **Microservices**: `caller_register`, `caller_address_book`, `generate_audio`, `asterisk_caller`, `asterisk_ws_monitor`, `asterisk_recaller`, `caller_sms`, `caller_prometheus_webhook`, `caller_scheduler`, `py_phone_caller_ui`, `celery_worker`, and `openalertd`.
 

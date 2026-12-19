@@ -17,14 +17,9 @@ The `grafana-py-phone-caller.json` template provides a turnkey, production-grade
 
 ### Option B: Automated Import via Grafana HTTP API
 ```bash
-curl -X POST http://admin:admin@grafana.lan:3000/api/dashboards/db \
-  -H "Content-Type: application/json" \
-  -d @- << 'EOF'
-{
-  "dashboard": $(cat deploy/dashboards/grafana-py-phone-caller.json),
-  "overwrite": true
-}
-EOF
+jq '{dashboard: ., overwrite: true}' deploy/dashboards/grafana-py-phone-caller.json \
+  | curl -fsS -X POST http://admin:admin@grafana.lan:3000/api/dashboards/db \
+    -H "Content-Type: application/json" -d @-
 ```
 
 ---
@@ -69,3 +64,11 @@ scrape_configs:
 | **SMS Gateway Health** | SMS throughput, carrier failover rates, and modem health | `py_phone_caller_sms_dispatched_total{carrier=...}` |
 | **API Gateway Ingress** | APISIX HTTP status code distribution (2xx, 4xx, 5xx) and latency | `apisix_http_status`, `apisix_http_latency_bucket` |
 | **System Resources** | Process RSS memory and CPU utilization per microservice | `process_resident_memory_bytes`, `process_cpu_seconds_total` |
+
+---
+
+## 4. Prometheus Watchdog Alerting Rules (`prometheus-alerting-rules.yml`)
+
+Load [`prometheus-alerting-rules.yml`](prometheus-alerting-rules.yml) into Prometheus `rule_files:` to trigger self-monitoring watchdog alerts (`PyPhoneCallerWatchdog`) when `py-phone-caller` microservices, Asterisk ARI, or `openalertd` experience downtime, queue backlogs, or high TTS/API error rates.
+
+See **[Day-2 SRE Runbook & Self-Monitoring Rules](../../docs/sre-day2-operations-and-watchdog.md)**, **[OpenTelemetry & Observability Guide](../../docs/opentelemetry-guide.md)**, and **[Grafana Tempo Distributed Tracing](../../docs/tempo_traces.md)** for full configuration and alert routing details.

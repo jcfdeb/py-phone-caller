@@ -27,6 +27,8 @@ data:
     asterisk_call_app_route_place_call = "place_call"
     asterisk_call_app_route_call_to_queue = "call_to_queue"
     asterisk_call_app_route_play = "play"
+    call_flow_mode = "basic"
+    call_flow_max_repeats = 3
     seconds_to_forget = 300
     client_timeout_total = 5
 
@@ -38,6 +40,7 @@ data:
     call_register_app_route_voice_message = "msg"
     call_register_app_route_acknowledge = "ack"
     call_register_app_route_heard = "heard"
+    call_register_app_route_escalate = "escalate"
     call_register_scheduled_call_app_route = "scheduled_call"
 
     [asterisk_ws_monitor]
@@ -89,6 +92,11 @@ data:
     prometheus_webhook_app_route_sms_before_call = "sms_before_call"
     prometheus_webhook_app_route_call_and_sms = "call_and_sms"
     prometheus_webhook_receivers = [ "+391234567890" ]
+    require_auth = false
+    coalescing_enabled = false
+    coalescing_window_seconds = 10
+    coalescing_max_samples = 3
+    use_redis_dedup = false
 
     [caller_sms]
     caller_sms_http_scheme = "http"
@@ -97,6 +105,8 @@ data:
     caller_sms_app_route = "send_sms"
     sms_before_call_wait_seconds = 120
     caller_sms_carrier = "twilio"
+    sms_saas_fallback = false
+    sms_sip_message_enabled = true
     twilio_sms_from = "+1123456789"
 
     [caller_address_book]
@@ -107,6 +117,8 @@ data:
     caller_address_book_route_modify_contact = "contact_modify"
     caller_address_book_route_delete_contact = "contact_delete"
     caller_address_book_route_on_call_contact = "contact_on_call"
+    caller_address_book_route_on_call_contacts = "contacts_on_call"
+    caller_address_book_route_check_phone = "contact_check_phone"
     caller_address_book_service_export = "contacts_export_csv"
     caller_address_book_service_import = "contacts_import_csv"
 

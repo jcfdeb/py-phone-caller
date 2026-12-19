@@ -471,8 +471,8 @@ async def test_endpoint_escalate_same_phone_two_contacts_advances_then_stops(aio
         return web.json_response(
             {
                 "contacts": [
-                    {"phone_number": "+393349246425", "name": "Alice", "surname": "Primary"},
-                    {"phone_number": "+393349246425", "name": "Alice", "surname": "Backup"},
+                    {"phone_number": "+390123456789", "name": "Alice", "surname": "Primary"},
+                    {"phone_number": "+390123456789", "name": "Alice", "surname": "Backup"},
                 ],
                 "count": 2,
             }
@@ -497,14 +497,14 @@ async def test_endpoint_escalate_same_phone_two_contacts_advances_then_stops(aio
     reg_app = await caller_register.init_app()
     mock_mark = AsyncMock(return_value=True)
     mock_state = AsyncMock(side_effect=[
-        ({"393349246425"}, {}),
-        ({"393349246425"}, {"393349246425": 1}),
+        ({"390123456789"}, {}),
+        ({"390123456789"}, {"390123456789": 1}),
     ])
     reg_app["service"].db = SimpleNamespace(
         get_call_context_by_channel=AsyncMock(
             side_effect=[
                 {
-                    "phone": "00393349246425",
+                    "phone": "00390123456789",
                     "message": "Same-number escalation test",
                     "msg_chk_sum": "chk-same-phone",
                     "seconds_to_forget": 300,
@@ -513,7 +513,7 @@ async def test_endpoint_escalate_same_phone_two_contacts_advances_then_stops(aio
                     "cycle_done": False,
                 },
                 {
-                    "phone": "00393349246425",
+                    "phone": "00390123456789",
                     "message": "Same-number escalation test",
                     "msg_chk_sum": "chk-same-phone",
                     "seconds_to_forget": 300,
@@ -534,10 +534,10 @@ async def test_endpoint_escalate_same_phone_two_contacts_advances_then_stops(aio
     )
     assert resp1.status == 200
     assert await resp1.text() == "ESCALATED"
-    mock_mark.assert_awaited_once_with("chan-1", "+393349246425")
+    mock_mark.assert_awaited_once_with("chan-1", "+390123456789")
     await asyncio.sleep(0.05)
     assert len(dispatched_calls) == 1
-    assert dispatched_calls[0]["phone"] == "+393349246425"
+    assert dispatched_calls[0]["phone"] == "+390123456789"
 
     # Call #2: no 3rd contact exists -> NO_BACKUP without closing Call #2
     mock_mark.reset_mock()

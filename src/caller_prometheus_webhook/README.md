@@ -16,6 +16,8 @@ Routes are configured in `settings.toml` under `[caller_prometheus_webhook]`:
 - `POST /<prometheus_webhook_app_route_sms_before_call>` (default: `/sms_before_call`)
 - `POST /<prometheus_webhook_app_route_call_and_sms>` (default: `/call_and_sms`)
 
+All endpoints accept optional `call_flow` (`"basic"` | `"advanced"` for DTMF `4` ACK, `5` Repeat, `6` Live Escalation) and `lang` overrides via query parameter (`?call_flow=advanced`), top-level JSON key, or Alertmanager alert labels/annotations (`labels.call_flow: advanced`).
+
 When deployed behind Apache APISIX Gateway:
 - `POST /api/v1/alerts/<route>`
 
@@ -95,7 +97,7 @@ receivers:
 ```
 
 > [!TIP]
-> The secret for `py-phone-caller-m2m` is generated automatically during deployment and can be displayed using `./show-credentials.sh` on the control node or retrieved from `/etc/py-phone-caller/credentials.env` on the server.
+> The secret for `py-phone-caller-m2m` is generated automatically during Ansible deployment and can be retrieved from `/etc/py-phone-caller/credentials.env` on the target server (or your Ansible control-node `credentials/` directory / Vault inventory).
 
 ---
 
@@ -110,8 +112,13 @@ prometheus_webhook_app_route_call_only = "call_only"
 prometheus_webhook_app_route_sms_only = "sms_only"
 prometheus_webhook_app_route_sms_before_call = "sms_before_call"
 prometheus_webhook_app_route_call_and_sms = "call_and_sms"
-prometheus_webhook_receivers = ["+39123456789"]
+prometheus_webhook_receivers = ["oncall"]   # Or explicit E.164 list / extension
 require_auth = false   # Set to true to enforce M2M Bearer token validation
+# Alert Storm Coalescing & Incident Batching (v1.2.0)
+coalescing_enabled = false
+coalescing_window_seconds = 10
+coalescing_max_samples = 3
+use_redis_dedup = false
 ```
 
 ## Running Locally
@@ -126,3 +133,9 @@ uv run python -m caller_prometheus_webhook.caller_prometheus_webhook
 ```bash
 docker build -t caller-prometheus-webhook -f src/caller_prometheus_webhook/Dockerfile .
 ```
+
+## See Also
+
+- **[Architecture & Call Flows](../../docs/architecture-and-call-flows.md)** · **[Services & Endpoints Reference (`:8084`)](../../docs/services-and-endpoints.md)** · **[Interactive OpenAPI 3.0 Explorer](../../docs/api-explorer.md)**
+- **[Enterprise APISIX Gateway & Keycloak M2M Guide](../../docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)** · **[Deployment Guide 07](../../deploy/docs/07-enterprise-gateway-and-observability.md)**
+- **[Day-2 SRE Runbook & Self-Monitoring Rules](../../docs/sre-day2-operations-and-watchdog.md)** · **[OpenAlert Mesh Bridge (`openalertd`)](../../docs/openalert/README.md)**

@@ -1061,7 +1061,7 @@ pub fn dashboard_html() -> &'static str {
           </div>
           <div class="form-group">
             <label>Recipient Phone Number (+E.164)</label>
-            <input type="text" id="sms-manual-phone" class="form-control" placeholder="+393349246425">
+            <input type="text" id="sms-manual-phone" class="form-control" placeholder="+15550100100">
           </div>
           <div class="form-group">
             <label>Message Content (UCS-2 / ASCII)</label>
@@ -1080,11 +1080,11 @@ pub fn dashboard_html() -> &'static str {
           </div>
           <div class="form-group">
             <label>Outbound Emergency Alert Recipients (newline separated)</label>
-            <textarea id="sms-recipients-input" class="form-control" rows="3" placeholder="+393349246425"></textarea>
+            <textarea id="sms-recipients-input" class="form-control" rows="3" placeholder="+15550100100"></textarea>
           </div>
           <div class="form-group">
             <label>Authorized Inbound Senders (newline separated)</label>
-            <textarea id="sms-senders-input" class="form-control" rows="3" placeholder="+393349246425"></textarea>
+            <textarea id="sms-senders-input" class="form-control" rows="3" placeholder="+15550100100"></textarea>
           </div>
           <button class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="saveSmsConfig()">
             Save &amp; Hot-Reload SMS Config
@@ -1417,11 +1417,11 @@ pub fn dashboard_html() -> &'static str {
           </p>
           <div class="form-group">
             <label>Outbound Emergency SMS Recipients (+E.164, newline separated)</label>
-            <textarea id="config-sms-recipients-text" class="form-control" rows="3" placeholder="+393349246425"></textarea>
+            <textarea id="config-sms-recipients-text" class="form-control" rows="3" placeholder="+15550100100"></textarea>
           </div>
           <div class="form-group">
             <label>Authorized Inbound Senders (+E.164, newline separated; empty = all permitted)</label>
-            <textarea id="config-sms-senders-text" class="form-control" rows="3" placeholder="+393349246425"></textarea>
+            <textarea id="config-sms-senders-text" class="form-control" rows="3" placeholder="+15550100100"></textarea>
           </div>
           <div style="display: flex; justify-content: flex-end;">
             <button class="btn btn-primary" onclick="saveSmsAclFromConfigTab()">Save SMS Access Control</button>

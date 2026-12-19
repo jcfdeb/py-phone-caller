@@ -242,6 +242,9 @@ class SmsDispatchService:
             else:
                 phone = voice_phone
 
+        if carrier == "asterisk_sip":
+            carrier = SmsCarrier.SIP_MESSAGE.value
+
         known_carriers = {
             SmsCarrier.TWILIO.value,
             SmsCarrier.ON_PREMISE.value,

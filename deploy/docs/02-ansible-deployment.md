@@ -5,11 +5,11 @@ The **Modular Native Ansible Installer** (`deploy/ansible/site.yml`) is the flag
 It allows you to independently select any combination of the three core components (`stack_deploy_py_phone_caller`, `stack_deploy_asterisk`, `stack_deploy_openalert`), choose between `standard` and `enterprise` (APISIX + Keycloak OIDC) topologies, run either `online` or 100% `airgapped`, and manage full operational lifecycles (`adopt.yml`, `backup.yml`, `restore.yml`, `rollback.yml`).
 
 > [!NOTE]
-> **Verified OS Matrix (`2026-11-19`)**
+> **Verified OS Matrix (`2026-11-23`)**
 > - **Debian 13 (`trixie`) AMD64**: Qualified for `standard` (`online` & `airgapped`), `enterprise`, AllStarLink Asterisk 22 (`2:22.10.1+asl3-3.10.8-1.deb13`), and OpenAlert systemd lifecycle/adoption.
 > - **Ubuntu 26.04.1 LTS (`resolute`) AMD64**: Qualified for `standard` (`online` & `airgapped`), `enterprise`, official Ubuntu Asterisk 22 (`1:22.5.2~dfsg`), and OpenAlert systemd lifecycle/adoption.
-> - **Rocky Linux 10.2 AMD64 (`SELinux Enforcing`)**: Qualified for `online` `standard` and `enterprise` with Tucny Asterisk 22 (`22.9.0-1.el10`), OpenAlert systemd lifecycle (`openalertd.service`), Valkey, and live Keycloak OIDC login.
-> - **ARM64 (`aarch64` / Orange Pi 5 Plus RK3588, Armbian 26.11.3 / Ubuntu 26.04 LTS)**: Qualified for all-in-one `standard` (`online` & `airgapped`) with Asterisk 22 (`distro`), PostgreSQL 18, Redis 8, Caddy internal TLS, `openalertd v1.2.0` (`arm64`), offline Piper TTS, authentic UI login, `changed=0` reruns, and cold-reboot recovery. See **[09. ARM64 Appliance & Air-Gapped Deployment](09-arm64-appliance-and-airgapped-deployment.md)** and **[10. End-to-End Installation Validation](10-end-to-end-installation-validation.md)**.
+> - **Rocky Linux 10.2 & AlmaLinux 10 (`SELinux Enforcing`) AMD64**: Qualified for `standard` and `enterprise` with Tucny Asterisk 22 (`22.9.0-1.el10`), OpenAlert systemd lifecycle (`openalertd.service`), Valkey, and live Keycloak OIDC login (see **[Enterprise Gateway & IAM Guide](../../docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)** and **[Guide 07](07-enterprise-gateway-and-observability.md)**).
+> - **ARM64 (`aarch64` / Orange Pi 5 Plus RK3588, Armbian 26.11.3 / Ubuntu 26.04 LTS)**: Qualified for all-in-one `standard` (`online` & `airgapped`) with Asterisk 22 (`distro`), PostgreSQL 18, Redis 8, Caddy internal TLS, `openalertd v1.2.0` (`arm64`), offline Piper TTS, authentic UI login, `changed=0` reruns, and cold-reboot recovery. See **[09. ARM64 Appliance & Air-Gapped Deployment](09-arm64-appliance-and-airgapped-deployment.md)**, **[Hardware & Field-Kit BOM](../../docs/hardware-and-field-kit-bom.md)**, and **[10. End-to-End Installation Validation](10-end-to-end-installation-validation.md)**.
 
 ---
 
@@ -123,18 +123,20 @@ all:
           py_phone_caller_spacy_model_checksum: "sha256:1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85"
           py_phone_caller_caddy_signing_key_checksum: "sha256:783dfee04b19e851a928cd87b34710213ebbe7628f98d9f34595ab83be578c00"
 
-          # 4. Asterisk Package Provider
+          # 4. Asterisk Package Provider & Dual-Mode Dialplan
           #    - Debian 13: 'allstarlink' (requires asterisk_http_bindaddr: "127.0.0.1")
           #    - Ubuntu 26.04: 'distro'
-          #    - Rocky Linux 10: 'tucny' (requires asterisk_http_bindaddr: "127.0.0.1")
+          #    - Rocky Linux 10 / AlmaLinux 10: 'tucny' (requires asterisk_http_bindaddr: "127.0.0.1")
           asterisk_package_provider: allstarlink
           asterisk_http_bindaddr: "127.0.0.1"
           asterisk_sip_bindaddr: "127.0.0.1:5060"
           asterisk_sip_trunk_enabled: false
+          asterisk_call_flow_mode: "basic"       # "basic" (4=ACK) or "advanced" (4=ACK, 5=Repeat, 6=Escalate); installs all 5 .wav prompts
+          asterisk_call_flow_max_repeats: 3
           local_sip: false
           local_iax: false
           # Set true (with asterisk_sip_bindaddr: "0.0.0.0:5060") to auto-provision
-          # ready-to-use local SIP extension 1000 with a random password logged on run:
+          # ready-to-use local SIP extension 1000 with a random password logged on run (see 5-Min Quickstart & Asterisk Guide):
           asterisk_sip_exten_1000_enabled: false
 
           # 5. Load reviewed Python config & encrypted secrets vars files
@@ -148,6 +150,9 @@ all:
           py_phone_caller_config_overrides:
             commons:
               asterisk_host: "127.0.0.1"
+            asterisk_call:
+              call_flow_mode: "basic"            # Match asterisk_call_flow_mode ("basic" or "advanced")
+              call_flow_max_repeats: 3
             database:
               db_host: "127.0.0.1"
             queue:
@@ -161,9 +166,9 @@ all:
             py_phone_caller_ui:
               ui_listen_on_host: "127.0.0.1"
             caller_sms:
-              caller_sms_carrier: twilio
+              caller_sms_carrier: twilio         # "twilio", "on_premise", or "sip_message"
 
-          # 7. OpenAlert Release Bundle & Instance Definition (mapping keyed by instance name)
+          # 7. OpenAlert Release Bundle & Instance Definition (see OpenAlert Configuration Guide)
           openalert_release:
             source: /abs/path/to/dist/openalertd-v1.2.0-linux-x86_64.tar.gz
             sha256: "<sha256-of-openalertd-v1.2.0-archive>"
@@ -248,13 +253,13 @@ The Ansible suite includes dedicated Day-2 operational playbooks under `deploy/a
 
 ---
 
-## Deep-Dive Ansible Reference Documents
+## Deep-Dive Ansible & Companion Reference Documents
 
-For specialized topics, see the detailed topical references inside `deploy/ansible/docs/`:
-- **[OpenAlert Role Contract & Variables](../ansible/docs/openalert.md)**
+For specialized topics, see the detailed topical references inside `deploy/ansible/docs/` and `docs/`:
+- **[OpenAlert Role Contract & Variables](../ansible/docs/openalert.md)** · **[OpenAlert Configuration Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)**
 - **[Python Native Role & Variable Mapping](../ansible/docs/python-native.md)**
-- **[Asterisk Providers (AllStarLink, Ubuntu Official, Tucny EL10) & PJSIP/IAX2](../ansible/docs/asterisk-provider.md)**
-- **[Standard, Enterprise & Air-Gapped Topologies](../ansible/docs/topologies.md)**
-- **[Backup, Restore, Rollback & Legacy Adoption Runbook](../ansible/docs/lifecycle.md)**
-- **[Orange Pi 5 Plus ARM64 Appliance Contract](../ansible/docs/appliance-arm64.md)**
-- **[Support Matrix & Cloud VM Qualification Ledger](../ansible/docs/support-matrix.md)**
+- **[Asterisk Providers (AllStarLink, Ubuntu Official, Tucny EL10) & PJSIP/IAX2](../ansible/docs/asterisk-provider.md)** · **[Asterisk PBX Configuration Examples](../../docs/asterisk-pbx-configuration-guide.md)** · **[5-Minute Local Quickstart](../../docs/quickstart-5-minutes.md)**
+- **[Standard, Enterprise & Air-Gapped Topologies](../ansible/docs/topologies.md)** · **[Enterprise Gateway & IAM Guide](../../docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)**
+- **[Backup, Restore, Rollback & Legacy Adoption Runbook](../ansible/docs/lifecycle.md)** · **[Day-2 SRE Runbook & Watchdog](../../docs/sre-day2-operations-and-watchdog.md)**
+- **[Orange Pi 5 Plus ARM64 Appliance Contract](../ansible/docs/appliance-arm64.md)** · **[Hardware & Field-Kit BOM](../../docs/hardware-and-field-kit-bom.md)**
+- **[Support Matrix & Cloud VM Qualification Ledger](../ansible/docs/support-matrix.md)** · **[12-Gate End-to-End Validation](10-end-to-end-installation-validation.md)**

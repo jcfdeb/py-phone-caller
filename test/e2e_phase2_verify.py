@@ -107,7 +107,7 @@ async def test_3_sovereign_sms_fallback_behavior(session):
 
     # Dispatch SMS to non-existent GSM modem or Twilio without credentials (should fail-fast sovereignly)
     url_send = f"http://{TARGET_HOST}:{SMS_PORT}/send_sms"
-    test_phone = "00393349246425"
+    test_phone = "00390123456789"
     async with session.post(url_send, json={"phone": test_phone, "message": "Test Phase 2 Sovereign Dispatch"}) as resp:
         data = await resp.json()
         # On-premise modem will fail because no physical USB modem is plugged into this VM,
@@ -123,8 +123,8 @@ async def test_4_inbound_sms_acknowledgment_flow(session):
     print(" 4. Two-Way Inbound SMS Acknowledgment (ACK / OK Token Matching)")
     print("=" * 70)
 
-    test_phone = "+393349246425"
-    clean_phone = "00393349246425"
+    test_phone = "+390123456789"
+    clean_phone = "00390123456789"
     test_chan = f"chan-phase2-{uuid.uuid4().hex[:8]}"
     test_msg = "Phase 2 Live Inbound ACK Test Alert"
 

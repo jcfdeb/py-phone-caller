@@ -141,7 +141,7 @@ services:
       - OPENALERT_REST__LISTEN_PORT=8090
       - OPENALERT_REST__ENABLE_CORS=true
       - OPENALERT_STORAGE__PATH=/var/lib/openalert/openalert.db
-      - OPENALERT_STORAGE__RETENTION_DAYS=30
+      - OPENALERT_STORAGE__RETENTION_SECONDS=900
       - OPENALERT_DASHBOARD__AUTH__ENABLED=true
       - OPENALERT_DASHBOARD__AUTH__USERNAME=admin
       - OPENALERT_DASHBOARD__AUTH__PASSWORD_HASH=9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
@@ -201,14 +201,29 @@ spec:
 
 OpenAlert guarantees **Zero Plaintext Secrets in TOML files**:
 
-### Inbound REST Ingress (`[rest.auth]`)
-Incoming alerts and operator management APIs are guarded by SHA-256 password or token hashes. The plaintext password is never stored on disk:
+### Inbound REST, Webhook HMAC/Anti-Replay & TLS Security (`[rest.auth]` & `[rest.tls]`)
+Incoming alerts and operator management APIs use **three independent constant-time (`subtle::ConstantTimeEq`) authentication domains** (`[dashboard.auth]`, `[rest.auth]`, `[sos.auth]`) so public/SOS access never leaks admin privileges, while `GET /health` always stays unauthenticated for container liveness probes. Plaintext passwords are never stored on disk (`openalertd hash-password`):
 
 ```toml
 [rest.auth]
-type = "basic"
+type = "basic"   # or "bearer" (token_hash)
 username = "operator"
 password_hash = "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+# Optional raw-body HMAC-SHA256 verification & anti-replay guard for inbound webhooks:
+# Header: X-OpenAlert-Signature: sha256=<hex> (or X-Hub-Signature-256)
+# Replay header: X-OpenAlert-Timestamp: <unix_epoch_seconds> (checked against webhook_max_skew_seconds)
+[rest]
+webhook_secret = "shared-hmac-secret"
+webhook_max_skew_seconds = 60
+
+# Optional native TLS & mutual TLS (mTLS) client certificate verification:
+[rest.tls]
+enabled = false
+cert_path = "/etc/openalertd/tls/server.crt"
+key_path = "/etc/openalertd/tls/server.key"
+client_ca_path = "/etc/openalertd/tls/ca.crt"
+require_client_cert = false
 ```
 Or via environment:
 ```bash
@@ -217,8 +232,8 @@ export OPENALERT_REST__AUTH__USERNAME="operator"
 export OPENALERT_REST__AUTH__PASSWORD_HASH="sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 ```
 
-### Emergency SOS Portal & Offline CAPTCHA (`[sos]` & `[sos.auth]`)
-Field nodes can expose a simplified Emergency SOS Web Portal (default `/sos`) while keeping the administrative NOC UI isolated behind a localhost port or reverse proxy:
+### Emergency SOS Portal, Offline CAPTCHA & PIN-Gated Nostr Info (`[sos]` & `[sos.auth]`)
+Field nodes can expose a simplified Emergency SOS Web Portal (default `/sos`) while keeping the administrative NOC UI isolated behind localhost or `nginx` Port 80 allowlisting (`packaging/wifi-ap/`):
 
 ```toml
 [sos]
@@ -226,10 +241,11 @@ enabled = true
 path = "/sos"
 title = "OpenAlert Emergency SOS"
 default_severity = "critical"
-captcha_enabled = true
+captcha_enabled = true     # 10 min HMAC-SHA256 token TTL, 1024-nonce replay cache
 cooldown_seconds = 10
 gps_enabled = true
 nostr_dm_enabled = true
+nostr_pin = ""             # Optional plaintext or "sha256:<hex>" gating /api/v1/sos/nostr-info
 zap_enabled = true
 
 [sos.auth]
@@ -244,7 +260,7 @@ lud16 = "openalert@getalby.com"
 
 [nostr.zaps]
 enabled = true
-trusted_provider_pubkeys = []
+trusted_provider_pubkeys = []   # Optional LNURL provider BIP-340 pubkey allowlist
 min_sats_warning = 21
 min_sats_critical = 1000
 min_sats_emergency = 10000
@@ -253,17 +269,53 @@ notify_oxchat_subscribers = true
 ```
 
 ### Outbound Webhook Egress (`[py_phone_caller.webhooks.auth]`)
-Outbound HTTP POST requests dispatched to `py-phone-caller` support dynamic `${ENV_VAR}` secret expansion:
+Outbound HTTP POST requests dispatched to `py-phone-caller` support dynamic `${ENV_VAR}` secret expansion (point `url` at your `caller_prometheus_webhook` endpoint—typically `http://127.0.0.1:8084/sms_before_call`, `/call_only`, `/call_and_sms`, or `/sms_only`):
 
 ```toml
 [[py_phone_caller.webhooks]]
-url = "http://127.0.0.1:9099/alerts"
+url = "http://127.0.0.1:8084/sms_before_call"
 priority = 0
 
 [py_phone_caller.webhooks.auth]
 type = "basic"
 username = "admin"
 password = "${CALLER_WEBHOOK_PASSWORD}"
+```
+
+### Heterogeneous Peering, LoRa RF Duty-Cycle & 3-Tier Off-Grid Time Sync (`[peering]` & `[peering.time_sync]`)
+For off-grid LoRa (`868`/`915 MHz`), LAN, and WireGuard links, `openalertd` frames `postcard` + `XChaCha20-Poly1305` datagrams over **RFC 1055 SLIP** (`END = 0xC0`), enforces a rolling 1-hour **ETSI EN 300 220 1.0%** airtime regulator (`36,000 ms` budget, post-TX silence `99 × T_air`, with life-safety `Critical`/`Emergency` priority bypass), and computes composite distance-vector path cost (`Cost = BaseWeight + min(RTT_ms / 10, 500) + (LossRate × 500) + P_rf`, where `P_rf` penalizes SNR degradation quadratically down to `-12.5 dB`).
+
+Because battery/solar SBCs lack battery-backed RTCs, **`[peering.time_sync]`** provides 3-tier authenticated clock synchronization over LoRa:
+1. **Tier 1 (Zero extra TX):** Opportunistic drift estimation (`T_gateway + AirTime/2 - T_local`) piggybacked on packets from an authoritative `time_source = true` gateway.
+2. **Tier 2 (Heartbeats & Beacons):** Cold-boot + periodic `TimeSyncReq`/`TimeSyncResp` (`heartbeat_interval_minutes = 10`) and gateway `TimeBeacon` broadcasts (`beacon_interval_minutes = 15`), plus a `1.5–2.5 s` half-duplex turnaround window before `RouteAdv` replies.
+3. **Tier 3 (Monotonic Offset & Optional Kernel Step):** Lock-free `AtomicI64` user-space offset + SQLite monotonic floor, with optional `clock_settime` when `step_system_clock = true`.
+
+```toml
+[peering]
+enabled = true
+shared_key = "<32-byte-hex-key>"
+clock_skew_tolerance_secs = 300
+
+[peering.time_sync]
+enabled = true
+time_source = false
+heartbeat_interval_minutes = 10
+beacon_interval_minutes = 15
+step_system_clock = false
+```
+
+### Cellular USB GSM SMS Subsystem (`[sms]`)
+`openalertd` drives AT serial modems using **always-UCS-2** (`AT+CSCS="UCS2"`, `AT+CSMP=17,167,0,8`) with surrogate-safe **70 UTF-16 code-unit** multipart chunking (`(1/n) ` headers) and non-blocking `try_lock()` SIM slot polling (`AT+CMGL="ALL"` followed by `AT+CMGD=<idx>` cleanup):
+
+```toml
+[sms]
+enabled = true
+port = "auto"   # /dev/ttySMS -> /dev/simcom-at -> /dev/serial/by-id/*if02* -> /dev/ttyUSB2
+baud_rate = 115200
+poll_interval_secs = 5
+ttl_minutes = 1440
+recipients = ["+15550100100"]
+authorized_senders = ["+15550100100"]
 ```
 
 At runtime, `openalertd` dynamically resolves `${CALLER_WEBHOOK_PASSWORD}` from the process environment, formats the HTTP `Authorization: Basic ...` header, and POSTs the alert safely.
@@ -292,6 +344,7 @@ For bare-metal and VM installations, operators can inspect and modify configurat
 | `rest.listen_port` | `OPENALERT_REST__LISTEN_PORT` | u16 | `8090` | Ingress HTTP port |
 | `rest.enable_cors` | `OPENALERT_REST__ENABLE_CORS` | Bool | `true` | Cross-Origin Resource Sharing |
 | `rest.webhook_secret` | `OPENALERT_REST__WEBHOOK_SECRET` | String | `None` | HMAC-SHA256 inbound signature secret |
+| `rest.webhook_max_skew_seconds` | `OPENALERT_REST__WEBHOOK_MAX_SKEW_SECONDS` | u64 | `60` | Replay rejection window for `X-OpenAlert-Timestamp` |
 | `sos.enabled` | `OPENALERT_SOS__ENABLED` | Bool | `true` | Simplified Emergency SOS web portal |
 | `sos.path` | `OPENALERT_SOS__PATH` | String | `"/sos"` | Configurable URL path for the SOS portal |
 | `sos.title` | `OPENALERT_SOS__TITLE` | String | `"OpenAlert Emergency SOS"` | Custom header title on SOS interface |
@@ -299,11 +352,12 @@ For bare-metal and VM installations, operators can inspect and modify configurat
 | `sos.captcha_enabled` | `OPENALERT_SOS__CAPTCHA_ENABLED` | Bool | `true` | Offline 4-digit SVG visual CAPTCHA |
 | `sos.cooldown_seconds` | `OPENALERT_SOS__COOLDOWN_SECONDS` | u64 | `10` | Minimum cooldown between SOS submissions |
 | `sos.gps_enabled` | `OPENALERT_SOS__GPS_ENABLED` | Bool | `true` | One-tap browser GPS coordinates button on `/sos` |
+| `sos.nostr_pin` | `OPENALERT_SOS__NOSTR_PIN` | String | `""` | Optional PIN (or `sha256:`) guarding `/api/v1/sos/nostr-info` |
 | `sos.zap_enabled` | `OPENALERT_SOS__ZAP_ENABLED` | Bool | `false` | NIP-57 Lightning Zap invoice & QR generator on `/sos` |
 | `sos.auth.enabled` | `OPENALERT_SOS__AUTH__ENABLED` | Bool | `false` | Optional HTTP Basic Auth for `/sos` |
 | `storage.path` | `OPENALERT_STORAGE__PATH` | String | `"data/openalert.db"` | Path to SQLite database (`:memory:` for ephemeral RAM) |
-| `storage.retention_days` | `OPENALERT_STORAGE__RETENTION_DAYS` | u32 | `30` | Sliding window alert retention |
-| `routing.default_destinations` | `OPENALERT_ROUTING__DEFAULT_DESTINATIONS` | Array | `["nostr"]` | Default destinations (`nostr`, `py_phone_caller`, `bitchat`, `peering`, `sms`) |
+| `storage.retention_seconds` | `OPENALERT_STORAGE__RETENTION_SECONDS` | u64 | `900` | Sliding window alert retention in seconds |
+| `routing.default_destinations` | `OPENALERT_ROUTING__DEFAULT_DESTINATIONS` | Array | `["nostr"]` | Default destinations (`nostr`, `webhook` [alias `py_phone_caller`], `bitchat`, `peering`, `sms`) |
 | `routing.dedup_cache_size` | `OPENALERT_ROUTING__DEDUP_CACHE_SIZE` | usize | `1000` | Max alert signatures in LRU cache |
 | `routing.dedup_ttl_seconds` | `OPENALERT_ROUTING__DEDUP_TTL_SECONDS` | u64 | `3600` | De-duplication time window |
 | `nostr.kind` | `OPENALERT_NOSTR__KIND` | u64 | `30000` | Default event kind |
@@ -335,3 +389,12 @@ openalertd check-config config/openalertd.toml
 # Generate secure password hash for auth configurations
 openalertd hash-password "MyMasterPassword"
 ```
+
+---
+
+## See Also
+
+- **[OpenAlert Architecture Overview](README.md)** · **[NIP-ALERT Specification](NIP-ALERT.md)**
+- **[Hardware Compatibility & Field-Kit BOM (`udev` rules)](../hardware-and-field-kit-bom.md)** · **[Day-2 SRE Runbook & Watchdog](../sre-day2-operations-and-watchdog.md)**
+- **[Interactive OpenAPI 3.0 Explorer (`24` `openalertd` ops)](../api-explorer.md)**
+- **Deployment Pillars:** **[02. Native Ansible](../../deploy/docs/02-ansible-deployment.md)** · **[03. Docker Compose](../../deploy/docs/03-docker-compose-deployment.md)** · **[04. Kubernetes & Helm](../../deploy/docs/04-kubernetes-and-helm-deployment.md)** · **[05. Linux `.deb`/`.rpm`](../../deploy/docs/05-linux-deb-rpm-deployment.md)** · **[09. ARM64 & Air-Gapped Appliance](../../deploy/docs/09-arm64-appliance-and-airgapped-deployment.md)**

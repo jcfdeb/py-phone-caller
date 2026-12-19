@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn test_phone_number_ucs2() {
-        let number = "+393349246425";
+        let number = "+390123456789";
         let hex = to_ucs2_hex(number);
         let decoded = from_ucs2_hex(&hex).expect("Failed to decode number hex");
         assert_eq!(decoded, number);

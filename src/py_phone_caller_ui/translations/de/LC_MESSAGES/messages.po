@@ -168,8 +168,8 @@ msgstr "Nachname"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:156
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:277
-msgid "International format starting with + (e.g. +393349246425)"
-msgstr "Internationales Format beginnend mit + (z. B. +393349246425)"
+msgid "International format starting with + (e.g. +15550100100)"
+msgstr "Internationales Format beginnend mit + (z. B. +15550100100)"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:167
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:288
@@ -299,10 +299,10 @@ msgstr "Kontaktdaten & Telefonnummern"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:405
 msgid ""
-"Contacts must include standard E.164 phone numbers (e.g. +393349246425) "
+"Contacts must include standard E.164 phone numbers (e.g. +15550100100) "
 "to dial properly through Asterisk ARI SIP trunks and GSM modems."
 msgstr ""
-"Kontakte müssen standardmäßige E.164-Telefonnummern (z. B. +393349246425)"
+"Kontakte müssen standardmäßige E.164-Telefonnummern (z. B. +15550100100)"
 " enthalten, um ordnungsgemäß über Asterisk ARI SIP-Trunks und GSM-Modems "
 "gewählt zu werden."
 
@@ -1147,8 +1147,8 @@ msgstr "Zieltelefonnummer"
 
 #: src/py_phone_caller_ui/templates/base.html:254
 #: src/py_phone_caller_ui/templates/base.html:292
-msgid "E.164 international format (e.g. +393349246425)."
-msgstr "Internationales E.164-Format (z. B. +393349246425)."
+msgid "E.164 international format (e.g. +15550100100)."
+msgstr "Internationales E.164-Format (z. B. +15550100100)."
 
 #: src/py_phone_caller_ui/templates/base.html:269
 msgid "Speech Audio Message"

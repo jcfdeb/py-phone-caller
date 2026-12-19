@@ -7,10 +7,10 @@ The `generate_audio` service is an asynchronous HTTP microservice built on `aioh
 ## Key Features
 
 - **6 Supported TTS Engines**:
-  - **Kokoro-82M** (`kokoro_tts`): Default local high-fidelity neural synthesizer.
-  - **Silero TTS** (`silero_tts`): Fast, lightweight offline PyTorch neural voice synthesis.
-  - **Piper ONNX** (`piper_tts`): Ultra-fast offline neural TTS via ONNX Runtime.
-  - **Facebook MMS** (`facebook_mms`): Offline multilingual VITS checkpoints supporting hundreds of languages.
+  - **Kokoro-82M** (`kokoro_tts`): Default in Ansible server deployments; natural local high-fidelity neural synthesizer.
+  - **Silero TTS** (`silero_tts`): Fast, lightweight offline PyTorch neural voice synthesis (`normalize_numbers_for_silero()` expands numbers, decimals, and IPv4 tokens via `num2words` before synthesis).
+  - **Piper ONNX** (`piper_tts`): Ultra-fast offline neural TTS via ONNX Runtime (default in Docker Compose, Kubernetes/Helm, and ARM64 appliance profiles).
+  - **Facebook MMS** (`facebook_mms`): Default in base `src/config/settings.toml`; offline multilingual VITS checkpoints supporting hundreds of languages.
   - **AWS Polly** (`aws_polly`): Cloud-managed voice synthesis.
   - **Google gTTS** (`google_gtts`): Cloud fallback.
 - **Dynamic Model Discovery & Capabilities Endpoint (`GET /languages`)**:
@@ -151,12 +151,11 @@ Configured under the `[generate_audio]` table in `settings.toml`:
 
 ```toml
 [generate_audio]
-tts_engine = "kokoro_tts"             # Options: kokoro_tts, silero_tts, piper_tts, facebook_mms, aws_polly, google_gtts
+tts_engine = "kokoro_tts"             # Options: kokoro_tts, silero_tts, piper_tts, facebook_mms, aws_polly, google_gtts (base settings.toml sets facebook_mms; Compose/Helm/ARM64 default to piper_tts)
 generate_audio_host = "127.0.0.1"
 generate_audio_port = 8082
 generate_audio_app_route = "make_audio"
 is_audio_ready_endpoint = "is_audio_ready"
-languages_endpoint = "languages"
 serving_audio_folder = "audio"
 pre_trained_models_folder = "pre_trained_models"
 
@@ -180,4 +179,18 @@ silero_tts = ["en", "es"]
 ```bash
 export CALLER_CONFIG_DIR=src/config
 uv run python -m generate_audio.generate_audio
+# or via entrypoint: ppc-generate-audio
 ```
+
+## Docker
+Build from the **repository root** (`.` context is required for workspace lockfiles):
+```bash
+docker build -t generate-audio -f src/generate_audio/Dockerfile .
+# Optional full offline model preload:
+docker build --build-arg PRELOAD_ALL_MODELS=true -t generate-audio -f src/generate_audio/Dockerfile .
+```
+
+## Cross-References
+- [Services & Endpoints Reference](../../docs/services-and-endpoints.md)
+- [Release 1.0.1 Strategy TTS Architecture](../../docs/1.0.1-release.md)
+- [Architecture & Call Flows Guide](../../docs/architecture-and-call-flows.md)

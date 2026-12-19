@@ -9,6 +9,9 @@
 .pages-stage
 _site
 dist
+**/dist
+docs
+docs/**
 data
 tmp
 tmp/**

@@ -11,7 +11,7 @@ A comprehensive guide to the **Multi-Package UV Workspace** architecture in `py-
 ### Key Advantages of UV Workspaces
 
 1. **Deterministic & Fast Dependency Resolution**:
-   A single root [`uv.lock`](../uv.lock) locks 187 dependencies across all microservices simultaneously in sub-second time, ensuring zero dependency drift across environments.
+   A single root [`uv.lock`](../uv.lock) locks `233` package entries across all microservices simultaneously in sub-second time, ensuring zero dependency drift across environments.
 2. **Granular Microservice Isolation**:
    Heavy machine learning and audio libraries (`torch`, `torchaudio`, `transformers`, `piper-tts`, `soundfile`) are isolated to [`generate_audio`](../src/generate_audio/pyproject.toml) and not forced onto lightweight REST APIs like `asterisk_caller` or `caller_register`.
 3. **Automatic Editable Inter-Package Linking**:
@@ -39,8 +39,8 @@ The workspace consists of a root meta-project and **12 member packages** located
 | **`src/caller_scheduler`** | `caller-scheduler` | REST Service (Port 8086) | `py_phone_caller_utils`, `aiohttp`, `pytz` |
 | **`src/caller_sms`** | `caller-sms` | SMS Gateway (Port 8085) | `py_phone_caller_utils`, `aiohttp`, `twilio` |
 | **`src/celery_worker`** | `celery-worker` | Celery Background Worker | `py_phone_caller_utils`, `celery[redis]` |
-| **`src/generate_audio`** | `generate-audio` | TTS Engine (Port 8082) | `py_phone_caller_utils`, `torch`, `torchaudio`, `transformers`, `gTTS`, `piper-tts`, `audioop-lts` |
-| **`src/py_phone_caller_ui`** | `py-phone-caller-ui` | Flask Web UI (Port 5000) | `py_phone_caller_utils`, `flask`, `flask-login`, `flask-session`, `asgiref`, `hypercorn`, `gunicorn` |
+| **`src/generate_audio`** | `generate-audio` | TTS Engine (Port 8082) | `py_phone_caller_utils`, `torch`, `torchaudio`, `transformers`, `kokoro`, `num2words`, `gTTS`, `piper-tts`, `audioop-lts` |
+| **`src/py_phone_caller_ui`** | `py-phone-caller-ui` | Flask Web UI (Port 5000) | `py_phone_caller_utils`, `flask`, `flask-login`, `flask-session`, `flask-babel`, `asgiref`, `hypercorn`, `gunicorn` |
 
 ---
 
@@ -276,27 +276,32 @@ uv publish --publish-url "https://gitlab.com/api/v4/projects/<PROJECT_ID>/packag
 ## 8. Rust Components: SMS Engine (`rust_engine`) & OpenAlert (`openalertd`)
 
 ### 8.1 Native USB GSM SMS Engine (`rust_engine`) with Maturin
-The [`py_phone_caller_utils`](../src/py-phone-caller-utils) package includes a native Rust extension built with **[Maturin](https://www.maturin.rs/)** and **PyO3**, used when `caller_sms` is configured with `caller_sms_carrier = "on_premise"`. It drives multi-modem AT serial ports with **always-UCS-2 UTF-8 encoding** and automatic **70 UTF-16 code-unit multipart chunking** (never splitting surrogate pairs).
+The [`py_phone_caller_utils`](../src/py-phone-caller-utils) package includes a native Rust extension (`sms_rust_backend` / `rust_engine`) built with **[Maturin](https://www.maturin.rs/)** and **PyO3**, used when `caller_sms` is configured with `caller_sms_carrier = "on_premise"`. It drives multi-modem AT serial ports with **always-UCS-2 UTF-8 encoding** and automatic **70 UTF-16 code-unit multipart chunking** (never splitting surrogate pairs).
 
-- **Graceful Fallback**: When the compiled Rust extension is not present (or no GSM modem is attached), `caller_sms` cleanly falls back to configured carriers (`asterisk_sip` RFC 3428 SIP `MESSAGE` for local SIP extensions, or `twilio` if `sms_saas_fallback = true`).
-- **Local Development**:
+- **Graceful Fallback**: When the compiled Rust extension is not present (or no GSM modem is attached), `caller_sms` cleanly falls back to configured carriers (`sip_message` RFC 3428 SIP `MESSAGE` for local SIP extensions, or `twilio` if `sms_saas_fallback = true`).
+- **Local Development & Rust Verification**:
   ```bash
+  # Build & install editable extension in .venv (shortcut: task verify:build:sms-rust)
   cd src/py-phone-caller-utils
-  PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 uv run maturin develop --manifest-path py_phone_caller_utils/sms/rust_engine/Cargo.toml
+  PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 uv run --no-sync maturin develop --manifest-path py_phone_caller_utils/sms/rust_engine/Cargo.toml
+
+  # Run strict Clippy (-D warnings) and 3 Rust unit tests on sms_rust_backend (shortcut: task verify:rust)
+  PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 cargo clippy --manifest-path py_phone_caller_utils/sms/rust_engine/Cargo.toml --locked -- -D warnings
+  PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 cargo test --manifest-path py_phone_caller_utils/sms/rust_engine/Cargo.toml --locked
   ```
 - **Production Wheel Build**:
   ```bash
   cd src/py-phone-caller-utils
-  PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 uv run maturin build --release --manifest-path py_phone_caller_utils/sms/rust_engine/Cargo.toml
+  PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1 uv run --no-sync maturin build --release --manifest-path py_phone_caller_utils/sms/rust_engine/Cargo.toml
   ```
-  The built wheel is placed into `src/py-phone-caller-utils/py_phone_caller_utils/sms/rust_engine/target/wheels/`.
+  The built `sms_rust_backend-*.whl` is placed into `src/py-phone-caller-utils/py_phone_caller_utils/sms/rust_engine/target/wheels/`.
 
 ### 8.2 OpenAlert Field Mesh Daemon (`openalertd`)
-The optional decentralized mesh bridge (`src/openalert/`) is a standalone Rust crate (LoRa RF, BitChat BLE with BlueZ HCI self-healing, `/sos` Captive Portal, Nostr `NIP-ALERT`, Embedded Relay `:8088`, and direct always-UCS-2 USB GSM SMS). Build and test it directly with Cargo:
+The optional decentralized mesh bridge (`src/openalert/`) is a standalone Rust 2024 crate (LoRa RF, BitChat BLE with BlueZ HCI self-healing, `/sos` Captive Portal, Nostr `NIP-ALERT`, Embedded Relay `:8088`, and direct always-UCS-2 USB GSM SMS). Lint and run all `121` `openalertd` tests (`124` workspace Rust tests total with `sms_rust_backend`) directly with Cargo (or `task verify:rust`):
 ```bash
 cd src/openalert
-cargo build --release
-cargo test
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
 ```
 
 ---
@@ -325,7 +330,7 @@ RUN uv python install 3.14 && \
   ```bash
   ./src/build_all_images.sh
   ```
-- **Build all release artifacts (PyPI wheels, `.deb`, `.rpm`, Helm chart, SHA256SUMS)**: See **[`deploy/docs/08-release-packaging.md`](../deploy/docs/08-release-packaging.md)** (`deploy/packaging/build_all_releases.py`) and **[`deploy/docs/06-pypi-and-systemd-deployment.md`](../deploy/docs/06-pypi-and-systemd-deployment.md)**.
+- **Build all release artifacts (PyPI wheels, `.deb`, `.rpm`, Helm chart, SHA256SUMS)**: See **[`deploy/docs/08-release-packaging.md`](../deploy/docs/08-release-packaging.md)** (`deploy/packaging/build_all_releases.py`), **[`deploy/docs/05-linux-deb-rpm-deployment.md`](../deploy/docs/05-linux-deb-rpm-deployment.md)**, **[`deploy/docs/06-pypi-and-systemd-deployment.md`](../deploy/docs/06-pypi-and-systemd-deployment.md)**, **[`deploy/docs/09-arm64-appliance-and-airgapped-deployment.md`](../deploy/docs/09-arm64-appliance-and-airgapped-deployment.md)**, **[AppSec & Supply-Chain Guide](appsec-and-supply-chain-guide.md)**, and **[Contributing Guide](../CONTRIBUTING.md)**.
 
 ---
 
@@ -341,7 +346,7 @@ cp src/config/settings.toml src/config/.secrets.toml
 **Answer**: Python 3.13 and 3.14 removed standard library `audioop`. The workspace automatically includes [`audioop-lts`](https://pypi.org/project/audioop-lts/) to maintain seamless compatibility with `pydub` and TTS engines.
 
 ### Q: Cython compilation errors when building `curated-tokenizers` on Python 3.14?
-**Answer**: The root [`pyproject.toml`](../pyproject.toml) pins `build-constraint-dependencies = ["cython<3.1"]` under `[tool.uv]` so `uv sync` builds source distributions cleanly without Cython 3.1 incompatibilities.
+**Answer**: The root [`pyproject.toml`](../pyproject.toml) pins exact `build-constraint-dependencies = ["cython==3.0.12"]` under `[tool.uv]` for deterministic online and air-gapped source builds without Cython 3.1 incompatibilities.
 
 ### Q: How do I clean and reset the environment?
 ```bash

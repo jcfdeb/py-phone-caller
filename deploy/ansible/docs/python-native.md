@@ -2,9 +2,9 @@
 
 The shared entry point supports independently selected Python, Asterisk and
 OpenAlert on Debian 13, Ubuntu 26.04 LTS, Rocky Linux 10, and AlmaLinux 10. AMD64
-startup/rerun evidence is in the [support matrix](support-matrix.md); physical ARM64
-appliance execution remains a separate maintenance gate.
-Neither a working VM installation nor this document authorizes live adoption.
+and Orange Pi 5 Plus RK3588 ARM64 startup/rerun evidence is in the [support matrix](support-matrix.md)
+(see also **[02. Native Ansible Deployment](../../docs/02-ansible-deployment.md)** and **[09. ARM64 Appliance & Air-Gapped Deployment](../../docs/09-arm64-appliance-and-airgapped-deployment.md)**).
+Neither a working VM/appliance installation nor this document authorizes live adoption.
 
 ## Inventory and source inputs
 

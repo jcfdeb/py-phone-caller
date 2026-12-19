@@ -2076,10 +2076,10 @@ async fn test_sms_rest_config_hot_reload_and_sqlite_persistence() {
     // 2. Hot-reload configuration via POST /api/v1/sms/config
     let update_req = openalertd::models::SmsConfigUpdateRequest {
         recipients: Some(vec![
-            "+393349246425".to_string(),
-            "+393339988776".to_string(),
+            "+15550100100".to_string(),
+            "+15550100101".to_string(),
         ]),
-        authorized_senders: Some(vec!["+393349246425".to_string()]),
+        authorized_senders: Some(vec!["+15550100100".to_string()]),
     };
     let update_resp = openalertd::ingress::rest::sms_update_config_handler(
         axum::http::HeaderMap::new(),
@@ -2093,9 +2093,9 @@ async fn test_sms_rest_config_hot_reload_and_sqlite_persistence() {
     let live_status = sms_service.get_status().await;
     assert_eq!(
         live_status.recipients,
-        vec!["+393349246425", "+393339988776"]
+        vec!["+15550100100", "+15550100101"]
     );
-    assert_eq!(live_status.authorized_senders, vec!["+393349246425"]);
+    assert_eq!(live_status.authorized_senders, vec!["+15550100100"]);
 
     // 4. Verify SQLite persistence: a new instance with the same storage restores dynamic config
     let restored_service = openalertd::sms::SmsService::new(
@@ -2107,9 +2107,9 @@ async fn test_sms_rest_config_hot_reload_and_sqlite_persistence() {
     let restored_status = restored_service.get_status().await;
     assert_eq!(
         restored_status.recipients,
-        vec!["+393349246425", "+393339988776"]
+        vec!["+15550100100", "+15550100101"]
     );
-    assert_eq!(restored_status.authorized_senders, vec!["+393349246425"]);
+    assert_eq!(restored_status.authorized_senders, vec!["+15550100100"]);
 
     println!("✅ Cellular SMS dynamic configuration hot-reload & SQLite persistence verified!");
 }
@@ -2137,7 +2137,7 @@ async fn test_sms_sqlite_ttl_pruning_and_resilience() {
     let id1 = storage
         .record_sms(
             "outbound",
-            "+393349246425",
+            "+15550100100",
             "Emergency: Power line failure detected ⚡",
             "sent",
             None,
@@ -2149,7 +2149,7 @@ async fn test_sms_sqlite_ttl_pruning_and_resilience() {
     let id2 = storage
         .record_sms(
             "inbound",
-            "+393349246425",
+            "+15550100100",
             "ACK alert 104",
             "received",
             None,
@@ -2171,7 +2171,7 @@ async fn test_sms_sqlite_ttl_pruning_and_resilience() {
 
     // 4. Resilience: sending via nonexistent port must return Err, record failure in SQLite, and NEVER panic
     let send_res = sms_service
-        .send_manual_sms("+393349246425", "Test resilient SMS")
+        .send_manual_sms("+15550100100", "Test resilient SMS")
         .await;
     assert!(
         send_res.is_err(),

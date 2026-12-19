@@ -137,16 +137,16 @@ def test_contact_csv_row_pydantic_validation():
     # Valid row
     valid = ContactCSVRow(
         name="Alice Admin",
-        phone_number="+393349246425",
+        phone_number="+390123456789",
         enabled=True,
     )
     assert valid.name == "Alice Admin"
-    assert valid.phone_number == "+393349246425"
+    assert valid.phone_number == "+390123456789"
     assert valid.enabled is True
 
     # Empty name should fail
     with pytest.raises(Exception) as exc_info:
-        ContactCSVRow(name="   ", phone_number="+393349246425")
+        ContactCSVRow(name="   ", phone_number="+390123456789")
     assert "name" in str(exc_info.value)
 
     # Invalid phone format should fail

@@ -37,40 +37,41 @@ flowchart TB
     Prometheus(["Prometheus Alertmanager / API"])
 
     subgraph Internet ["Public Edge (Port 443 / 80)"]
-        EdgeProxy["Apache 2 / Caddy Reverse Proxy\n(Let's Encrypt TLS Termination)"]
+        EdgeProxy["Apache 2 / Caddy Reverse Proxy<br/>(Let's Encrypt TLS Termination)"]
     end
 
     subgraph GatewayLayer ["Gateway & IAM Layer (Loopback / Private LAN)"]
-        APISIX["Apache APISIX Unified Gateway\n(Port 9080 / 9443)"]
-        ETCD[("etcd v3\n(APISIX State Store)")]
-        Keycloak["Keycloak OIDC IAM Provider\n(Port 8180 / 8443)"]
-        APISIXDash["APISIX Dashboard\n(Port 9001)"]
+        APISIX["Apache APISIX Unified Gateway<br/>(Port 9080 / 9443)"]
+        ETCD[("etcd v3<br/>(APISIX State Store)")]
+        Keycloak["Keycloak OIDC IAM Provider<br/>(Port 8180 / 8443)"]
+        APISIXDash["APISIX Dashboard<br/>(Port 9001)"]
         APISIX <--> ETCD
         APISIXDash <--> ETCD
     end
 
     subgraph AppLayer ["py-phone-caller Core Services"]
-        WebUI["py_phone_caller_ui\n(Flask/Gunicorn Port 5000)"]
-        Webhook["caller_prometheus_webhook\n(Port 8084)"]
-        Register["caller_register\n(Port 8083)"]
-        Scheduler["caller_scheduler\n(Port 8086)"]
-        AsteriskCaller["asterisk_caller\n(Port 8081)"]
-        Celery["celery_worker\n(Background Tasks)"]
+        WebUI["py_phone_caller_ui<br/>(Flask/Gunicorn Port 5000)"]
+        Webhook["caller_prometheus_webhook<br/>(Port 8084)"]
+        Register["caller_register<br/>(Port 8083)"]
+        Scheduler["caller_scheduler<br/>(Port 8086)"]
+        AsteriskCaller["asterisk_caller<br/>(Port 8081)"]
+        Celery["celery_worker<br/>(Background Tasks)"]
     end
 
     subgraph InfraLayer ["Infrastructure & Telephony"]
-        Postgres[("Consolidated PostgreSQL 17/18\n• py_phone_caller DB\n• keycloak DB")]
+        Postgres[("Consolidated PostgreSQL 17/18<br/>• py_phone_caller DB<br/>• keycloak DB")]
         Redis[("Redis 7/8 Queue")]
-        Asterisk["Asterisk 22 PBX / FreePBX\n(ARI & PJSIP)"]
+        Asterisk["Asterisk 22 PBX / FreePBX<br/>(ARI & PJSIP)"]
     end
 
     User -->|HTTPS :443| EdgeProxy
     Prometheus -->|HTTPS :443 / M2M Bearer Token| EdgeProxy
-    EdgeProxy -->|HTTP :9080\nX-Forwarded-Proto: https| APISIX
+    EdgeProxy -->|"HTTP :9080<br/>X-Forwarded-Proto: https"| APISIX
 
     APISIX -->|/realms/*, /resources/*, /admin/*| Keycloak
-    APISIX -->|/* (UI Pages)| WebUI
-    APISIX -->|/api/v1/*| Webhook
+    APISIX -->|/* (UI Pages & /api/docs)| WebUI
+    APISIX -->|/api/v1/alerts/*| Webhook
+    APISIX -->|/api/v1/* (Service REST APIs)| AsteriskCaller
 
     WebUI -->|OIDC Token Exchange| Keycloak
     WebUI --> Postgres
@@ -102,7 +103,7 @@ Keycloak defines 3 standardized roles inside the `py-phone-caller` realm:
 
 ## 3. Method A: Automated Deployment with Ansible (Recommended)
 
-The consolidated native Ansible installer ([`deploy/ansible/README.md`](../deploy/ansible/README.md) and [`deploy/docs/02-ansible-deployment.md`](../deploy/docs/02-ansible-deployment.md)) automates the entire gateway and IAM stack on Debian 13, Ubuntu 26.04 LTS, and Rocky Linux 10.2:
+The consolidated native Ansible installer ([`deploy/ansible/README.md`](../deploy/ansible/README.md) and [`deploy/docs/02-ansible-deployment.md`](../deploy/docs/02-ansible-deployment.md)) automates the entire gateway and IAM stack on Debian 13, Ubuntu 26.04 LTS, Rocky Linux 10.2, and AlmaLinux 10 (`SELinux Enforcing`):
 
 ### Step A.1: Configure Inventory & Enterprise Topology
 In your reviewed inventory (e.g. based on `deploy/ansible/inventories/examples/`), enable the `enterprise` topology and set your public domain:
@@ -458,13 +459,25 @@ APISIX_DASHBOARD_USER="admin" \
 APISIX_DASHBOARD_PASS="YourDashboardAdminPassword123!" \
 UPSTREAM_HOST="127.0.0.1" \
 KEYCLOAK_PORT="8180" \
+PPC_TOPOLOGY="enterprise" \
+PPC_PUBLIC_URL="https://your-domain.com" \
 python3 /opt/py-phone-caller/deploy/gateway/apisix/setup_apisix_routes.py
 ```
 
-This configures APISIX to route:
+This configures APISIX (`deploy/gateway/apisix/setup_apisix_routes.py`) to harden forwarded headers, disable external `/admin/*`, and route:
 - `/realms/*`, `/resources/*`, `/admin/*` → Keycloak (`127.0.0.1:8180`)
+- `/api/docs*` → Unified OpenAPI Portal on `py_phone_caller_ui` (`127.0.0.1:5000`)
+- `/api/v1/telephony/*` → `asterisk_caller` (`127.0.0.1:8081`, rate-limited)
+- `/api/v1/audio/*` → `generate_audio` (`127.0.0.1:8082`)
+- `/api/v1/registry/*` → `caller_register` (`127.0.0.1:8083`, including `GET/POST /api/v1/registry/escalate`)
+- `/api/v1/alerts/*` → `caller_prometheus_webhook` (`127.0.0.1:8084`, rate-limited)
+- `/api/v1/sms/*` → `caller_sms` (`127.0.0.1:8085`)
+- `/api/v1/schedules/*` → `caller_scheduler` (`127.0.0.1:8086`)
+- `/api/v1/contacts/*` → `caller_address_book` (`127.0.0.1:8087`, including `/contacts_on_call` & `/contact_check_phone`)
 - `/*` → Web UI (`127.0.0.1:5000`)
-- `/api/v1/*` → Backend microservice endpoints
+
+> [!TIP]
+> See **[Services & Endpoints Reference](services-and-endpoints.md)** and **[Interactive OpenAPI 3.0 Explorer](api-explorer.md)** for full request/response schemas across every `/api/v1/*` gateway route, or **[Architecture & Call Flows](architecture-and-call-flows.md)** for OIDC PKCE and M2M token diagrams. For Compose and Kubernetes ingress setups, see **[Docker Compose Gateway Overlay (`03`)](../deploy/docs/03-docker-compose-deployment.md)**, **[Kubernetes & Helm (`04`)](../deploy/docs/04-kubernetes-and-helm-deployment.md)**, and **[Gateway & Observability (`07`)](../deploy/docs/07-enterprise-gateway-and-observability.md)**.
 
 ---
 
@@ -543,14 +556,11 @@ In the Keycloak Admin Console (`py-phone-caller` realm):
 3. Users will now see a *"Log in with GitHub"* or *"Log in with Google"* button automatically on your portal login page!
 
 ### Inspecting Deployment Credentials
-If you deployed using Ansible, check credentials on your server:
+If you deployed using Ansible, check credentials on your target host:
 ```bash
-cat /etc/py-phone-caller/credentials.env
+sudo cat /etc/py-phone-caller/credentials.env
 ```
-Or on your control workstation:
-```bash
-./show-credentials.sh
-```
+Or inspect your Ansible control-node `credentials/` directory and encrypted Vault inventory variables (`deploy/ansible/inventories/`).
 
 ---
 

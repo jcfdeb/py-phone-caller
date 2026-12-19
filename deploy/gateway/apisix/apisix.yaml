@@ -2,7 +2,7 @@
 # Apache APISIX Gateway Declarative Configuration for py-phone-caller
 # =============================================================================
 # Routes incoming edge traffic from ports 80/443 (9080/9443) to local microservices.
-# Default upstream host is host.containers.internal (or 192.168.101.17 in distributed dev).
+# Default upstream host is host.containers.internal (or 192.0.2.10 in distributed dev).
 # =============================================================================
 
 routes:

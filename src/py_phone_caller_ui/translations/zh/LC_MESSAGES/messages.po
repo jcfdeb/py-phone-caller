@@ -168,8 +168,8 @@ msgstr "姓氏"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:156
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:277
-msgid "International format starting with + (e.g. +393349246425)"
-msgstr "以 + 开头的国际格式（例如 +393349246425）"
+msgid "International format starting with + (e.g. +15550100100)"
+msgstr "以 + 开头的国际格式（例如 +15550100100）"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:167
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:288
@@ -297,10 +297,10 @@ msgstr "联系人详情与电话号码"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:405
 msgid ""
-"Contacts must include standard E.164 phone numbers (e.g. +393349246425) "
+"Contacts must include standard E.164 phone numbers (e.g. +15550100100) "
 "to dial properly through Asterisk ARI SIP trunks and GSM modems."
 msgstr ""
-"联系人必须包含标准 E.164 电话号码（例如 +393349246425），以便通过 Asterisk ARI SIP 中继和 GSM "
+"联系人必须包含标准 E.164 电话号码（例如 +15550100100），以便通过 Asterisk ARI SIP 中继和 GSM "
 "调制解调器正确拨号。"
 
 #: src/py_phone_caller_ui/address_book/templates/address_book/address_book.html:408
@@ -1103,8 +1103,8 @@ msgstr "目标电话号码"
 
 #: src/py_phone_caller_ui/templates/base.html:254
 #: src/py_phone_caller_ui/templates/base.html:292
-msgid "E.164 international format (e.g. +393349246425)."
-msgstr "E.164 国际格式（例如 +393349246425）。"
+msgid "E.164 international format (e.g. +15550100100)."
+msgstr "E.164 国际格式（例如 +15550100100）。"
 
 #: src/py_phone_caller_ui/templates/base.html:269
 msgid "Speech Audio Message"

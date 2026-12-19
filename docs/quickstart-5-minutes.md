@@ -104,6 +104,10 @@ curl -fsS -X POST "http://127.0.0.1:8081/call_to_queue" \
 3. **Acknowledge via DTMF**: After the beep, open Linphone's keypad and press **`4`**.
 4. Asterisk notifies `caller_register` (`GET /ack`), plays `"Goodbye"`, hangs up, and cancels any further `asterisk_recaller` retry attempts!
 
+> [!TIP]
+> **Try `v1.2.0` Advanced Interactive Flow (`4` ACK / `5` Repeat / `6` Live Escalation):**
+> Pass `"call_flow": "advanced"` in the payload above (or select **Advanced** in the Web UI Diagnostics modal) to enable the extended menu: press **`5`** to replay the TTS alert without replaying the greeting (up to `call_flow_max_repeats = 3`), or **`6`** to trigger live on-call escalation (or play `no-other-oncall-contact` and fall back to `4` = ACK if only one responder is on call).
+
 ---
 
 ## Step 4: Send an Instant SIP `MESSAGE` Text Alert
@@ -137,4 +141,5 @@ Linphone immediately pops up an incoming **SIP chat message** from `py-phone-cal
 
 - Connect real monitoring stacks: **[Prometheus Alertmanager](../src/caller_prometheus_webhook/README.md)**, **[Nagios](../assets/scripts/nagios/README.md)**, or **[Zabbix](../assets/scripts/zabbix/README.md)**.
 - Add a commercial SIP trunk or custom dialplan: **[Asterisk PBX Configuration & Examples](asterisk-pbx-configuration-guide.md)**.
+- Explore the system design & REST APIs: **[Architecture & Call Flows](architecture-and-call-flows.md)**, **[Interactive OpenAPI 3.0 Explorer](api-explorer.md)**, **[Web UI Operator Tour](web-ui-tour/README.md)**, and **[OpenAlert Mesh Overview](openalert/README.md)**.
 - Move to production across **Ansible**, **Docker Compose**, **Kubernetes/Helm**, **DEB/RPM**, or **ARM64 Air-Gapped Appliances**: **[Deployment Hub](../deploy/docs/README.md)**.

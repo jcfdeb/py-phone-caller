@@ -142,10 +142,10 @@ def test_models_domain_validations():
     # Contact model phone normalization
     contact = ContactModel(
         name="Sysadmin Oncall",
-        phone="+39 (334) 924-6425",
+        phone="+39 (012) 345-6789",
         group="devops",
     )
-    assert contact.phone == "+393349246425"
+    assert contact.phone == "+390123456789"
 
     with pytest.raises(ValueError):
         ContactModel(name="Bad Phone", phone="invalid-num")

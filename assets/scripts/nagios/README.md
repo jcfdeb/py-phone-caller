@@ -101,7 +101,7 @@ Expected result: `asterisk_caller` returns JSON similar to `{"status": 200}` and
 
 You can configure `nagios_event_handler_call.sh` without editing the file:
 
-* Set `PY_PHONE_CALLER_API_BASE_URL` or pass argument 7 to change the API endpoint.
+* Set `PY_PHONE_CALLER_API_BASE_URL` or pass argument 7 to change the API endpoint (for example, append `?call_flow=advanced&lang=en` to enable the `v1.2.0` DTMF `4` ACK / `5` Repeat / `6` Live Escalation menu, or target Apache APISIX via `https://<domain>/api/v1/telephony/call_to_queue`).
 * Set `PY_PHONE_CALLER_TARGET_PHONE` or pass argument 8 to change the target phone number.
 * Set `PY_PHONE_CALLER_CURL_TIMEOUT` to tune the HTTP timeout.
 * Adjust the script logic if you want to alert on `WARNING` or recovery `OK` states.
@@ -112,3 +112,9 @@ You can configure `nagios_event_handler_call.sh` without editing the file:
 * `Error: curl is required but was not found in PATH`: install `curl` on the Nagios server.
 * `curl: (22)`: the API returned an HTTP error such as `400` or `500`; check the `asterisk_caller` service logs.
 * `curl: (7)` or timeout errors: verify DNS, firewall rules, and that `asterisk_caller` is listening on the configured host and port.
+
+## See Also
+
+- **[Services & Endpoints Reference (`asterisk_caller` `:8081`)](../../../docs/services-and-endpoints.md)** · **[Interactive OpenAPI 3.0 Explorer](../../../docs/api-explorer.md)**
+- **[Architecture & Call Flows (`basic` vs `advanced` DTMF)](../../../docs/architecture-and-call-flows.md)**
+- **[Prometheus Alertmanager Webhook Guide](../../../src/caller_prometheus_webhook/README.md)** · **[Zabbix Alert Script](../zabbix/README.md)** · **[Deployment Hub](../../../deploy/docs/README.md)**

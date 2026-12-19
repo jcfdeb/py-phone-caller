@@ -1,10 +1,7 @@
 # 🚀 Release Candidate & Standalone Execution Guide
 
-> [!TIP]
-> **Production Deployment Recommendation**:
-> For production environments, automated Ansible deployments, or complete container stacks, please consult the primary **[Operator Installation Guide (A to Z)](OPERATOR_INSTALLATION_GUIDE.md)**.
->
-> This guide is intended for developers and engineers running services individually in standalone mode over SSH.
+> [!WARNING]
+> **Archived / Historical Document:** This pre-`1.0.0` release candidate guide is preserved for historical traceability only. For current **`v1.2.0`** production installations, package builds, and `uv` workspace execution, see **[Documentation Home](../README.md)**, **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**, **[Release Packaging (`08`)](../../deploy/docs/08-release-packaging.md)**, and **[UV Workspace Guide](../uv-migration-and-workspace-guide.md)**.
 
 ---
 

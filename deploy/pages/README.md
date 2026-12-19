@@ -29,3 +29,5 @@ task sec:ci
 - **Local live preview (`http://127.0.0.1:8008`)**: `task docs:serve` (or `python3 deploy/pages/build_pages.py --output-dir _site --serve --port 8008`)
 - **Version parity check only**: `task version:check`
 - **Coherence suite only**: `uv run --no-sync pytest tests/test_docs_coherence.py -v`
+
+See also **[Contributing Guide](../../CONTRIBUTING.md)** and **[Interactive OpenAPI 3.0 Explorer](../../docs/api-explorer.md)**.

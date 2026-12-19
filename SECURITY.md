@@ -6,8 +6,9 @@ Security fixes and dependency advisories are actively maintained for the latest 
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `1.1.x` | Yes | Current unified `py-phone-caller` + `openalertd` release line |
-| `1.0.x` | Security fixes via upgrade to `1.1.x` | Upgrade recommended |
+| `1.2.x` | Yes | Current unified `py-phone-caller` + `openalertd` release line |
+| `1.1.x` | Security fixes via upgrade to `1.2.x` | Upgrade recommended |
+| `1.0.x` | Security fixes via upgrade to `1.2.x` | Upgrade recommended |
 | `< 1.0` | No | Historical pre-release tags |
 
 ---
@@ -40,5 +41,5 @@ We aim to acknowledge reports within **72 hours** and coordinate remediation bef
 Every change in this repository is guarded by deterministic security checks defined in [`Taskfile.yml`](Taskfile.yml) (documented in [`docs/appsec-and-supply-chain-guide.md`](docs/appsec-and-supply-chain-guide.md)):
 
 - `task sec:fast` — Pre-commit staged secrets scan (`gitleaks`) + Python `ruff` `S`-rules.
-- `task sec:ci` — Full SAST (`Bandit`, `Semgrep`, `cargo clippy -D warnings`), SCA (`osv-scanner`, `cargo-audit`, `cargo-deny`), and IaC scanning (`trivy config`).
+- `task sec:ci` — Full SAST (`Bandit`, `Semgrep`, `cargo clippy -D warnings`), SCA (`pip-audit`, `osv-scanner`, `cargo-audit`, `cargo-deny`), and IaC scanning (`trivy config`).
 - `task sec:release` — Full git-history secret verification (`gitleaks` + `trufflehog`), CycloneDX SBOM generation (`syft`), and container image vulnerability scans (`trivy image`).

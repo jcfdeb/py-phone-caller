@@ -68,7 +68,7 @@ async def test_provision_postgres_database_success():
 
     with patch("asyncpg.connect", side_effect=[mock_admin_conn, mock_app_admin_conn, mock_user_conn]) as mock_connect:
         result = await init_postgres_db.provision_postgres_database(
-            admin_host="192.168.101.212",
+            admin_host="192.0.2.212",
             admin_port=5432,
             admin_user="postgres",
             admin_password="admin_password",

@@ -306,7 +306,7 @@ Target: physical **Orange Pi 5 Plus** (Rockchip RK3588, 8 cores = 4× Cortex-A76
 
 | Requirement | Current boundary |
 | --- | --- |
-| Operating system | Debian **13** or Ubuntu **26.04**, plus Rocky **10 AMD64** (online `enterprise` with `asterisk_package_provider: tucny` pinned to `22.9.0-1.el10`), checked from managed-host facts. Other legacy distro/version paths do not extend this entry point. |
+| Operating system | Debian **13** or Ubuntu **26.04** (`x86_64` & `aarch64`), plus Rocky **10** / AlmaLinux **10** AMD64 (online `enterprise` with `asterisk_package_provider: tucny` pinned to `22.9.0-1.el10`), checked from managed-host facts. Other legacy distro/version paths do not extend this entry point. |
 | Architecture | 64-bit `x86_64` → `amd64` or `aarch64` → `arm64`; matching GNU/Linux ELF release metadata and interpreter required. Controller architecture is irrelevant. |
 | Init/runtime | Working `systemd`, managed-host Python **3.11+**, privilege escalation, release-compatible glibc and required native libraries. Containers without a functioning systemd environment are not equivalent test hosts. |
 | Release provenance | Trusted inventory-pinned archive SHA-256, valid schema-1 bundle, checked assets and runtime metadata. A checksum fetched beside an untrusted release is insufficient. |

@@ -37,8 +37,8 @@ Both `py-phone-caller` (`caller_sms` native Rust PyO3 `rust_engine`) and `openal
 
 | Modem Family | Tested / Compatible Models | Linux Driver & Serial Port | Notes & Operational Tips |
 | :--- | :--- | :--- | :--- |
-| **SIMCom 4G Cat-4 / Cat-1** *(Recommended)* | **SIM7600E-H** (EU/APAC), **SIM7600G-H** (Global), **SIM7600A-H** (NA), **SIM7100** | Mainline `option` driver; AT port typically `/dev/ttyUSB2` or `/dev/ttyUSB3` | Rock-solid 24/7 stability, external SMA antenna connector, clean `AT+CMGF` / `AT+CSCS="UCS2"` behavior. |
-| **Quectel Industrial LTE** *(Recommended)* | **Quectel EC25-E / EC25-AF / EG25-G** (USB dongle or mini-PCIe-to-USB enclosure) | Mainline `option` driver; AT port typically `/dev/ttyUSB2` | Industrial temperature range (`-40°C` to `+85°C`); ideal for unattended cabinets. |
+| **SIMCom 4G Cat-4 / Cat-1** *(Recommended)* | **SIM7600E-H** (EU/APAC), **SIM7600G-H** (Global), **SIM7600A-H** (NA), **SIM7100** | Mainline `option` driver; primary 3GPP AT/SMS port is **Interface `02`** (typically `/dev/ttyUSB2`; avoid `if03` PPP Data) | Rock-solid 24/7 stability, external SMA antenna connector, clean `AT+CMGF` / `AT+CSCS="UCS2"` behavior. `ModemDriver::resolve_port()` probes `/dev/ttySMS`, `/dev/simcom-at`, `/dev/serial/by-id/*if02*`, then `/dev/ttyUSB2`. |
+| **Quectel Industrial LTE** *(Recommended)* | **Quectel EC25-E / EC25-AF / EG25-G** (USB dongle or mini-PCIe-to-USB enclosure) | Mainline `option` driver; AT port typically **Interface `02`** (`/dev/ttyUSB2`) | Industrial temperature range (`-40°C` to `+85°C`); 6-interface USB layout (`if00` Diag, `if01` NMEA, **`if02` AT/SMS**, `if03` PPP, `if04` Audio, `if05` QMI `wwan0`). |
 | **Consumer USB Sticks** *(Verify Mode!)* | **Huawei E3372h / E3531** *(Stick/Serial firmware only — NOT HiLink `cdc_ether` RNDIS mode)* | Requires `usb_modeswitch` into serial modem mode (`/dev/ttyUSB0`) | Many consumer sticks ship in NAT router ("HiLink") mode which hides AT serial ports; prefer industrial SIM7600 or Quectel EC25 enclosures. |
 
 > [!WARNING]
@@ -55,17 +55,21 @@ Linux assigns `/dev/ttyUSB0..7` in enumeration order, which can shift across reb
 udevadm info -a -n /dev/ttyUSB2 | grep -E "KERNEL|KERNELS|ATTRS\{idVendor\}|ATTRS\{idProduct\}|ATTRS\{bInterfaceNumber\}" | head -n 20
 ```
 
-Create `/etc/udev/rules.d/99-py-phone-caller-radio.rules`:
+Create `/etc/udev/rules.d/99-py-phone-caller-radio.rules` (always pin `ID_USB_INTERFACE_NUM=="02"` for SIM7600/Quectel AT ports so AT commands never hit `if03` PPP, ignore `ModemManager` locks via `ID_MM_DEVICE_IGNORE="1"`, disable USB autosuspend, and grant `dialout` access on parent `SUBSYSTEM=="usb"` bus nodes so non-root `UsbPortSupervisor` can issue `ioctl(USBDEVFS_RESET)` automatically):
 
 ```ini
+# Ignore ModemManager exclusive serial locks + disable USB autosuspend + permit non-root USB bus reset
+ACTION=="add|change", SUBSYSTEM=="usb", ATTRS{idVendor}=="1e0e", ATTRS{idProduct}=="9001", ENV{ID_MM_DEVICE_IGNORE}="1", TEST=="power/control", ATTR{power/control}="on", GROUP="dialout", MODE="0660"
+
 # Primary Carrier USB LTE Modem (e.g. SIMCom SIM7600 on USB port 1-1.2, interface 02 = AT port)
-SUBSYSTEM=="tty", KERNELS=="1-1.2", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="modem_primary", GROUP="dialout", MODE="0660"
+SUBSYSTEM=="tty", KERNELS=="1-1.2", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="modem_primary", ENV{ID_MM_DEVICE_IGNORE}="1", GROUP="dialout", MODE="0660"
 
 # Backup Carrier USB LTE Modem (diverse carrier SIM on USB port 1-1.3, interface 02 = AT port)
-SUBSYSTEM=="tty", KERNELS=="1-1.3", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="modem_backup", GROUP="dialout", MODE="0660"
+SUBSYSTEM=="tty", KERNELS=="1-1.3", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="modem_backup", ENV{ID_MM_DEVICE_IGNORE}="1", GROUP="dialout", MODE="0660"
 
-# LoRa Sub-GHz USB Serial Transceiver (CDC-ACM device)
+# LoRa Sub-GHz USB Serial Transceiver (CDC-ACM tty + parent USB bus node for UsbPortSupervisor reset)
 SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", SYMLINK+="lora0", GROUP="dialout", MODE="0660"
+ACTION=="add|change", SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", TEST=="power/control", ATTR{power/control}="on", GROUP="dialout", MODE="0660"
 ```
 
 Reload `udev` and verify:
@@ -100,10 +104,19 @@ ls -l /dev/modem_primary /dev/modem_backup /dev/lora0
 
 ## 6. SIP Phones, Rugged Handsets & Softphones
 
-Any standard **RFC 3261 PJSIP** endpoint supporting **`ulaw` / `alaw` (G.711 8 kHz)** and **RFC 4733 / RFC 2833 RTP DTMF** works out of the box with `py-phone-caller` (including DTMF `4` acknowledgment and RFC 3428 SIP `MESSAGE` text alerts where supported by the handset):
+Any standard **RFC 3261 PJSIP** endpoint supporting **`ulaw` / `alaw` (G.711 8 kHz)** and **RFC 4733 / RFC 2833 RTP DTMF** works out of the box with `py-phone-caller` (including `basic` DTMF `4` acknowledgment, `advanced` `4` ACK / `5` Repeat / `6` Live Escalation, and RFC 3428 SIP `MESSAGE` text alerts where supported by the handset):
 
 - **Zero-Hardware Software Clients**: **Linphone** (Desktop & iOS/Android — supports both voice + instant RFC 3428 SIP `MESSAGE` chat), **MicroSIP** (Windows), **Baresip** (Linux CLI/headless testing).
 - **PoE NOC Desk Phones**: **Yealink SIP-T33G / T43U**, **Grandstream GRP2602P / GRP2613**, **Snom D717**.
 - **Cordless Roaming On-Site Handsets (Factories, Hospitals, Warehouses)**:
     - **DECT IP Base + Handsets**: **Yealink W70B + W73H / W59R (IP67 ruggedized)**
     - **Wi-Fi SIP Handsets**: **Grandstream WP810 / WP825 (ruggedized)** — pairs cleanly with on-site Wi-Fi + local Asterisk extension `1000` in 100% air-gapped facilities without cellular coverage!
+
+---
+
+## See Also
+
+- **[OpenAlert Configuration Guide](openalert/CONFIGURATION_GUIDE.md)** (`[peering]`, `[peering.time_sync]`, `[bitchat]`, `[sms]`)
+- **[5-Minute Local Quickstart (Linphone + Ext `1000`)](quickstart-5-minutes.md)** · **[Asterisk PBX Configuration Guide](asterisk-pbx-configuration-guide.md)**
+- **[Day-2 SRE Runbook & Watchdog (USB/BLE Triage)](sre-day2-operations-and-watchdog.md)**
+- **[Deployment Architecture & Prerequisites (`01`)](../deploy/docs/01-architecture-and-prerequisites.md)** · **[Docker Compose Hardware Overlay (`03`)](../deploy/docs/03-docker-compose-deployment.md)**

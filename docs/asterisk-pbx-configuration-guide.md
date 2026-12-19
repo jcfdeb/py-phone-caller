@@ -53,12 +53,13 @@ sequenceDiagram
     WS->>Caller: 8. POST /play (asterisk_chan, msg_chk_sum)
     Caller->>PBX: 9. POST /ari/channels/<id>/play?media=sound:http://<app-host>:8082/audio/<hash>.wav
     PBX->>TTS: 10. HTTP GET /audio/<hash>.wav (via res_curl)
-    Caller->>PBX: 11. POST /ari/channels/<id>/continue (hand back to dialplan after playback)
-    PBX->>Phone: 12. Streams synthesized alert audio + press-4 prompt + beep
-    PBX->>Reg: 13. Dialplan CURL GET /heard?asterisk_chan=<id>
-    Phone->>PBX: 14. Callee presses DTMF "4"
-    PBX->>Reg: 15. Dialplan CURL GET /ack?asterisk_chan=<id> (stops retries/escalation)
-    PBX->>Phone: 16. Plays vm-goodbye and hangs up
+    PBX->>Phone: 12. Streams synthesized alert WAV audio
+    Caller->>PBX: 13. POST /ari/channels/<id>/continue (hand back to dialplan after playback)
+    PBX->>Reg: 14. Dialplan CURL GET /heard?asterisk_chan=<id>
+    PBX->>Phone: 15. Plays basic_menu (4=ACK) or adv_menu (4=ACK, 5=Repeat, 6=Escalate) + beep
+    Phone->>PBX: 16. Callee presses DTMF "4" (ACK), "5" (Repeat), or "6" (Escalate)
+    PBX->>Reg: 17. Dialplan CURL GET /ack (stops retries) or /escalate (fresh cycle on next responder)
+    PBX->>Phone: 18. Plays vm-goodbye and hangs up
 ```
 
 In addition to voice calls, **`caller_sms` (`:8085`)** can also dispatch instant **RFC 3428 SIP `MESSAGE`** text alerts to local PJSIP extensions (such as `1000` or `2500`) via `PUT /ari/endpoints/PJSIP/<exten>/sendMessage`.
@@ -90,7 +91,7 @@ Instead of overwriting distribution-supplied files in `/etc/asterisk/`, we isola
 ├── pjsip.conf                        # Base PJSIP config + #include pjsip_py_phone_caller.conf
 ├── pjsip_py_phone_caller.conf        # UDP transport, SIP trunk & local extensions (0640)
 ├── extensions.conf                   # Base dialplan + #include extensions_py_phone_caller.conf
-├── extensions_py_phone_caller.conf   # [py-phone-caller] Stasis & DTMF "4" ACK dialplan (0640)
+├── extensions_py_phone_caller.conf   # [py-phone-caller] Dual-mode Stasis & DTMF (4/5/6) dialplan (0640)
 ├── iax.conf                          # Base IAX2 config + #include iax_py_phone_caller.conf (optional)
 ├── iax_py_phone_caller.conf          # Optional private IAX2 extension (0640)
 └── modules.conf                      # Disables legacy chan_sip.so; loads PJSIP, Stasis, ARI & CURL
@@ -399,7 +400,7 @@ Whether you use `autoload = yes` (standard Ubuntu/Debian distro default) or a ha
 
 1. **Disable deprecated `chan_sip.so`** (`noload => chan_sip.so`) so it never competes with `chan_pjsip.so` for UDP port `5060`.
 2. **Ensure CURL, WAV, WebSocket, Stasis, ARI, and PJSIP modules are loaded**:
-    - `func_curl.so` & `res_curl.so` — required both for `${CURL(...)}` (`heard`/`ack` callbacks) **and** for Asterisk ARI to stream `sound:http://<generate_audio>:8082/audio/<hash>.wav`!
+    - `func_curl.so` & `res_curl.so` — required both for `${CURL(...)}` (`heard`/`ack`/`escalate` callbacks) **and** for Asterisk ARI to stream `sound:http://<generate_audio>:8082/audio/<hash>.wav`!
     - `format_wav.so`, `format_pcm.so`, `codec_ulaw.so`, `codec_alaw.so` — required for 8000 Hz 16-bit PCM WAV playback over G.711 channels.
     - `res_http_websocket.so`, `res_websocket_client.so`, `app_stasis.so`, `res_stasis*.so`, `res_ari*.so` — required for ARI control and `asterisk_ws_monitor`.
     - `chan_pjsip.so`, `res_pjsip*.so`, and `res_pjsip_messaging.so` — required for SIP calls and RFC 3428 SIP `MESSAGE` text delivery.
@@ -657,5 +658,15 @@ curl -X POST "http://127.0.0.1:8085/send_sms" \
 | **`HTTP 401 Unauthorized` on ARI** | Mismatch between `ari_py_phone_caller.conf` `password` and `.secrets.toml` `asterisk_pass`. | Verify `[py-phone-caller]` user via `asterisk -rx "ari show user py-phone-caller"` and confirm `.secrets.toml` matches `<PASSWORD>`. |
 | **`500 Endpoint not found` or `Allocation failed`** | `asterisk_chan_type` does not match the endpoint name, or `chan_pjsip.so` failed to bind `:5060`. | For local extension `1000`, use `asterisk_chan_type = "PJSIP/{phone}"` (or `"Local/{phone}@py-phone-caller"`). For an external trunk `[py-phone-caller]`, use `"PJSIP/py-phone-caller"`. Ensure `noload => chan_sip.so` is set. |
 | **Phone rings and answers, but no TTS voice plays** | Asterisk cannot reach `generate_audio` (`:8082`), or `res_curl.so` / `format_wav.so` is missing. | Check `asterisk -rx "module show like curl"`. If Asterisk is on another host or outside Docker/K8s, set `generate_audio_host` to the host's LAN IP (not `127.0.0.1`) and allow TCP `8082` (+ SELinux `http_port_t` on EL10). |
-| **Pressing DTMF `4` does not stop redials** | Asterisk dialplan `${CURL(.../ack)}` cannot reach `caller_register` (`:8083`), or `dtmf_mode` mismatch. | Update `127.0.0.1:8083` in `extensions_py_phone_caller.conf` to the `py-phone-caller` host IP, verify `dtmf_mode = auto` on the PJSIP endpoint, and allow TCP `8083` in firewall/SELinux. |
+| **Pressing DTMF `4` (or `6` to escalate) does not update call state** | Asterisk dialplan `${CURL(.../ack)}` / `${CURL(.../escalate)}` cannot reach `caller_register` (`:8083`), or `dtmf_mode` mismatch. | Update `127.0.0.1:8083` in `extensions_py_phone_caller.conf` to the `py-phone-caller` host IP, verify `dtmf_mode = auto` on the PJSIP endpoint, and allow TCP `8083` in firewall/SELinux. |
 | **SIP `MESSAGE` to `1000` returns `404` / `500`** | `res_pjsip_messaging.so` is not loaded, or softphone is unregistered. | Load `res_pjsip_messaging.so` in `modules.conf` and verify `pjsip show aor 1000` shows an active `Contact:`. |
+
+---
+
+## See Also
+
+- **[5-Minute Local Quickstart (Linphone + Local Extension `1000`)](quickstart-5-minutes.md)**
+- **[Architecture & Call Flows (`basic` vs `advanced` DTMF & Live Escalation)](architecture-and-call-flows.md)**
+- **[FreePBX & Asterisk GUI Setup Guide](freepbx-asterisk-setup-guide.md)**
+- **[Hardware & Field-Kit BOM (Rugged SIP Handsets & Softphones)](hardware-and-field-kit-bom.md)**
+- **[Deployment Architecture & Prerequisites (`01`)](../deploy/docs/01-architecture-and-prerequisites.md)** · **[12-Gate Validation (`10`, Gate 5)](../deploy/docs/10-end-to-end-installation-validation.md)**

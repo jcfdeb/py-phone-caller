@@ -573,7 +573,7 @@ if [ "${{1:-}}" = "run" ] && [ "${{2:-}}" = "ruff" ]; then
   shift 2
   exec "{ruff_bin}" "$@"
 fi
-exec "{shutil.which('uv') or '/home/jcf/.local/bin/uv'}" "$@"
+exec "{shutil.which('uv') or str(Path.home() / '.local/bin/uv')}" "$@"
 """,
     )
     canary_env = {

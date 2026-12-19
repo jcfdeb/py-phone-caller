@@ -83,6 +83,7 @@ Paths treated as secrets by default:
 commons.asterisk_pass          caller_sms.twilio_account_sid
 commons.asterisk_ami_secret    caller_sms.twilio_auth_token
 database.db_password           py_phone_caller_ui.ui_secret_key
+auth.oauth2.client_secret
 ```
 
 ### With `ansible-vault`
@@ -116,7 +117,7 @@ here". Keeping it separate means regenerating the two files from
 
 ## Notes on the output
 
-* Strings are always double-quoted, so `%(asctime)s`, `+393349246425`,
+* Strings are always double-quoted, so `%(asctime)s`, `+15550100100`,
   `Local/{phone}@py-phone-caller` and `yes` survive YAML's type guessing.
 * Keys are emitted bare unless they need quoting.
 * TOML dates and times become ISO-8601 strings.

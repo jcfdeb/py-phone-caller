@@ -52,6 +52,15 @@ You can also invoke each pillar's deterministic builder independently:
      src/openalert/packaging/tests/test_release_bundle.py -q
    ```
 
+3. **Run the Unified Non-Regression, AppSec & Documentation Build Gates**:
+   ```bash
+   task docs:build
+   task verify:all
+   task sec:release
+   task sec:sbom
+   ```
+   See **[AppSec, Supply-Chain & Non-Regression Guide](../../docs/appsec-and-supply-chain-guide.md)** and **[UV Workspace & Packaging Guide](../../docs/uv-migration-and-workspace-guide.md)** for full details on SBOM generation, Trivy/Semgrep/Bandit/Clippy gates, and the native `sms_rust_backend` build.
+
 ---
 
 ## Summary of Live Cloud VM Qualification (`2026-11-08`)
@@ -60,8 +69,8 @@ Every artifact produced by `deploy/packaging/build_all_releases.py` was tested o
 
 | Pillar | Qualified Environment | Key Fixes & Verification |
 | :--- | :--- | :--- |
-| **Ansible (`dist/ansible/`)** | Debian 13, Ubuntu 26.04 LTS, Rocky Linux 10.2 (`SELinux Enforcing`) | Full `standard` (`online` & `airgapped`) and `enterprise` (`APISIX` + `Keycloak OIDC`) qualification; `changed=0` idempotent reruns; OpenAlert systemd adoption/relocation. |
-| **RPM / DEB (`dist/linux/`)** | Debian 13 (`apt-get install`) & Rocky Linux 10.2 (`dnf install`, `SELinux Enforcing`) | Emits full RPMv4 `RPMTAG_HEADERSIGNATURES` (`62`), `RPMTAG_HEADERIMMUTABLE` (`63`), `RPMTAG_SHA256HEADER` (`273`), `PAYLOADDIGEST` (`5092`/`5097`), and file metadata tables (`1028`..`1118`) while excluding OS-owned directories. Zero warnings on `dnf`/`apt` install. |
-| **PyPI (`dist/pypi/`)** | Debian 13 & Rocky Linux 10.2 (Python 3.14.10) | Offline installation of `py-phone-caller[services,ui]==1.1.0` + `rust_sms_engine` into `/opt/py-phone-caller/venv`; verified `py-phone-caller list-services`, `ppc-*` entrypoints, and systemd units. |
+| **Ansible (`dist/ansible/`)** | Debian 13, Ubuntu 26.04 LTS, Rocky Linux 10.2 & AlmaLinux 10 (`SELinux Enforcing`) | Full `standard` (`online` & `airgapped`) and `enterprise` (`APISIX` + `Keycloak OIDC`) qualification; `changed=0` idempotent reruns; OpenAlert systemd adoption/relocation. |
+| **RPM / DEB (`dist/linux/`)** | Debian 13 (`apt-get install`) & Rocky Linux 10.2 / AlmaLinux 10 (`dnf install`, `SELinux Enforcing`) | Emits full RPMv4 `RPMTAG_HEADERSIGNATURES` (`62`), `RPMTAG_HEADERIMMUTABLE` (`63`), `RPMTAG_SHA256HEADER` (`273`), `PAYLOADDIGEST` (`5092`/`5097`), and file metadata tables (`1028`..`1118`) while excluding OS-owned directories. Zero warnings on `dnf`/`apt` install. |
+| **PyPI (`dist/pypi/`)** | Debian 13 & Rocky Linux 10.2 (Python 3.14.10) | Offline installation of `py-phone-caller[services,ui]==1.1.0` *(v1.1.0 snapshot)* + `sms_rust_backend` (`rust_engine`) into `/opt/py-phone-caller/venv`; verified `py-phone-caller list-services`, `ppc-*` entrypoints, and systemd units. |
 | **Docker Compose (`deploy/compose/`)** | Debian 13 (Docker Engine `29.2.1`, Compose `v5.0.0`) | Built all 12 images from source; started all 15 core containers + APISIX Gateway overlay (`pyphonecaller-etcd`, `pyphonecaller-gateway`); verified `:8081`–`:8087/health`, `:5000/health`, `:5000/login`, and `:8090/api/v1/status`. |
-| **Kubernetes & Helm (`dist/k8s/`)** | Debian 13 (`k3s v1.37.2+k3s1`, `helm v3.22.1`) | Server-side validated all 43 Kubernetes objects (`kubectl apply -k --dry-run=server`), linted (`helm lint`), and installed `py-phone-caller-1.1.0.tgz`; all 13 core Deployments (`11` Python + PostgreSQL + Redis, with optional `openalertd`/`gateway` disabled) reached `1/1 Running` (`0` restarts) with `Bound` PVCs and `200 OK` `ClusterIP` health probes (see [Guide 04](04-kubernetes-and-helm-deployment.md) for the full 14/17/18 Deployment matrix). |
+| **Kubernetes & Helm (`dist/k8s/`)** | Debian 13 (`k3s v1.37.2+k3s1`, `helm v3.22.1`) | Server-side validated all 43 Kubernetes objects in the v1.1.0 snapshot (`v1.2.0` ships 44 objects in `dist/k8s/`), linted (`helm lint`), and installed `py-phone-caller-1.1.0.tgz`; all 13 core Deployments (`11` Python + PostgreSQL + Redis, with optional `openalertd`/`gateway` disabled) reached `1/1 Running` (`0` restarts) with `Bound` PVCs and `200 OK` `ClusterIP` health probes (see [Guide 04](04-kubernetes-and-helm-deployment.md) for the full 14/17/18 Deployment matrix). |
