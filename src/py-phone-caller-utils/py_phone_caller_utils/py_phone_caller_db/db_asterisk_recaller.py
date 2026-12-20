@@ -10,29 +10,32 @@ async def select_to_recall(
     Selects call records that are eligible for recall based on dial attempts and timing criteria.
 
     This asynchronous function queries the Calls table for records that have not reached the maximum dial attempts,
-    are within the specified time window, and have not completed their call cycle.
+    are within the firing window (first_dial >= lesser_seconds_to_forget), have waited at least sleep_and_retry
+    since the most recent dial attempt (GREATEST(first_dial, COALESCE(last_dial, first_dial)) <= greater_sleep_and_retry),
+    and have not completed their call cycle.
 
     Args:
         times_to_dial (int): The maximum number of allowed dial attempts.
         lesser_seconds_to_forget (datetime): The lower bound of the time window for first dial.
-        greater_sleep_and_retry (datetime): The upper bound of the time window for first dial.
+        greater_sleep_and_retry (datetime): The upper bound for the most recent dial attempt timestamp.
 
     Returns:
-        list: A list of call records matching the recall criteria.
+        list: A list of call records matching the recall criteria, including asterisk_chan and asterisk_channels.
     """
 
-    result = await Calls.select(
-        Calls.phone,
-        Calls.message,
-        Calls.seconds_to_forget,
-        Calls.lang,
-        Calls.dialplan_lang,
-        Calls.call_flow,
-    ).where(
-        (Calls.dialed_times < times_to_dial)
-        & (Calls.first_dial >= lesser_seconds_to_forget)
-        & (Calls.first_dial <= greater_sleep_and_retry)
-        & (Calls.cycle_done == False)
+    result = await Calls.raw(
+        """
+        SELECT id, phone, message, seconds_to_forget, lang, dialplan_lang, call_flow,
+               asterisk_chan, asterisk_channels
+        FROM calls
+        WHERE dialed_times < {}
+          AND first_dial >= {}
+          AND GREATEST(first_dial, COALESCE(last_dial, first_dial)) <= {}
+          AND cycle_done = FALSE
+        """,
+        int(times_to_dial),
+        lesser_seconds_to_forget,
+        greater_sleep_and_retry,
     )
     return result
 
@@ -52,12 +55,13 @@ async def select_backup_calls(max_backup_calls):
         max_backup_calls (int): Maximum number of backup calls allowed per record.
 
     Returns:
-        list: A list of call records matching the backup criteria.
+        list: A list of call records matching the backup criteria, including asterisk_chan and asterisk_channels.
     """
     # Select calls where the main retry window has expired (first_dial + seconds_to_forget < now)
     result = await Calls.raw(
         """
-        SELECT id, phone, message, call_backup_callee_number_calls, seconds_to_forget, lang, dialplan_lang, call_flow
+        SELECT id, phone, message, call_backup_callee_number_calls, seconds_to_forget,
+               lang, dialplan_lang, call_flow, asterisk_chan, asterisk_channels
         FROM calls
         WHERE acknowledge_at = '-infinity'
           AND (first_dial + (seconds_to_forget || ' seconds')::interval) < NOW()

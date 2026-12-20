@@ -17,7 +17,7 @@ docs/
 ├── 🏛️ Architecture & Technical Reference
 │   ├── architecture-and-call-flows.md       # 📐 End-to-End Call, Dual-Channel SMS/SIP, DTMF (4/5/6) & Mesh Flows
 │   ├── services-and-endpoints.md            # 🔌 Complete Microservices & REST API Reference
-│   ├── api-explorer.md                      # 🧭 Interactive Offline OpenAPI 3.0.3 Explorer (126 Operations)
+│   ├── api-explorer.md                      # 🧭 Interactive Offline OpenAPI 3.0.3 Explorer (127 Operations)
 │   ├── hardware-and-field-kit-bom.md        # 🧰 Field Hardware BOM, USB Modems, LoRa & udev Rules
 │   ├── sre-day2-operations-and-watchdog.md  # 🛡️ Day-2 SRE Runbook, Watchdog Rules, Backups & Triage
 │   ├── uv-migration-and-workspace-guide.md  # 🐍 Python 3.14 UV Workspace, Maturin Rust SMS & Packaging
@@ -74,7 +74,7 @@ docs/
 - **[Architecture & Call Flows](architecture-and-call-flows.md)**  
   Comprehensive architecture guide detailing the 11 Python microservices + `openalertd` mesh bridge, domain-driven data boundaries, Mermaid sequence diagrams for outbound calls, dual-mode real-time DTMF menus (`basic`: `4` to ack; `advanced`: `4` to ack, `5` to repeat, `6` live responder escalation via `GET/POST /escalate`), recaller/backup escalation, **dual-channel contact routing** (`phone_number` + `sms_phone_number`), `GET /contact_check_phone` indexed shared-phone detection, **smart SMS/SIP `MESSAGE` failover**, always-UCS-2 70-unit chunked USB GSM SMS, multi-engine offline TTS (Kokoro, Silero with `num2words` digit normalization, Piper, MMS), Celery `p0_emergency` scheduling, and air-gapped design principles.
 - **[Services & Endpoints Reference](services-and-endpoints.md)** & **[Interactive OpenAPI 3.0 Explorer](api-explorer.md)**  
-  Authoritative REST API reference and interactive multi-service OpenAPI 3.0.3 explorer (`126` HTTP operations across `9` services, `curl` generator + downloadable `.json` specs) covering all 8 Python HTTP services + `openalertd`, exact port allocations (`8081`–`8087`, `5000`, `8090`/`8088`), `/ready` probes, and all `7` Piccolo ORM PostgreSQL database tables.
+  Authoritative REST API reference and interactive multi-service OpenAPI 3.0.3 explorer (`127` HTTP operations across `9` services, `curl` generator + downloadable `.json` specs) covering all 8 Python HTTP services + `openalertd`, exact port allocations (`8081`–`8087`, `5000`, `8090`/`8088`), `/ready` probes, and all `7` Piccolo ORM PostgreSQL database tables.
 - **[Hardware Compatibility & Sovereign Field-Kit BOM Guide](hardware-and-field-kit-bom.md)**  
   Reference BOM for NOC rack appliances, `/sos` emergency field kits, and hilltop solar repeaters: Orange Pi / Raspberry Pi sizing, SIM7600 / Quectel EC25 USB GSM modems + persistent `udev` rules, sub-GHz LoRa serial radios, BlueZ BLE adapters, and rugged SIP handsets.
 - **[Day-2 SRE Runbook & Self-Monitoring ("Who Watches the Watchmen?")](sre-day2-operations-and-watchdog.md)**  

@@ -37,6 +37,7 @@ from py_phone_caller_utils.py_phone_caller_db.db_address_book import (
 from py_phone_caller_utils.telemetry import init_telemetry
 
 from asterisk_recaller.constants import (
+    ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS,
     ASTERISK_CALL_APP_ROUTE_PLACE_CALL,
     ASTERISK_CALL_URL,
     CALL_BACKUP_CALLEE_MAX_TIMES,
@@ -66,6 +67,31 @@ logging.basicConfig(format=LOG_FORMATTER, level=LOG_LEVEL, force=True)
 init_telemetry("asterisk_recaller")
 
 
+def _build_call_client() -> AsteriskCallClient:
+    """Constructs an AsteriskCallClient using dynamically resolved module globals."""
+    return AsteriskCallClient(
+        base_url=globals().get("ASTERISK_CALL_URL", ASTERISK_CALL_URL),
+        place_call_route=globals().get(
+            "ASTERISK_CALL_APP_ROUTE_PLACE_CALL", ASTERISK_CALL_APP_ROUTE_PLACE_CALL
+        ),
+        timeout_total=globals().get("CLIENT_TIMEOUT_TOTAL", CLIENT_TIMEOUT_TOTAL),
+        active_channels_route=globals().get(
+            "ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS",
+            ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS,
+        ),
+    )
+
+
+async def get_active_channels() -> set[str] | None:
+    """Fetches live active Asterisk channel IDs via asterisk_caller's GET /active_channels."""
+    return await _build_call_client().get_active_channels()
+
+
+async def is_channel_active(channel_id: str) -> bool | None:
+    """Probes asterisk_caller for exact live presence of a single Asterisk channel ID."""
+    return await _build_call_client().is_channel_active(channel_id)
+
+
 async def recall_post(
     phone: str,
     message: str,
@@ -90,13 +116,7 @@ async def recall_post(
     Returns:
         None
     """
-    client = AsteriskCallClient(
-        base_url=globals().get("ASTERISK_CALL_URL", ASTERISK_CALL_URL),
-        place_call_route=globals().get(
-            "ASTERISK_CALL_APP_ROUTE_PLACE_CALL", ASTERISK_CALL_APP_ROUTE_PLACE_CALL
-        ),
-        timeout_total=globals().get("CLIENT_TIMEOUT_TOTAL", CLIENT_TIMEOUT_TOTAL),
-    )
+    client = _build_call_client()
     await client.place_call(
         phone,
         message,
@@ -126,6 +146,8 @@ async def run_single_recall_cycle() -> int:
         increment_backup_call_count_fn=globals().get(
             "increment_backup_call_count", increment_backup_call_count
         ),
+        get_active_channels_fn=globals().get("get_active_channels", get_active_channels),
+        is_channel_active_fn=globals().get("is_channel_active", is_channel_active),
         times_to_dial=globals().get("TIMES_TO_DIAL", TIMES_TO_DIAL),
         seconds_to_forget=globals().get("SECONDS_TO_FORGET", SECONDS_TO_FORGET),
         sleep_and_retry=globals().get("SLEEP_AND_RETRY", SLEEP_AND_RETRY),

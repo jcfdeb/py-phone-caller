@@ -44,6 +44,8 @@ class RecallerService:
         seconds_to_forget: float = 300.0,
         sleep_and_retry: float = 60.0,
         call_backup_callee_max_times: int = 3,
+        get_active_channels_fn: Callable[[], Awaitable[set[str] | Sequence[str] | None]] | None = None,
+        is_channel_active_fn: Callable[[str], Awaitable[bool | None]] | None = None,
     ) -> None:
         """
         Initializes the RecallerService with required dependencies and policies.
@@ -58,6 +60,8 @@ class RecallerService:
             seconds_to_forget: Duration in seconds before giving up on a call.
             sleep_and_retry: Sleep interval between retry calls.
             call_backup_callee_max_times: Threshold for backup escalation.
+            get_active_channels_fn: Optional hook returning live Asterisk ARI channel IDs (or None on outage).
+            is_channel_active_fn: Optional hook probing a single Asterisk channel ID (True/False/None on outage).
         """
         self.call_client_fn = call_client_fn
         self.select_to_recall_fn = select_to_recall_fn
@@ -68,6 +72,66 @@ class RecallerService:
         self.seconds_to_forget = seconds_to_forget
         self.sleep_and_retry = sleep_and_retry
         self.call_backup_callee_max_times = call_backup_callee_max_times
+        self.get_active_channels_fn = get_active_channels_fn
+        self.is_channel_active_fn = is_channel_active_fn
+
+    async def _fetch_active_channels_snapshot(self) -> set[str] | None:
+        """Fetches a bulk snapshot of active Asterisk channels, failing open on errors."""
+        if self.get_active_channels_fn is None:
+            return None
+        try:
+            result = await self.get_active_channels_fn()
+        except Exception as err:
+            logging.warning(
+                f"Unable to fetch active Asterisk channels snapshot; failing open: {err}"
+            )
+            return None
+        if result is None:
+            logging.warning(
+                "Active Asterisk channels snapshot unavailable; relying on targeted probe / fail-open."
+            )
+            return None
+        return {str(ch).strip() for ch in result if ch is not None and str(ch).strip()}
+
+    async def _find_active_channel(
+        self,
+        tracked_channels: Sequence[str],
+        bulk_active_channels: set[str] | None,
+    ) -> str | None:
+        """Checks whether any tracked channel for a call cycle is currently active in Asterisk ARI.
+
+        Evaluates the cycle's bulk ARI snapshot first and then runs an exact targeted
+        single-channel probe right before dispatch. Fails open (returns None) with a warning
+        when Asterisk ARI / asterisk_caller is transiently unreachable.
+        """
+        if not tracked_channels:
+            return None
+
+        if bulk_active_channels is not None:
+            for channel_id in tracked_channels:
+                if channel_id in bulk_active_channels:
+                    return channel_id
+
+        if self.is_channel_active_fn is None:
+            return None
+
+        for channel_id in tracked_channels:
+            try:
+                is_active = await self.is_channel_active_fn(channel_id)
+            except Exception as err:
+                logging.warning(
+                    f"Targeted active-channel probe failed for '{channel_id}'; failing open: {err}"
+                )
+                return None
+            if is_active is None:
+                logging.warning(
+                    f"Targeted active-channel probe unavailable for '{channel_id}'; failing open."
+                )
+                return None
+            if bool(is_active):
+                return channel_id
+
+        return None
 
     async def process_primary_recalls(
         self, now_utc: datetime.datetime | None = None
@@ -101,9 +165,25 @@ class RecallerService:
         if not records:
             return 0
 
+        items = [RecallItem.from_dict(raw_item) for raw_item in records]
+        bulk_active_channels = (
+            await self._fetch_active_channels_snapshot()
+            if any(item.tracked_channels for item in items)
+            else None
+        )
+
         action_count = 0
-        for raw_item in records:
-            item = RecallItem.from_dict(raw_item)
+        for item in items:
+            active_chan = await self._find_active_channel(
+                item.tracked_channels, bulk_active_channels
+            )
+            if active_chan is not None:
+                logging.info(
+                    f"Skipping primary recall for phone '{item.phone}' "
+                    f"(call_id={item.call_id!r}): channel '{active_chan}' is still active in Asterisk ARI."
+                )
+                continue
+
             logging.info(
                 f"Retry to call phone number: '{item.phone}' to play the message: "
                 f"'{item.message}' - Total retry period: '{item.seconds_to_forget}' seconds"
@@ -150,11 +230,27 @@ class RecallerService:
             logging.warning("No on-call contacts found for backup calls.")
             return 0
 
+        calls = [BackupCallItem.from_dict(raw_call) for raw_call in backup_calls]
+        bulk_active_channels = (
+            await self._fetch_active_channels_snapshot()
+            if any(call.tracked_channels for call in calls)
+            else None
+        )
+
         action_count = 0
         num_contacts = len(on_call_contacts)
 
-        for raw_call in backup_calls:
-            call = BackupCallItem.from_dict(raw_call)
+        for call in calls:
+            active_chan = await self._find_active_channel(
+                call.tracked_channels, bulk_active_channels
+            )
+            if active_chan is not None:
+                logging.info(
+                    f"Skipping backup escalation for call '{call.call_id}' "
+                    f"(phone '{call.phone}'): channel '{active_chan}' is still active in Asterisk ARI."
+                )
+                continue
+
             backup_idx = (call.backup_count + 1) % num_contacts
             contact_data = on_call_contacts[backup_idx]
             contact = OnCallContact.from_dict(contact_data)

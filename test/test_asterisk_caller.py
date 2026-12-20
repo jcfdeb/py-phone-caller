@@ -884,4 +884,247 @@ async def test_place_call_portuguese_dialplan_lang_routing(aiohttp_client, monke
     assert resp_bad_br.status == 400
 
 
+@pytest.mark.asyncio
+async def test_active_channels_bulk_lists_live_ari_channels_and_empty_state(
+    aiohttp_client, monkeypatch
+):
+    from src.asterisk_caller.asterisk_caller import ari_circuit_breaker, init_app
+
+    ari_circuit_breaker.close()
+    ari_state = {
+        "channels": [
+            {
+                "id": "1797778310.0",
+                "state": "Up",
+                "name": "PJSIP/py-phone-caller-00000001",
+                "dialplan": {"context": "py-phone-caller", "exten": "3216", "priority": 14},
+                "caller": {"name": "Hidden", "number": "000"},
+            },
+            {
+                "id": "1797778310.10",
+                "state": "Ringing",
+                "name": "PJSIP/py-phone-caller-00000002",
+                "dialplan": {"context": "py-phone-caller", "exten": "3216", "priority": 1},
+            },
+        ],
+        "auth_headers": [],
+    }
+
+    ari_app = web.Application()
+
+    async def list_channels_handler(request):
+        ari_state["auth_headers"].append(request.headers.get("Authorization"))
+        return web.json_response(ari_state["channels"], status=200)
+
+    ari_app.router.add_route("GET", "/ari/channels", list_channels_handler)
+    mock_ari = await aiohttp_client(ari_app)
+    base_url = str(mock_ari.make_url("")).rstrip("/")
+
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_URL", base_url)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_ARI_CHANNELS", "ari/channels")
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    try:
+        resp = await caller_client.get("/active_channels")
+        assert resp.status == 200
+        data = await resp.json()
+        assert data["status"] == 200
+        assert data["active"] is True
+        assert data["channel_ids"] == ["1797778310.0", "1797778310.10"]
+        assert data["channels"] == [
+            {
+                "id": "1797778310.0",
+                "state": "Up",
+                "name": "PJSIP/py-phone-caller-00000001",
+                "dialplan": {"context": "py-phone-caller", "exten": "3216", "priority": 14},
+            },
+            {
+                "id": "1797778310.10",
+                "state": "Ringing",
+                "name": "PJSIP/py-phone-caller-00000002",
+                "dialplan": {"context": "py-phone-caller", "exten": "3216", "priority": 1},
+            },
+        ]
+        assert ari_state["auth_headers"][0].startswith("Basic ")
+
+        # Empty active channels list returns 200 with active=False
+        ari_state["channels"] = []
+        resp_empty = await caller_client.get("/active_channels")
+        assert resp_empty.status == 200
+        empty_data = await resp_empty.json()
+        assert empty_data == {
+            "status": 200,
+            "active": False,
+            "channel_ids": [],
+            "channels": [],
+        }
+    finally:
+        ari_circuit_breaker.close()
+
+
+@pytest.mark.asyncio
+async def test_active_channels_single_channel_lookup_200_and_404_keeps_breaker_closed(
+    aiohttp_client, monkeypatch
+):
+    from aiobreaker.state import CircuitBreakerState
+    from src.asterisk_caller.asterisk_caller import ari_circuit_breaker, init_app
+
+    ari_circuit_breaker.close()
+    seen_paths: list[str] = []
+    live_channels = {
+        "1797778310.0": {
+            "id": "1797778310.0",
+            "state": "Up",
+            "name": "PJSIP/py-phone-caller-00000001",
+            "dialplan": {"context": "py-phone-caller", "exten": "3216", "priority": 14},
+        }
+    }
+
+    ari_app = web.Application()
+
+    async def get_channel_handler(request):
+        seen_paths.append(request.raw_path)
+        chan_id = request.match_info["chan_id"]
+        if chan_id in live_channels:
+            return web.json_response(live_channels[chan_id], status=200)
+        return web.json_response({"message": "Channel not found"}, status=404)
+
+    ari_app.router.add_route("GET", "/ari/channels/{chan_id:.+}", get_channel_handler)
+    mock_ari = await aiohttp_client(ari_app)
+    base_url = str(mock_ari.make_url("")).rstrip("/")
+
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_URL", base_url)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_ARI_CHANNELS", "ari/channels")
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    try:
+        # Found channel -> 200 active=True
+        resp_found = await caller_client.get("/active_channels", params={"channel_id": "1797778310.0"})
+        assert resp_found.status == 200
+        found_data = await resp_found.json()
+        assert found_data == {
+            "status": 200,
+            "active": True,
+            "channel_id": "1797778310.0",
+            "channel_ids": ["1797778310.0"],
+            "channel": {
+                "id": "1797778310.0",
+                "state": "Up",
+                "name": "PJSIP/py-phone-caller-00000001",
+                "dialplan": {"context": "py-phone-caller", "exten": "3216", "priority": 14},
+            },
+        }
+
+        # Repeated 404 lookups (> fail_max=3) return 200 active=False and NEVER trip circuit breaker
+        for idx in range(5):
+            missing_id = f"1797778310.9{idx}"
+            resp_missing = await caller_client.get("/active_channels", params={"channel_id": missing_id})
+            assert resp_missing.status == 200
+            missing_data = await resp_missing.json()
+            assert missing_data == {
+                "status": 200,
+                "active": False,
+                "channel_id": missing_id,
+                "channel_ids": [],
+                "channel": None,
+            }
+
+        assert ari_circuit_breaker.current_state == CircuitBreakerState.CLOSED
+        assert ari_circuit_breaker.fail_counter == 0
+
+        # Special characters in channel_id are percent-encoded before hitting ARI
+        resp_encoded = await caller_client.get("/active_channels", params={"channel_id": "chan/with space"})
+        assert resp_encoded.status == 200
+        assert (await resp_encoded.json())["active"] is False
+        assert seen_paths[-1] == "/ari/channels/chan%2Fwith%20space"
+    finally:
+        ari_circuit_breaker.close()
+
+
+@pytest.mark.asyncio
+async def test_active_channels_returns_503_on_ari_error_and_circuit_breaker_open(
+    aiohttp_client, monkeypatch
+):
+    from aiobreaker.state import CircuitBreakerState
+    from src.asterisk_caller.asterisk_caller import ari_circuit_breaker, init_app
+
+    ari_circuit_breaker.close()
+    ari_hits = {"count": 0}
+
+    ari_app = web.Application()
+
+    async def ari_500_handler(request):
+        ari_hits["count"] += 1
+        return web.json_response({"message": "Asterisk unavailable"}, status=500)
+
+    ari_app.router.add_route("GET", "/ari/channels", ari_500_handler)
+    ari_app.router.add_route("GET", "/ari/channels/{chan_id:.+}", ari_500_handler)
+    mock_ari = await aiohttp_client(ari_app)
+    base_url = str(mock_ari.make_url("")).rstrip("/")
+
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_URL", base_url)
+    monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_ARI_CHANNELS", "ari/channels")
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    try:
+        # 3 failures trip the circuit breaker (fail_max=3); each returns HTTP 503 JSON
+        for _ in range(3):
+            resp = await caller_client.get("/active_channels")
+            assert resp.status == 503
+            assert resp.content_type == "application/json"
+            data = await resp.json()
+            assert data["status"] == 503
+
+        assert ari_circuit_breaker.current_state == CircuitBreakerState.OPEN
+        hits_when_opened = ari_hits["count"]
+
+        # Subsequent bulk and single-channel requests fail fast with 503 without touching ARI
+        resp_bulk_open = await caller_client.get("/active_channels")
+        assert resp_bulk_open.status == 503
+        assert "circuit breaker open" in (await resp_bulk_open.json())["error"].lower()
+
+        resp_single_open = await caller_client.get(
+            "/active_channels", params={"channel_id": "1797778310.0"}
+        )
+        assert resp_single_open.status == 503
+        assert "circuit breaker open" in (await resp_single_open.json())["error"].lower()
+        assert ari_hits["count"] == hits_when_opened
+
+        # Unreachable ARI host/port also returns HTTP 503 when breaker is closed
+        ari_circuit_breaker.close()
+        monkeypatch.setattr("src.asterisk_caller.asterisk_caller.ASTERISK_URL", "http://127.0.0.1:59998")
+        resp_conn_err = await caller_client.get("/active_channels")
+        assert resp_conn_err.status == 503
+        assert (await resp_conn_err.json())["status"] == 503
+    finally:
+        ari_circuit_breaker.close()
+
+
+@pytest.mark.asyncio
+async def test_root_catalog_and_openapi_expose_active_channels(aiohttp_client):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    resp_root = await caller_client.get("/")
+    assert resp_root.status == 200
+    catalog = await resp_root.json()
+    assert "GET /active_channels" in catalog["endpoints"]
+
+    resp_spec = await caller_client.get("/docs/swagger.json")
+    assert resp_spec.status == 200
+    spec = await resp_spec.json()
+    assert "/active_channels" in spec["paths"]
+    assert "get" in spec["paths"]["/active_channels"]
+    params = spec["paths"]["/active_channels"]["get"]["parameters"]
+    assert any(p["name"] == "channel_id" and p["in"] == "query" for p in params)
+
+
 

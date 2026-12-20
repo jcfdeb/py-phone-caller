@@ -15,10 +15,13 @@ from asterisk_recaller.schemas import (
     OnCallContact,
     RecallCycleResult,
     RecallItem,
+    parse_asterisk_channels,
 )
 from asterisk_recaller.services import RecallerService
 from asterisk_recaller.asterisk_recaller import (
     asterisk_recaller,
+    get_active_channels,
+    is_channel_active,
     recall_post,
     run_single_recall_cycle,
 )
@@ -34,6 +37,9 @@ __all__ = [
     "RecallerConnectionError",
     "RecallerService",
     "asterisk_recaller",
+    "get_active_channels",
+    "is_channel_active",
+    "parse_asterisk_channels",
     "recall_post",
     "run_single_recall_cycle",
 ]

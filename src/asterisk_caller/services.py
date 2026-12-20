@@ -62,6 +62,17 @@ from asterisk_caller.schemas import (
 )
 
 
+def _normalize_ari_channel(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalizes a raw Asterisk ARI channel payload to the public summary contract."""
+    dialplan = raw.get("dialplan")
+    return {
+        "id": str(raw.get("id") or ""),
+        "state": str(raw.get("state") or ""),
+        "name": str(raw.get("name") or ""),
+        "dialplan": dialplan if isinstance(dialplan, dict) else {},
+    }
+
+
 def format_phone(phone: str) -> str:
     """Formats phone number to meet Asterisk PBX standards by replacing '+' with '00'.
 
@@ -216,6 +227,11 @@ class AsteriskCallerService:
     def current_asterisk_url(self) -> str:
         mod = sys.modules.get("src.asterisk_caller.asterisk_caller") or sys.modules.get("asterisk_caller.asterisk_caller")
         return getattr(mod, "ASTERISK_URL", self.asterisk_url) if mod else self.asterisk_url
+
+    @property
+    def current_ari_channels_path(self) -> str:
+        mod = sys.modules.get("src.asterisk_caller.asterisk_caller") or sys.modules.get("asterisk_caller.asterisk_caller")
+        return getattr(mod, "ASTERISK_ARI_CHANNELS", ASTERISK_ARI_CHANNELS) if mod else ASTERISK_ARI_CHANNELS
 
     @property
     def current_chan_type(self) -> str:
@@ -496,6 +512,67 @@ class AsteriskCallerService:
         send_continue_fn = getattr(mod, "send_ari_continue", send_ari_continue) if mod else send_ari_continue
         await send_continue_fn(headers, payload.asterisk_chan, continue_url)
         return play_resp.status
+
+    async def get_active_channels(
+        self, channel_id: str | None = None
+    ) -> dict[str, Any]:
+        """Inspects active Asterisk ARI channels (bulk list or exact single-channel probe).
+
+        Args:
+            channel_id: Optional Asterisk channel ID for targeted GET /ari/channels/{id} lookup.
+
+        Returns:
+            dict[str, Any]: Structured JSON payload containing active status, channel_ids,
+                and normalized channel summaries.
+        """
+        channels_url = (
+            f"{self.current_asterisk_url.rstrip('/')}/"
+            f"{self.current_ari_channels_path.lstrip('/')}"
+        )
+        headers = self.ari_client.get_auth_headers()
+        clean_id = str(channel_id).strip() if channel_id is not None else ""
+
+        if clean_id:
+            raw_channel = await self.ari_client.get_channel(
+                clean_id,
+                channels_url=channels_url,
+                headers=headers,
+            )
+            if raw_channel is None:
+                return {
+                    "status": 200,
+                    "active": False,
+                    "channel_id": clean_id,
+                    "channel_ids": [],
+                    "channel": None,
+                }
+            normalized = _normalize_ari_channel(raw_channel)
+            resolved_id = normalized["id"] or clean_id
+            normalized["id"] = resolved_id
+            return {
+                "status": 200,
+                "active": True,
+                "channel_id": resolved_id,
+                "channel_ids": [resolved_id],
+                "channel": normalized,
+            }
+
+        raw_channels = await self.ari_client.list_active_channels(
+            channels_url=channels_url,
+            headers=headers,
+        )
+        channels = [
+            _normalize_ari_channel(ch)
+            for ch in raw_channels
+            if isinstance(ch, dict) and str(ch.get("id") or "").strip()
+        ]
+        channel_ids = [ch["id"] for ch in channels]
+        return {
+            "status": 200,
+            "active": bool(channel_ids),
+            "channel_ids": channel_ids,
+            "channels": channels,
+        }
 
 
 def manage_call_queue(

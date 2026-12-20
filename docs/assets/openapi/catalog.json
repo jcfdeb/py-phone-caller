@@ -1,7 +1,7 @@
 {
   "version": "1.2.0",
   "service_count": 9,
-  "total_operations": 126,
+  "total_operations": 127,
   "services": [
     {
       "id": "py_phone_caller_ui",
@@ -30,7 +30,7 @@
       "gateway_prefix": "/api/v1/telephony",
       "source": "src/asterisk_caller/routes.py",
       "spec_file": "asterisk_caller.json",
-      "operations": 6,
+      "operations": 7,
       "description": "Asterisk ARI Call Placement and Audio Dispatch Service"
     },
     {

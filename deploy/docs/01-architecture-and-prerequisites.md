@@ -51,16 +51,16 @@ Every deployment method (Ansible, Docker Compose, Kubernetes, Helm, RPM/DEB, and
 
 | Service / Binary | CLI Entrypoint | Default Port | Health Probe | Responsibility |
 | :--- | :--- | :--- | :--- | :--- |
-| `asterisk_caller` | `ppc-asterisk-caller` | `8081/tcp` | `GET /health` | Originates outbound calls (`call_flow` `basic`/`advanced`, `dialplan_lang` resolution & `PPC_DIALPLAN_LANG` ARI injection), manages ARI Circuit Breaker & WAV playback |
+| `asterisk_caller` | `ppc-asterisk-caller` | `8081/tcp` | `GET /health` | Originates outbound calls (`call_flow` `basic`/`advanced`, `dialplan_lang` resolution & `PPC_DIALPLAN_LANG` ARI injection), inspects live ARI channels (`GET /active_channels`), manages ARI Circuit Breaker & WAV playback |
 | `generate_audio` | `ppc-generate-audio` | `8082/tcp` | `GET /health` | Synthesizes 8 kHz mono WAV audio via Piper, Kokoro, Silero (with `num2words` digit normalization), MMS, Polly, or gTTS |
-| `caller_register` | `ppc-caller-register` | `8083/tcp` | `GET /health` | Central call/event registry (`/register_call`, `/heard`, `/ack`, `GET/POST /escalate` preserving `dialplan_lang`); runs PostgreSQL schema migrations (`2026-12-13T14:00:00` + `repair_existing_schema()`) |
+| `caller_register` | `ppc-caller-register` | `8083/tcp` | `GET /health` | Central call/event registry (`/register_call`, `/heard`, `/ack`, `GET/POST /escalate` preserving `dialplan_lang` & resolving any leg via `calls.asterisk_channels` JSONB); runs PostgreSQL schema migrations (`2026-12-13T14:00:00` + `repair_existing_schema()`) |
 | `caller_prometheus_webhook` | `ppc-caller-prometheus-webhook` | `8084/tcp` | `GET /health` | Receives Prometheus Alertmanager / OpenAlert webhooks (`call_flow`, `lang`, `dialplan_lang`, coalescing, M2M auth) and dispatches calls/SMS |
 | `caller_sms` | `ppc-caller-sms` | `8085/tcp` | `GET /health` | Dispatches always-UCS-2 (70-unit chunked) SMS via USB GSM (`rust_engine` / `sms_rust_backend`), RFC 3428 SIP `MESSAGE` (`sip_message`), or Twilio |
 | `caller_scheduler` | `ppc-caller-scheduler` | `8086/tcp` | `GET /health` | Schedules future and recurring calls (`call_flow`, `lang`, `dialplan_lang`) into Redis for Celery execution |
 | `caller_address_book` | `ppc-caller-address-book` | `8087/tcp` | `GET /health` | Manages dual-channel contacts (`phone_number` + `sms_phone_number`), priority schedules (`/contacts_on_call`), and indexed `/contact_check_phone` |
 | `py_phone_caller_ui` | `ppc-ui` | `5000/tcp` | `GET /health` | Multilingual (12-locale) Flask operator console, `Dialplan Language` & `Call Flow Mode` selectors, shared-phone warnings/badges, `Advanced`/`Escalated` status, audio preview & `/api/docs` |
 | `asterisk_ws_monitor` | `ppc-asterisk-ws-monitor` | *(worker)* | Process / systemd | Connects to Asterisk ARI WebSocket (`StasisStart`), logs events, requests TTS & triggers `POST /play` (DTMF is captured in dialplan) |
-| `asterisk_recaller` | `ppc-asterisk-recaller` | *(worker)* | Process / systemd | Polls PostgreSQL for unacknowledged calls (skipping live-escalated closed rows) and dispatches retries or backup escalation preserving `lang`, `dialplan_lang`, and `call_flow` |
+| `asterisk_recaller` | `ppc-asterisk-recaller` | *(worker)* | Process / systemd | Polls PostgreSQL for unacknowledged calls (spaced from `GREATEST(first_dial, last_dial)`, skipping live-escalated closed rows and checking live Asterisk ARI channels via `GET /active_channels` before dialing) and dispatches retries or backup escalation preserving `lang`, `dialplan_lang`, and `call_flow` |
 | `celery_worker` | `ppc-celery-worker` | *(worker)* | Process / systemd | Executes queued priority (`telephony.p0`, `celery`, `telephony.p2`, `telephony.dlq`) and scheduled call jobs from Redis |
 | `openalertd` | `/usr/local/bin/openalertd` | `8090/tcp` (`HTTP`)<br>`8088/tcp` (`Nostr`)<br>`19876/udp` (`Peer`) | `GET /health`<br>`GET /api/v1/status` | Decentralized Nostr (`NIP-ALERT`), Captive Portal (`/sos`), LoRa RF, and BLE mesh daemon ([OpenAlert Manual](../../docs/openalert/README.md) · [Config Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)) |
 
@@ -89,7 +89,7 @@ Every deployment method (Ansible, Docker Compose, Kubernetes, Helm, RPM/DEB, and
    - Container stacks (`Docker Compose`, `Kubernetes`, `Helm`) ship **`postgres:17-alpine`**; native Linux/ARM64 appliance deployments on Ubuntu 26.04 LTS qualify **PostgreSQL `18`**.
    - Database name: `py_phone_caller` (default)
    - User: `py_phone_caller` (default)
-   - You do **not** need to run SQL migrations manually: when `caller_register` starts, it automatically creates and migrates all **7** PostgreSQL tables (`calls`, `address_book`, `scheduled_calls`, `sms`, `asterisk_ws_events`, `users`, `dead_letter_queue`), including `v1.2.0` migration `2026-12-13T14:00:00` (`calls.{call_flow,escalated,escalated_to}`, `scheduled_calls.call_flow`, `idx_address_book_phone_number`) and idempotent `repair_existing_schema()` column additions (`calls.dialplan_lang`, `scheduled_calls.dialplan_lang`).
+   - You do **not** need to run SQL migrations manually: when `caller_register` starts, it automatically creates and migrates all **7** PostgreSQL tables (`calls`, `address_book`, `scheduled_calls`, `sms`, `asterisk_ws_events`, `users`, `dead_letter_queue`), including `v1.2.0` migration `2026-12-13T14:00:00` (`calls.{call_flow,escalated,escalated_to}`, `scheduled_calls.call_flow`, `idx_address_book_phone_number`) and idempotent `repair_existing_schema()` upgrades (`calls.dialplan_lang`, `scheduled_calls.dialplan_lang`, and `calls.asterisk_channels` JSONB backfill + GIN index `idx_calls_asterisk_channels` for multi-leg channel history).
 2. **Redis (`7+` / `8+`) or Valkey (`8+`)**:
    - Container stacks ship **`redis:7-alpine`**; Ubuntu 26.04 LTS / ARM64 appliance qualifies **Redis `8`**; Rocky Linux 10 qualifies **Valkey `8`**.
    - Used as the Celery message broker (`redis://<host>:6379/7` by default) and distributed lock store.
@@ -120,8 +120,8 @@ If you connect `py-phone-caller` to an **existing/external Asterisk or FreePBX s
    read_only = no
    password = <PASSWORD>
    ```
-3. **Multi-Language Dual-Mode Stasis Dialplan & DTMF Handling (`/etc/asterisk/extensions.conf`)**:
-   When `asterisk_caller` originates a call, it resolves the effective dialplan language across all **12 supported languages** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`; bare `pt`/`por` → `pt_PT`, while `pt_BR`/`pt-BR`/`p` → `pt_BR`) via `dialplan_lang` > normalized `lang` > `[asterisk_call].dialplan_language` > `"en"`, injects `PPC_DIALPLAN_LANG` (when non-default or explicitly overridden), `PPC_CALL_FLOW` (`"basic"` | `"advanced"`, defaulting to `[asterisk_call].call_flow_mode = "basic"`), and `PPC_MAX_REPEATS` (`call_flow_max_repeats = 3`) onto the channel, and drops the answered call into `Stasis(py-phone-caller)`. At call start the dialplan executes `Set(CHANNEL(language)=${DIALPLAN_LANG})` once; Asterisk's native `fileexists_core()` resolves every prompt in order **`<lang>` → dialect base → root (no language) → `en` (`DEFAULT_LANGUAGE`)**, so all **6 localized `.wav` prompts** (**72 `.wav` files** across all 12 languages) play from `<sounds_base>/<lang>/` while utility tones (`beep`, `silence/1`) fall back cleanly to English with no temporary channel language switches or symlinks. After playback finishes, the dialplan invokes `GET /heard` and runs either `basic_menu` (DTMF `4` = ACK via `/ack`) or `adv_menu` (DTMF `4` = ACK, `5` = Repeat alert audio without replaying greeting up to `MAX_REPEATS`, `6` = Live Escalation via `GET /escalate?format=text` with `NO_BACKUP` fallback to `basic_menu`, matching [`extensions.conf.j2`](../ansible/roles/asterisk_py_phone_caller/templates/extensions.conf.j2)). Ensure all **6 custom 8 kHz 16-bit mono PCM `.wav` prompts** (`greeting-message.wav`, `press-4-for-acknowledgement.wav`, `acknowledgement-extended.wav`, `no-other-oncall-contact.wav`, `escalating-to-next-contact.wav`, `goodbye-message.wav`) are installed under `<sounds_base>/<lang>/` (see [`assets/generic-audio-for-dialplan/README.md`](../../assets/generic-audio-for-dialplan/README.md)):
+3. **Multi-Language Dual-Mode Stasis Dialplan & Immediate DTMF Barge-In (`/etc/asterisk/extensions.conf`)**:
+   When `asterisk_caller` originates a call, it resolves the effective dialplan language across all **12 supported languages** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`; bare `pt`/`por` → `pt_PT`, while `pt_BR`/`pt-BR`/`p` → `pt_BR`) via `dialplan_lang` > normalized `lang` > `[asterisk_call].dialplan_language` > `"en"`, injects `PPC_DIALPLAN_LANG` (when non-default or explicitly overridden), `PPC_CALL_FLOW` (`"basic"` | `"advanced"`, defaulting to `[asterisk_call].call_flow_mode = "basic"`), and `PPC_MAX_REPEATS` (`call_flow_max_repeats = 3`) onto the channel, and drops the answered call into `Stasis(py-phone-caller)`. At call start the dialplan executes `Set(CHANNEL(language)=${DIALPLAN_LANG})` once; Asterisk's native `fileexists_core()` resolves every prompt in order **`<lang>` → dialect base → root (no language) → `en` (`DEFAULT_LANGUAGE`)**, so all **6 localized `.wav` prompts** (**72 `.wav` files** across all 12 languages) play from `<sounds_base>/<lang>/` while the utility tone (`beep`) falls back cleanly to English with no temporary channel language switches or symlinks. `Playback(greeting-message)` and `Stasis(py-phone-caller)` stay uninterruptible; afterward the dialplan invokes `GET /heard` and runs either `basic_menu` (`Read(get,press-4-for-acknowledgement&beep,1,,,5)`, DTMF `4` = ACK via `/ack`) or `adv_menu` (`Read(get,acknowledgement-extended&beep,1,,,5)`, DTMF `4` = ACK, `5` = Repeat alert audio without replaying greeting up to `MAX_REPEATS`, `6` = Live Escalation via `GET /escalate?format=text` with `NO_BACKUP` fallback to `basic_menu`) with immediate DTMF barge-in and `NoOp` tracing (`${get}`, `${READSTATUS}`, `${RES}`, `${ESC_RES}`), matching [`extensions.conf.j2`](../ansible/roles/asterisk_py_phone_caller/templates/extensions.conf.j2). Ensure all **6 custom 8 kHz 16-bit mono PCM `.wav` prompts** (`greeting-message.wav`, `press-4-for-acknowledgement.wav`, `acknowledgement-extended.wav`, `no-other-oncall-contact.wav`, `escalating-to-next-contact.wav`, `goodbye-message.wav`) are installed under `<sounds_base>/<lang>/` (see [`assets/generic-audio-for-dialplan/README.md`](../../assets/generic-audio-for-dialplan/README.md)):
    ```ini
    [py-phone-caller]
    exten => 3216,1,NoOp(Py-Phone-Caller Start)
@@ -135,13 +135,15 @@ If you connect `py-phone-caller` to an **existing/external Asterisk or FreePBX s
     same => n(play_alert),Stasis(py-phone-caller)
     same => n,Set(RES=${CURL(http://127.0.0.1:8083/heard?asterisk_chan=${CHANNEL(uniqueid)})})
     same => n,GotoIf($["${FLOW_MODE}" = "advanced"]?adv_menu)
-    same => n(basic_menu),Playback(press-4-for-acknowledgement)
-    same => n,Playback(beep)
-    same => n,Read(get,"silence/1",1,,,5)
+    same => n(basic_menu),Read(get,press-4-for-acknowledgement&beep,1,,,5)
+    same => n,NoOp(Py-Phone-Caller Basic DTMF=${get} READSTATUS=${READSTATUS})
+    same => n,Set(gotdigit=${ISNULL(${get})})
+    same => n,GotoIf(${gotdigit}=1?no_ack)
     same => n,GotoIf($[ "${get}" = "4" ]?ack_ok:no_ack)
-    same => n(adv_menu),Playback(acknowledgement-extended)
-    same => n,Playback(beep)
-    same => n,Read(get,"silence/1",1,,,5)
+    same => n(adv_menu),Read(get,acknowledgement-extended&beep,1,,,5)
+    same => n,NoOp(Py-Phone-Caller Advanced DTMF=${get} READSTATUS=${READSTATUS})
+    same => n,Set(gotdigit=${ISNULL(${get})})
+    same => n,GotoIf(${gotdigit}=1?no_ack)
     same => n,GotoIf($[ "${get}" = "4" ]?ack_ok)
     same => n,GotoIf($[ "${get}" = "5" ]?repeat_req)
     same => n,GotoIf($[ "${get}" = "6" ]?escalate_req)
@@ -150,6 +152,7 @@ If you connect `py-phone-caller` to an **existing/external Asterisk or FreePBX s
     same => n(repeat_req),Set(REPEAT_COUNT=$[${REPEAT_COUNT} + 1])
     same => n,GotoIf($[ ${REPEAT_COUNT} <= ${MAX_REPEATS} ]?play_alert:basic_menu)
     same => n(escalate_req),Set(ESC_RES=${CURL(http://127.0.0.1:8083/escalate?asterisk_chan=${CHANNEL(uniqueid)}&format=text)})
+    same => n,NoOp(Py-Phone-Caller ESCALATE_RES=${ESC_RES})
     same => n,GotoIf($["${ESC_RES}" = "ESCALATED"]?escalated_ok)
     same => n,Playback(no-other-oncall-contact)
     same => n,Goto(basic_menu)
@@ -160,6 +163,7 @@ If you connect `py-phone-caller` to an **existing/external Asterisk or FreePBX s
     same => n,Playback(goodbye-message)
     same => n,Hangup()
     same => n(ack_ok),Set(RES=${CURL(http://127.0.0.1:8083/ack?asterisk_chan=${CHANNEL(uniqueid)})})
+    same => n,NoOp(Py-Phone-Caller ACK_RES=${RES})
     same => n,Playback(goodbye-message)
     same => n,Hangup()
    ```

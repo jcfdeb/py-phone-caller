@@ -56,13 +56,13 @@ sequenceDiagram
     PBX->>Phone: 12. Streams synthesized alert WAV audio
     Caller->>PBX: 13. POST /ari/channels/<id>/continue (hand back to dialplan after playback)
     PBX->>Reg: 14. Dialplan CURL GET /heard?asterisk_chan=<id>
-    PBX->>Phone: 15. Plays basic_menu (4=ACK) or adv_menu (4=ACK, 5=Repeat, 6=Escalate) + beep
-    Phone->>PBX: 16. Callee presses DTMF "4" (ACK), "5" (Repeat), or "6" (Escalate)
-    PBX->>Reg: 17. Dialplan CURL GET /ack (stops retries) or /escalate (fresh cycle on next responder)
+    PBX->>Phone: 15. Read(get,press-4-for-acknowledgement&beep,1,,,5) or Read(get,acknowledgement-extended&beep,1,,,5)
+    Phone->>PBX: 16. Callee presses DTMF "4" (ACK), "5" (Repeat), or "6" (Escalate) — barge-in accepted immediately during prompt, beep, or 5s wait
+    PBX->>Reg: 17. Dialplan CURL GET /ack (matches any leg in calls.asterisk_channels) or /escalate (fresh cycle on next responder)
     PBX->>Phone: 18. Plays localized goodbye-message and hangs up
 ```
 
-In addition to voice calls, **`caller_sms` (`:8085`)** can also dispatch instant **RFC 3428 SIP `MESSAGE`** text alerts to local PJSIP extensions (such as `1000` or `2500`) via `PUT /ari/endpoints/PJSIP/<exten>/sendMessage`.
+In addition to voice calls, **`asterisk_caller` (`:8081`)** exposes **`GET /active_channels`** (and **`GET /active_channels?channel_id=<id>`**) proxying Asterisk ARI `GET /ari/channels[/{id}]` so `asterisk_recaller` skips retries while an earlier call leg is still live, and **`caller_sms` (`:8085`)** can dispatch instant **RFC 3428 SIP `MESSAGE`** text alerts to local PJSIP extensions (such as `1000` or `2500`) via `PUT /ari/endpoints/PJSIP/<exten>/sendMessage`.
 
 ---
 
@@ -309,17 +309,14 @@ exten => 3216,1,NoOp(Py-Phone-Caller Alert Start)
  same => n,Set(RES=${CURL(http://127.0.0.1:8083/heard?asterisk_chan=${CHANNEL(uniqueid)})})
  same => n,GotoIf($["${FLOW_MODE}" = "advanced"]?adv_menu)
  ; --- Basic Flow (4 = Acknowledge) ---
- same => n(basic_menu),Playback(press-4-for-acknowledgement)
- same => n,Playback(beep)
- same => n,Read(get,"silence/1",1,,,5)
+ same => n(basic_menu),Read(get,press-4-for-acknowledgement&beep,1,,,5)
+ same => n,NoOp(Py-Phone-Caller Basic DTMF=${get} READSTATUS=${READSTATUS})
  same => n,Set(gotdigit=${ISNULL(${get})})
  same => n,GotoIf(${gotdigit}=1?no_ack)
- same => n,GotoIf($[ "${get}" = "4" ]?ack_ok)
- same => n,Goto(no_ack)
+ same => n,GotoIf($[ "${get}" = "4" ]?ack_ok:no_ack)
  ; --- Advanced Flow (4 = ACK, 5 = Repeat, 6 = Escalate) ---
- same => n(adv_menu),Playback(acknowledgement-extended)
- same => n,Playback(beep)
- same => n,Read(get,"silence/1",1,,,5)
+ same => n(adv_menu),Read(get,acknowledgement-extended&beep,1,,,5)
+ same => n,NoOp(Py-Phone-Caller Advanced DTMF=${get} READSTATUS=${READSTATUS})
  same => n,Set(gotdigit=${ISNULL(${get})})
  same => n,GotoIf(${gotdigit}=1?no_ack)
  same => n,GotoIf($[ "${get}" = "4" ]?ack_ok)
@@ -332,6 +329,7 @@ exten => 3216,1,NoOp(Py-Phone-Caller Alert Start)
  same => n,GotoIf($[ ${REPEAT_COUNT} <= ${MAX_REPEATS} ]?play_alert:basic_menu)
  ; --- 6: Escalate to Next Active On-Call Contact ---
  same => n(escalate_req),Set(ESC_RES=${CURL(http://127.0.0.1:8083/escalate?asterisk_chan=${CHANNEL(uniqueid)}&format=text)})
+ same => n,NoOp(Py-Phone-Caller ESCALATE_RES=${ESC_RES})
  same => n,GotoIf($["${ESC_RES}" = "ESCALATED"]?escalated_ok)
  same => n,Playback(no-other-oncall-contact)
  same => n,Goto(basic_menu)
@@ -346,6 +344,7 @@ exten => 3216,1,NoOp(Py-Phone-Caller Alert Start)
  same => n,Hangup()
  ; --- Success (ACK via DTMF 4) ---
  same => n(ack_ok),Set(RES=${CURL(http://127.0.0.1:8083/ack?asterisk_chan=${CHANNEL(uniqueid)})})
+ same => n,NoOp(Py-Phone-Caller ACK_RES=${RES})
  same => n,Playback(goodbye-message)
  same => n,Wait(1)
  same => n,Hangup()
@@ -363,8 +362,10 @@ exten => _XXXX,1,NoOp(Generic 4-Digit Local Extension Dialing for ${EXTEN})
 ```
 
 > [!IMPORTANT]
-> **Why `CURL(.../heard)`, `CURL(.../ack)`, and `CURL(.../escalate)` Matter**  
-> When `asterisk_caller` finishes queuing the synthesized WAV file via ARI, it calls `POST /ari/channels/<id>/continue` so Asterisk resumes this dialplan right after `Stasis(py-phone-caller)` (both on initial playback and whenever `5` loops back to `(play_alert)`). If `http://127.0.0.1:8083` (`caller_register`) is unreachable from the Asterisk host, DTMF `4` / `6` presses will **not** update PostgreSQL or escalate to the next on-call responder. When Asterisk runs on a separate host from `py-phone-caller`, replace `127.0.0.1:8083` with the reachable IP/hostname of `caller_register`.
+> **DTMF Barge-In (`Read`), `NoOp` Diagnostics & Multi-Leg Callback Resolution**  
+> - `Playback(greeting-message)` and `Stasis(py-phone-caller)` remain uninterruptible so responders always hear the full alert message first. Once `asterisk_caller` invokes `POST /ari/channels/<id>/continue`, `basic_menu` and `adv_menu` execute native `Read(get,<prompt>&beep,1,,,5)`, accepting DTMF `4` (and `5`/`6` in `advanced` mode) immediately during the localized menu prompt, during `beep`, or within the 5-second post-beep window.
+> - Concise `NoOp` lines log `${get}`, `${READSTATUS}`, `${RES}`, and `${ESC_RES}` to the Asterisk CLI/journal for instant DTMF and HTTP callback diagnosis.
+> - If `http://127.0.0.1:8083` (`caller_register`) is unreachable from the Asterisk host, DTMF `4` / `6` presses will **not** update PostgreSQL or escalate to the next on-call responder. When Asterisk runs on a separate host from `py-phone-caller`, replace `127.0.0.1:8083` with the reachable IP/hostname of `caller_register`. `caller_register` persists every originated leg ID in `calls.asterisk_channels` (JSONB), so `/heard`, `/ack`, `/msg`, and `/escalate` resolve any channel belonging to the call cycle even if retries occurred.
 
 ---
 
@@ -508,7 +509,7 @@ noload => chan_sip.so
 
 ### Custom Multi-Language Voice Prompts (6 Prompts × 12 Languages)
 
-The `[py-phone-caller]` dialplan plays **six static voice prompts** bundled across all **12 supported languages** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR` — **72 `.wav` files** total) under [`deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/<lang>/`](../deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/) (and mirrored with `.mp3` pairs in [`assets/generic-audio-for-dialplan/`](../assets/generic-audio-for-dialplan/README.md)), plus standard Asterisk non-speech utility sounds (`beep`, `silence/1`):
+The `[py-phone-caller]` dialplan plays **six static voice prompts** bundled across all **12 supported languages** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR` — **72 `.wav` files** total) under [`deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/<lang>/`](../deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/) (and mirrored with `.mp3` pairs in [`assets/generic-audio-for-dialplan/`](../assets/generic-audio-for-dialplan/README.md)), plus the standard Asterisk non-speech utility tone (`beep`) chained inside `Read(get,<prompt>&beep,1,,,5)`:
 
 - **`greeting-message.wav`**: Initial call greeting before Stasis alert playback.
 - **`press-4-for-acknowledgement.wav`**: Prompt played in `basic` mode (or fallback after max repeats / no backup).
@@ -528,10 +529,10 @@ The `[py-phone-caller]` dialplan plays **six static voice prompts** bundled acro
   3. `<sounds_base>/<file>` *(root, no language subdirectory)*
   4. `<sounds_base>/en/<file>` *(`DEFAULT_LANGUAGE` fallback)*
 
-  Because Asterisk natively falls back through root to `en`, non-speech utility tones (`beep`, `silence/1`) resolve to English automatically with **no temporary `Set(CHANNEL(language)=en)` switch** and **no symlinks** inside `/usr/share/asterisk/sounds/`.
+  Because Asterisk natively falls back through root to `en`, the non-speech utility tone (`beep`) resolves to English automatically with **no temporary `Set(CHANNEL(language)=en)` switch** and **no symlinks** inside `/usr/share/asterisk/sounds/`.
 - **Directory ownership & package constraints**:
   - Keep package-managed `/usr/share/asterisk/sounds` owned by `root:root` on Debian/Ubuntu/EL `distro`; create each `<sounds_base>/<lang>/` directory owned by `asterisk:asterisk` (`0755`) with `.wav` files at `0644`. (On Tucny RPMs where `asterisk_sounds_dir == /usr/share/asterisk/sounds`, root fallback prompts retain `asterisk:asterisk` compatibility.)
-  - Optional OS Asterisk core sound language packs (`es`, `fr`, `it`, `ru`) are best-effort and only attempted by Ansible for online `asterisk_package_provider: distro` hosts (`allstarlink` and `tucny` pinned package sets remain untouched). Languages without OS core packs (`de`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`) still receive all 6 custom `.wav` prompts under `<sounds_base>/<lang>/` and fall back cleanly to English for `beep`/`silence/1`.
+  - Optional OS Asterisk core sound language packs (`es`, `fr`, `it`, `ru`) are best-effort and only attempted by Ansible for online `asterisk_package_provider: distro` hosts (`allstarlink` and `tucny` pinned package sets remain untouched). Languages without OS core packs (`de`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`) still receive all 6 custom `.wav` prompts under `<sounds_base>/<lang>/` and fall back cleanly to English for `beep`.
 
 Copy all 6 localized prompts per language into your Asterisk sounds directory:
 
@@ -664,6 +665,9 @@ sudo asterisk -rx "ari show apps"
 curl -fsS -u 'py-phone-caller:<PASSWORD>' \
   http://127.0.0.1:8088/ari/asterisk/info | jq .system.version
 
+# 1b. Inspect live active Asterisk ARI channels via asterisk_caller proxy (returns HTTP 200 JSON)
+curl -fsS http://127.0.0.1:8081/active_channels | jq .
+
 # 2. Register Linphone (or MicroSIP) to sip:1000@<pbx-ip>:5060 with <PASSWORD>,
 #    then trigger an end-to-end voice alert (press "4" when prompted!):
 curl -X POST "http://127.0.0.1:8081/call_to_queue" \
@@ -688,7 +692,7 @@ curl -X POST "http://127.0.0.1:8085/send_sms" \
 | **`HTTP 401 Unauthorized` on ARI** | Mismatch between `ari_py_phone_caller.conf` `password` and `.secrets.toml` `asterisk_pass`. | Verify `[py-phone-caller]` user via `asterisk -rx "ari show user py-phone-caller"` and confirm `.secrets.toml` matches `<PASSWORD>`. |
 | **`500 Endpoint not found` or `Allocation failed`** | `asterisk_chan_type` does not match the endpoint name, or `chan_pjsip.so` failed to bind `:5060`. | For local extension `1000`, use `asterisk_chan_type = "PJSIP/{phone}"` (or `"Local/{phone}@py-phone-caller"`). For an external trunk `[py-phone-caller]`, use `"PJSIP/py-phone-caller"`. Ensure `noload => chan_sip.so` is set. |
 | **Phone rings and answers, but no TTS voice plays** | Asterisk cannot reach `generate_audio` (`:8082`), or `res_curl.so` / `format_wav.so` is missing. | Check `asterisk -rx "module show like curl"`. If Asterisk is on another host or outside Docker/K8s, set `generate_audio_host` to the host's LAN IP (not `127.0.0.1`) and allow TCP `8082` (+ SELinux `http_port_t` on EL10). |
-| **Pressing DTMF `4` (or `6` to escalate) does not update call state** | Asterisk dialplan `${CURL(.../ack)}` / `${CURL(.../escalate)}` cannot reach `caller_register` (`:8083`), or `dtmf_mode` mismatch. | Update `127.0.0.1:8083` in `extensions_py_phone_caller.conf` to the `py-phone-caller` host IP, verify `dtmf_mode = auto` on the PJSIP endpoint, and allow TCP `8083` in firewall/SELinux. |
+| **Pressing DTMF `4` (or `6` to escalate) does not update call state** | Asterisk dialplan `${CURL(.../ack)}` / `${CURL(.../escalate)}` cannot reach `caller_register` (`:8083`), older non-barge-in `Playback(...)` dialplan ignored mid-prompt digits, or `dtmf_mode` mismatch. | Confirm `asterisk -rx "dialplan show py-phone-caller"` renders `Read(get,...&beep,1,,,5)`, inspect `NoOp(Py-Phone-Caller ... DTMF=... READSTATUS=...)` and `ACK_RES=` / `ESCALATE_RES=` in `asterisk -rvvv`, verify `127.0.0.1:8083` reachability and `dtmf_mode = auto`, and allow TCP `8083` in firewall/SELinux. |
 | **SIP `MESSAGE` to `1000` returns `404` / `500`** | `res_pjsip_messaging.so` is not loaded, or softphone is unregistered. | Load `res_pjsip_messaging.so` in `modules.conf` and verify `pjsip show aor 1000` shows an active `Contact:`. |
 | **Localized dialplan prompts fall back to English or fail to play** | Missing `<sounds_base>/<lang>/*.wav` files, wrong permissions, or non-8 kHz WAV encoding. | Verify all 6 `.wav` files exist under `/usr/share/asterisk/sounds/<lang>/` (or `/var/lib/asterisk/sounds/<lang>/` on FreePBX) with `0644` readable by `asterisk`, confirm `CHANNEL(language)` is set in `extensions_py_phone_caller.conf`, and run `python3 assets/scripts/audio/generate_dialplan_prompts.py --verify`. |
 

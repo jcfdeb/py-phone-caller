@@ -1,6 +1,7 @@
 import logging
 import re
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from py_phone_caller_utils.config import settings
 from py_phone_caller_utils.redis_lock import call_mutex
@@ -71,11 +72,14 @@ async def insert_into_db(
     """
 
     try:
+        chan_val = str(asterisk_chan).strip() if asterisk_chan is not None else ""
+        initial_channels = [chan_val] if chan_val else []
         await Calls.insert(
             Calls(
                 phone=phone,
                 message=message,
                 asterisk_chan=asterisk_chan,
+                asterisk_channels=initial_channels,
                 msg_chk_sum=msg_chk_sum,
                 call_chk_sum=call_chk_sum,
                 unique_chk_sum=unique_chk_sum,
@@ -138,43 +142,74 @@ async def update_the_call_db_record(
     """
 
     try:
-        call_details = await Calls.select(Calls.times_to_dial).where(
-            (Calls.call_chk_sum == call_chk_sum) & (Calls.id == current_call_id)
-        )
-
-        if not call_details:
-            logging.warning(
-                f"No call found with call_chk_sum: {call_chk_sum} and id: {current_call_id}"
+        async with call_mutex(str(current_call_id)):
+            call_details = await Calls.select(Calls.times_to_dial).where(
+                (Calls.call_chk_sum == call_chk_sum) & (Calls.id == current_call_id)
             )
-            return
 
-        times_to_dial = call_details[0].get("times_to_dial")
+            if not call_details:
+                logging.warning(
+                    f"No call found with call_chk_sum: {call_chk_sum} and id: {current_call_id}"
+                )
+                return
 
-        new_dialed_times = current_dialed_times + 1
-        if new_dialed_times > times_to_dial:
+            times_to_dial = call_details[0].get("times_to_dial")
+
+            new_dialed_times = current_dialed_times + 1
+            if new_dialed_times > times_to_dial:
+                logging.info(
+                    f"Not incrementing dialed_times for call {current_call_id} as it would exceed times_to_dial ({times_to_dial})"
+                )
+                new_dialed_times = times_to_dial
+
+            now_utc = datetime.now(UTC).replace(tzinfo=None)
+            chan_raw = "" if asterisk_chan is None else str(asterisk_chan)
+            chan_val = chan_raw.strip()
+            lang_val = str(lang) if lang else ""
+            dialplan_lang_val = str(dialplan_lang) if dialplan_lang else ""
+            call_flow_val = str(call_flow) if call_flow else ""
+
+            await Calls.raw(
+                "UPDATE calls "
+                "SET last_dial = {}, "
+                "dialed_times = {}, "
+                "asterisk_chan = {}, "
+                "asterisk_channels = ("
+                "COALESCE(asterisk_channels, '[]'::jsonb)"
+                " || CASE"
+                " WHEN asterisk_chan IS NOT NULL AND asterisk_chan <> ''"
+                " AND NOT (COALESCE(asterisk_channels, '[]'::jsonb) @> jsonb_build_array(asterisk_chan::text))"
+                " THEN jsonb_build_array(asterisk_chan::text)"
+                " ELSE '[]'::jsonb"
+                " END"
+                " || CASE"
+                " WHEN {}::text = ''"
+                " OR COALESCE(asterisk_channels, '[]'::jsonb) @> jsonb_build_array({}::text)"
+                " OR COALESCE(asterisk_chan, '') = {}::text"
+                " THEN '[]'::jsonb"
+                " ELSE jsonb_build_array({}::text)"
+                " END"
+                "), "
+                "lang = COALESCE(NULLIF({}::text, ''), lang), "
+                "dialplan_lang = COALESCE(NULLIF({}::text, ''), dialplan_lang), "
+                "call_flow = COALESCE(NULLIF({}::text, ''), call_flow) "
+                "WHERE call_chk_sum = {} AND id = {};",
+                now_utc,
+                new_dialed_times,
+                chan_raw,
+                chan_val,
+                chan_val,
+                chan_val,
+                chan_val,
+                lang_val,
+                dialplan_lang_val,
+                call_flow_val,
+                call_chk_sum,
+                current_call_id,
+            )
             logging.info(
-                f"Not incrementing dialed_times for call {current_call_id} as it would exceed times_to_dial ({times_to_dial})"
+                f"Updating the call status for the number '{phone}' with the message '{message}'. UUID: '{current_call_id}'"
             )
-            new_dialed_times = times_to_dial
-
-        update_fields = {
-            Calls.last_dial: datetime.now(UTC).replace(tzinfo=None),
-            Calls.dialed_times: new_dialed_times,
-            Calls.asterisk_chan: asterisk_chan,
-        }
-        if lang:
-            update_fields[Calls.lang] = str(lang)
-        if dialplan_lang:
-            update_fields[Calls.dialplan_lang] = str(dialplan_lang)
-        if call_flow:
-            update_fields[Calls.call_flow] = str(call_flow)
-
-        await Calls.update(update_fields).where(
-            (Calls.call_chk_sum == call_chk_sum) & (Calls.id == current_call_id)
-        )
-        logging.info(
-            f"Updating the call status for the number '{phone}' with the message '{message}'. UUID: '{current_call_id}'"
-        )
     except RuntimeError as e:
         if "RUNTIME_LOOP_IN_ERROR" in str(e):
             logging.error(f"Event loop error in update_the_call_db_record: {e}")
@@ -329,12 +364,76 @@ async def check_call_yet_present(call_chk_sum, phone, message):
         return None
 
 
+async def _find_call_by_channel(asterisk_chan: str) -> dict[str, Any] | None:
+    """Resolve a call record by its latest or any historical Asterisk channel ID.
+
+    Fast-path checks exact match on ``Calls.asterisk_chan``; if no match is found,
+    falls back to parameterized JSONB containment on ``Calls.asterisk_channels``
+    ordered by ``first_dial DESC LIMIT 1``.
+    """
+    chan_val = str(asterisk_chan or "").strip()
+    if not chan_val:
+        return None
+
+    rows = await Calls.select(
+        Calls.id,
+        Calls.phone,
+        Calls.message,
+        Calls.msg_chk_sum,
+        Calls.lang,
+        Calls.dialplan_lang,
+        Calls.call_flow,
+        Calls.seconds_to_forget,
+        Calls.first_dial,
+        Calls.cycle_done,
+        Calls.asterisk_chan,
+        Calls.asterisk_channels,
+    ).where(Calls.asterisk_chan == chan_val)
+    if rows:
+        best = (
+            max(rows, key=lambda r: r.get("first_dial") or datetime.min)
+            if len(rows) > 1
+            else rows[0]
+        )
+        return dict(best) if not isinstance(best, dict) else best
+
+    fallback_rows = await Calls.raw(
+        "SELECT id, phone, message, msg_chk_sum, lang, dialplan_lang, call_flow, "
+        "seconds_to_forget, first_dial, cycle_done, asterisk_chan, asterisk_channels "
+        "FROM calls "
+        "WHERE asterisk_channels @> jsonb_build_array({}::text) "
+        "ORDER BY first_dial DESC LIMIT 1;",
+        chan_val,
+    )
+    if fallback_rows:
+        rec = fallback_rows[0]
+        return dict(rec) if not isinstance(rec, dict) else rec
+    return None
+
+
 async def update_acknowledgement(asterisk_chan):
-    async with call_mutex(asterisk_chan):
-        return await _update_acknowledgement_impl(asterisk_chan)
+    try:
+        call = await _find_call_by_channel(asterisk_chan)
+    except RuntimeError as e:
+        if "RUNTIME_LOOP_IN_ERROR" in str(e) or RUNTIME_LOOP_IN_ERROR in str(e):
+            logging.error(f"Event loop error in update_acknowledgement: {e}")
+            logging.error("RUNTIME_LOOP_ERROR_MESSAGE")
+        raise
+    except Exception as e:
+        logging.error(f"Error in update_acknowledgement: {e}")
+        raise
+
+    if not call:
+        logging.warning(f"No call found with asterisk_chan: {asterisk_chan}")
+        return False
+
+    call_id = call.get("id")
+    lock_key = str(call_id) if call_id is not None else str(asterisk_chan)
+    async with call_mutex(lock_key):
+        return await _update_acknowledgement_impl(asterisk_chan, call=call)
 
 
-async def _update_acknowledgement_impl(asterisk_chan):
+async def _update_acknowledgement_impl(asterisk_chan, call=None):
     """
     Updates the acknowledgement timestamp and marks the call cycle as done for the specified Asterisk channel,
     but only if the call is within the firing period.
@@ -346,25 +445,31 @@ async def _update_acknowledgement_impl(asterisk_chan):
     oncall records with the same msg_chk_sum as cycle_done=True, to prevent further backup calls.
 
     Args:
-        asterisk_chan (str): The identifier of the Asterisk channel.
+        asterisk_chan (str): The identifier of the Asterisk channel (latest or any earlier retry leg).
+        call (dict, optional): Pre-resolved call record from ``_find_call_by_channel``.
 
     Returns:
         bool: True if the call was acknowledged within the firing period, False otherwise.
     """
 
     try:
-        call_details = await Calls.select(
-            Calls.first_dial, Calls.seconds_to_forget, Calls.msg_chk_sum
-        ).where(Calls.asterisk_chan == asterisk_chan)
+        if call is None:
+            call = await _find_call_by_channel(asterisk_chan)
 
-        if not call_details:
+        if not call:
             logging.warning(f"No call found with asterisk_chan: {asterisk_chan}")
             return False
 
-        first_dial = call_details[0].get("first_dial")
-        seconds_to_forget = call_details[0].get("seconds_to_forget")
-        msg_chk_sum = call_details[0].get("msg_chk_sum")
+        call_id = call.get("id")
+        first_dial = call.get("first_dial")
+        seconds_to_forget = call.get("seconds_to_forget")
+        msg_chk_sum = call.get("msg_chk_sum")
         current_time = datetime.now(UTC).replace(tzinfo=None)
+        where_clause = (
+            (Calls.id == call_id)
+            if call_id is not None
+            else (Calls.asterisk_chan == asterisk_chan)
+        )
 
         if first_dial and seconds_to_forget:
             firing_end_time = first_dial + timedelta(seconds=seconds_to_forget)
@@ -375,9 +480,9 @@ async def _update_acknowledgement_impl(asterisk_chan):
                         Calls.acknowledge_at: current_time,
                         Calls.cycle_done: True,
                     }
-                ).where(Calls.asterisk_chan == asterisk_chan)
+                ).where(where_clause)
                 logging.info(
-                    f"Call with asterisk_chan {asterisk_chan} acknowledged within firing period."
+                    f"Call {call_id} (asterisk_chan {asterisk_chan}) acknowledged within firing period."
                 )
 
                 # Also mark any related oncall records as done to stop backup calls
@@ -387,21 +492,21 @@ async def _update_acknowledgement_impl(asterisk_chan):
                 return True
             else:
                 logging.info(
-                    f"Call with asterisk_chan {asterisk_chan} not acknowledged as it's outside the firing period."
+                    f"Call {call_id} (asterisk_chan {asterisk_chan}) not acknowledged as it's outside the firing period."
                 )
                 await Calls.update(
                     {
                         Calls.acknowledge_at: current_time,
                     }
-                ).where(Calls.asterisk_chan == asterisk_chan)
+                ).where(where_clause)
                 return False
         else:
             logging.warning(
-                f"Call with asterisk_chan {asterisk_chan} has missing first_dial or seconds_to_forget."
+                f"Call {call_id} (asterisk_chan {asterisk_chan}) has missing first_dial or seconds_to_forget."
             )
             return False
     except RuntimeError as e:
-        if "RUNTIME_LOOP_IN_ERROR" in str(e):
+        if "RUNTIME_LOOP_IN_ERROR" in str(e) or RUNTIME_LOOP_IN_ERROR in str(e):
             logging.error(f"Event loop error in update_acknowledgement: {e}")
             logging.error("RUNTIME_LOOP_ERROR_MESSAGE")
         raise
@@ -442,29 +547,52 @@ async def _mark_related_oncall_records_done(msg_chk_sum, current_time):
 
 
 async def update_heard_at(asterisk_chan):
-    async with call_mutex(asterisk_chan):
-        return await _update_heard_at_impl(asterisk_chan)
+    try:
+        call = await _find_call_by_channel(asterisk_chan)
+    except RuntimeError as e:
+        if "RUNTIME_LOOP_IN_ERROR" in str(e) or RUNTIME_LOOP_IN_ERROR in str(e):
+            logging.error(f"Event loop error in update_heard_at: {e}")
+            logging.error("RUNTIME_LOOP_ERROR_MESSAGE")
+        raise
+    except Exception as e:
+        logging.error(f"Error in update_heard_at: {e}")
+        raise
+
+    if not call:
+        logging.warning(f"No call found with asterisk_chan: {asterisk_chan}")
+        return
+
+    call_id = call.get("id")
+    lock_key = str(call_id) if call_id is not None else str(asterisk_chan)
+    async with call_mutex(lock_key):
+        return await _update_heard_at_impl(asterisk_chan, call_id=call_id)
 
 
-async def _update_heard_at_impl(asterisk_chan):
+async def _update_heard_at_impl(asterisk_chan, call_id=None):
     """
     Updates the 'heard_at' timestamp for the specified Asterisk channel in the database.
 
     This asynchronous function sets the heard_at field to the current time for the matching call record.
 
     Args:
-        asterisk_chan (str): The identifier of the Asterisk channel.
+        asterisk_chan (str): The identifier of the Asterisk channel (latest or any earlier retry leg).
+        call_id (Any, optional): Canonical ``Calls.id`` primary key if already resolved.
 
     Returns:
         None
     """
 
     try:
+        where_clause = (
+            (Calls.id == call_id)
+            if call_id is not None
+            else (Calls.asterisk_chan == asterisk_chan)
+        )
         await Calls.update(
             {Calls.heard_at: datetime.now(UTC).replace(tzinfo=None)}
-        ).where(Calls.asterisk_chan == asterisk_chan)
+        ).where(where_clause)
     except RuntimeError as e:
-        if "RUNTIME_LOOP_IN_ERROR" in str(e):
+        if "RUNTIME_LOOP_IN_ERROR" in str(e) or RUNTIME_LOOP_IN_ERROR in str(e):
             logging.error(f"Event loop error in update_heard_at: {e}")
             logging.error("RUNTIME_LOOP_ERROR_MESSAGE")
         raise
@@ -477,7 +605,8 @@ async def get_msg_chk_sum(asterisk_chan):
     """
     Retrieves the message and its checksum for the specified Asterisk channel from the database.
 
-    This asynchronous function queries the Calls table for the message, msg_chk_sum, and lang fields for the given channel.
+    This asynchronous function queries the Calls table for the message, msg_chk_sum, and lang fields for the given channel
+    (matching either the latest channel or any earlier leg recorded in ``asterisk_channels``).
 
     Args:
         asterisk_chan (str): The identifier of the Asterisk channel.
@@ -487,12 +616,9 @@ async def get_msg_chk_sum(asterisk_chan):
     """
 
     try:
-        message_and_msg_chk_sum = await Calls.select(
-            Calls.msg_chk_sum, Calls.message, Calls.lang
-        ).where(Calls.asterisk_chan == asterisk_chan)
-        if not message_and_msg_chk_sum:
+        rec = await _find_call_by_channel(asterisk_chan)
+        if not rec:
             return None, None
-        rec = message_and_msg_chk_sum[0]
         return MsgChkSumResult(
             rec.get("message", None),
             rec.get("msg_chk_sum", None),
@@ -501,7 +627,7 @@ async def get_msg_chk_sum(asterisk_chan):
     except IndexError:
         return None, None
     except RuntimeError as e:
-        if "RUNTIME_LOOP_IN_ERROR" in str(e):
+        if "RUNTIME_LOOP_IN_ERROR" in str(e) or RUNTIME_LOOP_IN_ERROR in str(e):
             logging.error(f"Event loop error in get_msg_chk_sum: {e}")
             logging.error("RUNTIME_LOOP_ERROR_MESSAGE")
         raise
@@ -543,21 +669,9 @@ def normalize_phone_digits(phone: str | None) -> str:
 
 
 async def get_call_context_by_channel(asterisk_chan: str):
-    """Retrieve full call context for an active or completed Asterisk channel."""
+    """Retrieve full call context for an active or completed Asterisk channel (latest or earlier leg)."""
     try:
-        rows = await Calls.select(
-            Calls.id,
-            Calls.phone,
-            Calls.message,
-            Calls.msg_chk_sum,
-            Calls.lang,
-            Calls.dialplan_lang,
-            Calls.call_flow,
-            Calls.seconds_to_forget,
-            Calls.first_dial,
-            Calls.cycle_done,
-        ).where(Calls.asterisk_chan == asterisk_chan)
-        return rows[0] if rows else None
+        return await _find_call_by_channel(asterisk_chan)
     except Exception as e:
         logging.error(f"Error in get_call_context_by_channel: {e}")
         return None
@@ -609,23 +723,30 @@ async def get_active_incident_phones(msg_chk_sum: str, window_seconds: int = 360
 
 async def mark_call_escalated(asterisk_chan: str, next_phone: str) -> bool:
     """Close the current responder's retry cycle as escalated without marking it acknowledged."""
-    async with call_mutex(asterisk_chan):
-        try:
-            rows = await Calls.select(Calls.id).where(Calls.asterisk_chan == asterisk_chan)
-            if not rows:
-                logging.warning(f"No call found to escalate with asterisk_chan: {asterisk_chan}")
-                return False
+    try:
+        call = await _find_call_by_channel(asterisk_chan)
+        if not call:
+            logging.warning(f"No call found to escalate with asterisk_chan: {asterisk_chan}")
+            return False
+        call_id = call.get("id")
+        lock_key = str(call_id) if call_id is not None else str(asterisk_chan)
+        async with call_mutex(lock_key):
+            where_clause = (
+                (Calls.id == call_id)
+                if call_id is not None
+                else (Calls.asterisk_chan == asterisk_chan)
+            )
             await Calls.update(
                 {
                     Calls.cycle_done: True,
                     Calls.escalated: True,
                     Calls.escalated_to: str(next_phone),
                 }
-            ).where(Calls.asterisk_chan == asterisk_chan)
+            ).where(where_clause)
             logging.info(
-                f"Call with asterisk_chan {asterisk_chan} marked escalated to '{next_phone}' (cycle_done=True)."
+                f"Call {call_id} (asterisk_chan {asterisk_chan}) marked escalated to '{next_phone}' (cycle_done=True)."
             )
             return True
-        except Exception as e:
-            logging.error(f"Error in mark_call_escalated: {e}")
-            raise
+    except Exception as e:
+        logging.error(f"Error in mark_call_escalated: {e}")
+        raise

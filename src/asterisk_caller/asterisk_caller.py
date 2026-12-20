@@ -32,6 +32,7 @@ from py_phone_caller_utils.telemetry import init_telemetry, instrument_aiohttp_a
 from asterisk_caller.constants import (  # noqa: F401
     ASTERISK_ARI_CHANNELS,
     ASTERISK_ARI_PLAY,
+    ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS,
     ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE,
     ASTERISK_CALL_APP_ROUTE_PLACE_CALL,
     ASTERISK_CALL_APP_ROUTE_PLAY,
@@ -66,6 +67,8 @@ from asterisk_caller.ari_client import (
     AriClient,
     build_asterisk_query_string,
     gen_headers,
+    raw_get_ari_channel,
+    raw_get_ari_channels,
     raw_post_ari_call as _raw_post_ari_call,
     send_ari_continue,
 )
@@ -74,6 +77,7 @@ from asterisk_caller.exceptions import (
     OnCallPhoneUnavailable,  # noqa: F401
 )
 from asterisk_caller.routes import (
+    active_channels,
     asterisk_play,
     call_to_queue,
     place_call,
@@ -180,6 +184,12 @@ async def initiate_asterisk_call(
 async def get_headers() -> dict[str, str]:
     """Generates HTTP Basic Authorization headers for the Asterisk ARI API."""
     return await gen_headers(f"{ASTERISK_USER}:{ASTERISK_PASS}")
+
+
+async def get_active_channels(channel_id: str | None = None):
+    """Queries live Asterisk ARI active channels (bulk or single-channel lookup)."""
+    service = _build_default_service()
+    return await service.get_active_channels(channel_id=channel_id)
 
 
 async def asterisk_call_start(

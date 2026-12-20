@@ -136,8 +136,8 @@ done
 ```
 
 > [!NOTE]
-> **Asterisk Native Fallback & Utility Tones (`beep`, `silence/1`)**  
-> Once the dialplan sets `CHANNEL(language)=${DIALPLAN_LANG}`, Asterisk's `fileexists_core()` resolves every prompt in order: **`<lang>` → dialect base → root (no language) → `en` (`DEFAULT_LANGUAGE`)**. All 6 localized prompts play from `/var/lib/asterisk/sounds/<lang>/`, while non-speech utility sounds (`beep`, `silence/1`) automatically fall back to FreePBX's English core sounds without any temporary `Set(CHANNEL(language)=en)` switch or symlinks — even for languages without FreePBX core sound packs (`de`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`). See [`assets/generic-audio-for-dialplan/README.md`](../assets/generic-audio-for-dialplan/README.md) to regenerate or verify prompts with `generate_dialplan_prompts.py`.
+> **Asterisk Native Fallback, Utility Tone (`beep`) & Immediate DTMF Barge-In**  
+> Once the dialplan sets `CHANNEL(language)=${DIALPLAN_LANG}`, Asterisk's `fileexists_core()` resolves every prompt in order: **`<lang>` → dialect base → root (no language) → `en` (`DEFAULT_LANGUAGE`)**. All 6 localized prompts play from `/var/lib/asterisk/sounds/<lang>/`, while the non-speech utility tone (`beep`) automatically falls back to FreePBX's English core sounds without any temporary `Set(CHANNEL(language)=en)` switch or symlinks — even for languages without FreePBX core sound packs (`de`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`). Using `Read(get,<prompt>&beep,1,,,5)` enables immediate DTMF barge-in during localized menu prompts and `beep` (while keeping `greeting-message` and Stasis alert audio uninterruptible) and logs `NoOp` diagnostics (`${get}`, `${READSTATUS}`, `${RES}`, `${ESC_RES}`). See [`assets/generic-audio-for-dialplan/README.md`](../assets/generic-audio-for-dialplan/README.md) to regenerate or verify prompts with `generate_dialplan_prompts.py`.
 
 Then edit `/etc/asterisk/extensions_custom.conf` (replacing `<PY_PHONE_CALLER_HOST>` with the IP or hostname of your `py-phone-caller` `caller_register` service, and adjusting `:en` if you want a different default dialplan language):
 
@@ -155,13 +155,11 @@ exten => s,1,NoOp(Starting py-phone-caller Stasis Application)
  same => n(play_alert),Stasis(py-phone-caller)
  same => n,Set(RES=${CURL(http://<PY_PHONE_CALLER_HOST>:8083/heard?asterisk_chan=${CHANNEL(uniqueid)})})
  same => n,GotoIf($["${FLOW_MODE}" = "advanced"]?adv_menu)
- same => n(basic_menu),Playback(press-4-for-acknowledgement)
- same => n,Playback(beep)
- same => n,Read(get,"silence/1",1,,,5)
+ same => n(basic_menu),Read(get,press-4-for-acknowledgement&beep,1,,,5)
+ same => n,NoOp(Py-Phone-Caller Basic DTMF=${get} READSTATUS=${READSTATUS})
  same => n,GotoIf($["${get}" = "4"]?ack_ok:no_ack)
- same => n(adv_menu),Playback(acknowledgement-extended)
- same => n,Playback(beep)
- same => n,Read(get,"silence/1",1,,,5)
+ same => n(adv_menu),Read(get,acknowledgement-extended&beep,1,,,5)
+ same => n,NoOp(Py-Phone-Caller Advanced DTMF=${get} READSTATUS=${READSTATUS})
  same => n,GotoIf($["${get}" = "4"]?ack_ok)
  same => n,GotoIf($["${get}" = "5"]?repeat_req)
  same => n,GotoIf($["${get}" = "6"]?escalate_req)
@@ -170,12 +168,14 @@ exten => s,1,NoOp(Starting py-phone-caller Stasis Application)
  same => n(repeat_req),Set(REPEAT_COUNT=$[${REPEAT_COUNT} + 1])
  same => n,GotoIf($[ ${REPEAT_COUNT} <= ${MAX_REPEATS} ]?play_alert:basic_menu)
  same => n(escalate_req),Set(ESC_RES=${CURL(http://<PY_PHONE_CALLER_HOST>:8083/escalate?asterisk_chan=${CHANNEL(uniqueid)}&format=text)})
+ same => n,NoOp(Py-Phone-Caller ESCALATE_RES=${ESC_RES})
  same => n,GotoIf($["${ESC_RES}" = "ESCALATED"]?escalated_ok)
  same => n,Playback(no-other-oncall-contact)
  same => n,Goto(basic_menu)
  same => n(escalated_ok),Playback(escalating-to-next-contact)
  same => n,Goto(no_ack)
  same => n(ack_ok),Set(RES=${CURL(http://<PY_PHONE_CALLER_HOST>:8083/ack?asterisk_chan=${CHANNEL(uniqueid)})})
+ same => n,NoOp(Py-Phone-Caller ACK_RES=${RES})
  same => n(no_ack),Playback(goodbye-message)
  same => n,Hangup()
 ```

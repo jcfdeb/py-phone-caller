@@ -3,7 +3,7 @@
 This document is the authoritative API and microservices reference for **py-phone-caller** and **OpenAlert (`openalertd`)**. Every route below matches the default configuration in [`src/config/settings.toml`](../src/config/settings.toml) and each service's `routes.py`.
 
 > [!TIP]
-> **Quick Companions:** Try requests interactively in the **[OpenAPI 3.0 Explorer (`126` Operations)](api-explorer.md)**, trace end-to-end sequences in **[Architecture & Call Flows](architecture-and-call-flows.md)**, or review topology prerequisites in **[Deployment Hub (`01`)](../deploy/docs/01-architecture-and-prerequisites.md)** and **[12-Gate Validation (`10`)](../deploy/docs/10-end-to-end-installation-validation.md)**.
+> **Quick Companions:** Try requests interactively in the **[OpenAPI 3.0 Explorer (`127` Operations)](api-explorer.md)**, trace end-to-end sequences in **[Architecture & Call Flows](architecture-and-call-flows.md)**, or review topology prerequisites in **[Deployment Hub (`01`)](../deploy/docs/01-architecture-and-prerequisites.md)** and **[12-Gate Validation (`10`)](../deploy/docs/10-end-to-end-installation-validation.md)**.
 
 ---
 
@@ -35,9 +35,9 @@ This document is the authoritative API and microservices reference for **py-phon
 
 | Service Name | Default Port | Protocol / Type | Primary Responsibility |
 | :--- | :---: | :--- | :--- |
-| **`asterisk_caller`** | `8081` | HTTP (aiohttp) | Originates Asterisk ARI calls, manages call queue, plays audio, ARI Circuit Breaker |
+| **`asterisk_caller`** | `8081` | HTTP (aiohttp) | Originates Asterisk ARI calls, manages call queue, plays audio, inspects live ARI channels (`GET /active_channels`), ARI Circuit Breaker |
 | **`generate_audio`** | `8082` | HTTP (aiohttp) | Strategy-pattern multi-engine TTS synthesis (Kokoro, Silero, Piper, MMS, Polly, gTTS) |
-| **`caller_register`** | `8083` | HTTP (aiohttp) | Central call registry, DTMF state tracker, and Piccolo ORM migrations |
+| **`caller_register`** | `8083` | HTTP (aiohttp) | Central call registry (multi-leg `asterisk_channels` JSONB history), DTMF state tracker, and Piccolo ORM migrations |
 | **`caller_prometheus_webhook`** | `8084` | HTTP (aiohttp) | Alertmanager & OpenAlert webhook receiver with M2M JWT auth & coalescing |
 | **`caller_sms`** | `8085` | HTTP (aiohttp) | Dual-channel SMS & RFC 3428 SIP `MESSAGE` gateway (`on_premise`, `sip_message`, `twilio`) |
 | **`caller_scheduler`** | `8086` | HTTP (aiohttp) | Delayed call scheduling via Celery and Redis |
@@ -131,6 +131,38 @@ Plays a generated audio WAV file to an active Asterisk channel.
   - `msg_chk_sum` (string, required): Checksum identifying the WAV audio file (e.g. `1e971032`).
   - `lang` / `language` (string, optional): Language suffix matching language-scoped cached WAVs (`{msg_chk_sum}_{lang}.wav`).
 
+#### `GET /active_channels`
+Proxies live Asterisk ARI channel inspection while keeping ARI credentials and circuit-breaker boundaries encapsulated inside `asterisk_caller` (used by `asterisk_recaller` to avoid interrupting live calls).
+- **Query Parameters**:
+  - `channel_id` (string, optional): When omitted, queries `GET /ari/channels` and returns all active channel IDs and normalized summaries (`id`, `state`, `name`, `dialplan`). When supplied, probes `GET /ari/channels/{channel_id}` directly for exact single-channel presence (`active: true` on ARI `200`, `active: false` on ARI `404` without tripping the circuit breaker).
+- **Response (`200 OK` — bulk listing)**:
+  ```json
+  {
+    "status": 200,
+    "active": true,
+    "channel_ids": ["1797778310.0"],
+    "channels": [
+      {
+        "id": "1797778310.0",
+        "state": "Up",
+        "name": "PJSIP/py-phone-caller-00000001",
+        "dialplan": {"context": "py-phone-caller", "exten": "3216", "priority": 14}
+      }
+    ]
+  }
+  ```
+- **Response (`200 OK` — targeted `?channel_id=1797778310.0`)**:
+  ```json
+  {
+    "status": 200,
+    "active": true,
+    "channel_id": "1797778310.0",
+    "channel_ids": ["1797778310.0"],
+    "channel": {"id": "1797778310.0", "state": "Up", "name": "PJSIP/py-phone-caller-00000001", "dialplan": {}}
+  }
+  ```
+- **Error Response**: `503 Service Unavailable` when Asterisk ARI is unreachable or the ARI circuit breaker is open.
+
 ---
 
 - `POST /call_to_queue` / `POST /place_call` integrate with **[Asterisk PBX Configuration & Examples](asterisk-pbx-configuration-guide.md)**, **[Nagios](../assets/scripts/nagios/README.md)**, and **[Zabbix](../assets/scripts/zabbix/README.md)**.
@@ -182,11 +214,11 @@ Serves generated 8 kHz mono WAV files directly for Asterisk playback and Web UI 
 Central state store and database initializer. Owns Piccolo ORM migrations and call audit history.
 
 #### `POST /register_call`
-Records or updates an outbound call attempt in the `calls` table.
+Records or updates an outbound call attempt in the `calls` table. Initializes `asterisk_channels = [asterisk_chan]` on first dial and atomically appends deduplicated leg channel IDs on retries while keeping `asterisk_chan` updated to the latest leg for backward compatibility.
 - **Parameters**: `phone`, `message`, `asterisk_chan` (and optional metadata such as `lang`, `dialplan_lang`, `oncall`, `backup_callee`, `call_flow`).
 
 #### `POST /msg`
-Retrieves the voice message text and checksum associated with an active Asterisk channel (`call_register_app_route_voice_message = "msg"`).
+Retrieves the voice message text and checksum associated with any Asterisk channel leg in a call cycle (`calls.asterisk_chan` fast path + GIN-indexed `calls.asterisk_channels` JSONB containment fallback; `call_register_app_route_voice_message = "msg"`).
 - **Parameters**: `asterisk_chan` (string, required).
 - **Response**: `200 OK`
   ```json
@@ -197,15 +229,15 @@ Retrieves the voice message text and checksum associated with an active Asterisk
 Persists a scheduled call audit record in `scheduled_calls` (including optional `lang`, `dialplan_lang`, and `call_flow`).
 
 #### `GET /ack`
-Marks a call as acknowledged (`acknowledge_at`, `cycle_done = true`) upon DTMF `'4'` receipt or Web UI operator acknowledgment.
+Marks a call as acknowledged (`acknowledge_at`, `cycle_done = true`) upon DTMF `'4'` receipt or Web UI operator acknowledgment. Resolves **any** channel ID belonging to the call cycle via `calls.asterisk_chan` or `calls.asterisk_channels` and serializes concurrent leg updates on canonical `call_id`.
 - **Query Parameters**: `asterisk_chan` (string, required).
 
 #### `GET /heard`
-Records that the callee answered/heard the audio (`heard_at`) before entering the DTMF menu or hanging up.
+Records that the callee answered/heard the audio (`heard_at`) before entering the DTMF menu or hanging up. Matches any leg channel ID in `calls.asterisk_channels` and locks on canonical `call_id`.
 - **Query Parameters**: `asterisk_chan` (string, required).
 
 #### `GET /escalate` *(also accepts `POST`)*
-Triggered by Asterisk DTMF `'6'` in `advanced` call flow mode (`call_register_app_route_escalate = "escalate"`). Resolves active on-call contacts from `caller_address_book` (`GET /contacts_on_call`), prevents multi-phone ping-pong loops across the active `msg_chk_sum` incident window while also stepping sequentially across distinct on-call contact entries sharing a phone number (e.g., lab/stage schedules) up to the distinct responder count, marks the current call escalated (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`), and asynchronously dispatches a brand-new `times_to_dial` retry cycle to the next responder via `asterisk_caller` (`POST /place_call`, preserving `lang` and `dialplan_lang`).
+Triggered by Asterisk DTMF `'6'` in `advanced` call flow mode (`call_register_app_route_escalate = "escalate"`). Matches any leg channel ID recorded in `calls.asterisk_channels`, resolves active on-call contacts from `caller_address_book` (`GET /contacts_on_call`), prevents multi-phone ping-pong loops across the active `msg_chk_sum` incident window while also stepping sequentially across distinct on-call contact entries sharing a phone number (e.g., lab/stage schedules) up to the distinct responder count, marks the current call escalated (`escalated = true`, `escalated_to = <next_phone>`, `cycle_done = true`), and asynchronously dispatches a brand-new `times_to_dial` retry cycle to the next responder via `asterisk_caller` (`POST /place_call`, preserving `lang` and `dialplan_lang`).
 - **Query Parameters**:
   - `asterisk_chan` (string, required): Active Asterisk channel unique ID.
   - `format` (string, optional): Set `format=text` for Asterisk `${CURL(...)}` dialplan integration (`"ESCALATED"` or `"NO_BACKUP"`).
@@ -403,7 +435,8 @@ Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` inter
 
 ### 3.10 `asterisk_recaller` (Background Retry Daemon)
 
-- **Loop**: Periodically scans the `calls` table for unacknowledged calls (`cycle_done == false`) within `seconds_to_forget`.
+- **Loop & Retry Timing**: Periodically scans the `calls` table for unacknowledged calls (`cycle_done == false`) within `seconds_to_forget` whose latest attempt (`GREATEST(first_dial, COALESCE(last_dial, first_dial))`) is older than `sleep_and_retry`, preventing premature consecutive retries.
+- **ARI Active-Channel Guard**: Before placing a primary retry or backup escalation, queries `asterisk_caller`'s `GET /active_channels` (bulk cycle snapshot + targeted `GET /active_channels?channel_id=<id>` check right before dispatch) across all tracked channel IDs (`asterisk_chan` and `asterisk_channels`). Active calls in Asterisk (`Down`, `Ringing`, `Ring`, `Up`, etc.) are skipped without interrupting the live responder; if `asterisk_caller`/ARI is temporarily unreachable (`503`/timeout), logs a warning and fails open safely while `calls.asterisk_channels` preserves multi-leg ACK resolution.
 - **Escalation**: Retries up to `times_to_dial` before escalating to the next-priority backup on-call contact, preserving persisted `lang`, `dialplan_lang`, and `call_flow` across both primary retries and backup escalation calls. Guarded by distributed Redis locks (`py_phone_caller_utils.redis_lock`) for multi-instance safety.
 
 ---
@@ -473,7 +506,7 @@ The workspace shared library provides:
 ## 5. Database Models & Schemas (Piccolo ORM)
 
 All **7 tables** live in PostgreSQL (`src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_db/py_phone_caller_piccolo_app/tables.py`, including `v1.2.0` migration `2026-12-13T14:00:00` and idempotent `repair_existing_schema()` column additions):
-- **`calls`**: Audit trail of originated calls (`phone`, `message`, `asterisk_chan`, `msg_chk_sum`, `times_to_dial`, `dialed_times`, `first_dial`, `last_dial`, `heard_at`, `acknowledge_at`, `cycle_done`, `oncall`, `backup_callee`, `lang`, `dialplan_lang`, `call_flow`, `escalated`, `escalated_to`).
+- **`calls`**: Audit trail of originated calls (`phone`, `message`, `asterisk_chan`, `asterisk_channels` JSONB with GIN index `idx_calls_asterisk_channels` for multi-leg channel history, `msg_chk_sum`, `times_to_dial`, `dialed_times`, `first_dial`, `last_dial`, `heard_at`, `acknowledge_at`, `cycle_done`, `oncall`, `backup_callee`, `lang`, `dialplan_lang`, `call_flow`, `escalated`, `escalated_to`).
 - **`sms`**: Outbound & inbound SMS / SIP `MESSAGE` audit log (`phone`, `message`, `carrier`, `status`, `created_at`, `error`).
 - **`address_book`**: Contact registry with dual-channel fields (`phone_number` backed by B-tree index `idx_address_book_phone_number`, `sms_phone_number`), `on_call_availability` (JSONB schedule windows & priorities), `enabled`, and `annotations`.
 - **`scheduled_calls`**: Future call reservations (`phone`, `message`, `call_chk_sum`, `inserted_at`, `scheduled_at`, `lang`, `dialplan_lang`, `call_flow`).

@@ -6,12 +6,15 @@ authentication header formatting, query string generation, and circuit breaker
 fail-fast protection.
 """
 
+import asyncio
 from base64 import b64encode
 import logging
+from typing import Any
+from urllib.parse import quote
 from aiohttp import ClientResponse, ClientSession, ClientTimeout, client_exceptions, web
 from aiobreaker import CircuitBreaker, CircuitBreakerError
 
-from asterisk_caller.constants import CLIENT_TIMEOUT_TOTAL
+from asterisk_caller.constants import ASTERISK_ARI_CHANNELS, CLIENT_TIMEOUT_TOTAL
 from asterisk_caller.exceptions import (
     AriConnectionError,
     AriEndpointUnavailableError,
@@ -133,6 +136,109 @@ async def raw_post_ari_call(
         return resp
 
 
+async def raw_get_ari_channels(
+    asterisk_channels_url: str,
+    headers: dict[str, str],
+    timeout_total: float = CLIENT_TIMEOUT_TOTAL,
+) -> list[dict[str, Any]]:
+    """Executes raw HTTP GET against Asterisk ARI /ari/channels.
+
+    Args:
+        asterisk_channels_url: Full ARI channels collection URL.
+        headers: Authorization headers.
+        timeout_total: HTTP timeout in seconds.
+
+    Returns:
+        list[dict[str, Any]]: List of raw Asterisk ARI channel objects.
+
+    Raises:
+        ClientResponseError: If ARI responds with a non-200 HTTP status.
+        AriConnectionError: If the ARI payload is not a valid JSON list.
+    """
+    async with ClientSession(timeout=ClientTimeout(total=timeout_total)) as session:
+        async with session.get(url=asterisk_channels_url, headers=headers) as resp:
+            if resp.status != 200:
+                detail = ""
+                try:
+                    detail = (await resp.text()).strip()
+                except Exception:
+                    detail = ""
+                msg = f"Asterisk ARI channels error: {resp.status}"
+                if detail:
+                    msg = f"{msg} ({detail[:200]})"
+                raise client_exceptions.ClientResponseError(
+                    request_info=resp.request_info,
+                    history=resp.history,
+                    status=resp.status,
+                    message=msg,
+                )
+            try:
+                data = await resp.json()
+            except (client_exceptions.ContentTypeError, ValueError) as err:
+                raise AriConnectionError(
+                    f"Invalid JSON payload from Asterisk ARI channels endpoint: {err}"
+                ) from err
+            if not isinstance(data, list):
+                raise AriConnectionError(
+                    f"Unexpected Asterisk ARI channels payload type: {type(data).__name__}"
+                )
+            return [item for item in data if isinstance(item, dict)]
+
+
+async def raw_get_ari_channel(
+    asterisk_channel_url: str,
+    headers: dict[str, str],
+    timeout_total: float = CLIENT_TIMEOUT_TOTAL,
+) -> dict[str, Any] | None:
+    """Executes raw HTTP GET against Asterisk ARI /ari/channels/{channel_id}.
+
+    HTTP 404 is treated as a healthy, non-error response indicating the channel
+    is no longer active in Asterisk (returns None without tripping circuit breakers).
+
+    Args:
+        asterisk_channel_url: Full ARI single-channel endpoint URL.
+        headers: Authorization headers.
+        timeout_total: HTTP timeout in seconds.
+
+    Returns:
+        dict[str, Any] | None: Raw ARI channel object if active, or None on 404.
+
+    Raises:
+        ClientResponseError: If ARI responds with a status other than 200 or 404.
+        AriConnectionError: If the ARI payload is not a valid JSON object.
+    """
+    async with ClientSession(timeout=ClientTimeout(total=timeout_total)) as session:
+        async with session.get(url=asterisk_channel_url, headers=headers) as resp:
+            if resp.status == 404:
+                return None
+            if resp.status != 200:
+                detail = ""
+                try:
+                    detail = (await resp.text()).strip()
+                except Exception:
+                    detail = ""
+                msg = f"Asterisk ARI channel lookup error: {resp.status}"
+                if detail:
+                    msg = f"{msg} ({detail[:200]})"
+                raise client_exceptions.ClientResponseError(
+                    request_info=resp.request_info,
+                    history=resp.history,
+                    status=resp.status,
+                    message=msg,
+                )
+            try:
+                data = await resp.json()
+            except (client_exceptions.ContentTypeError, ValueError) as err:
+                raise AriConnectionError(
+                    f"Invalid JSON payload from Asterisk ARI channel endpoint: {err}"
+                ) from err
+            if not isinstance(data, dict):
+                raise AriConnectionError(
+                    f"Unexpected Asterisk ARI channel payload type: {type(data).__name__}"
+                )
+            return data
+
+
 async def send_ari_continue(
     headers: dict[str, str],
     asterisk_chan: str,
@@ -182,12 +288,14 @@ class AriClient:
         password: str,
         circuit_breaker: CircuitBreaker,
         timeout_total: float = CLIENT_TIMEOUT_TOTAL,
+        channels_path: str = ASTERISK_ARI_CHANNELS,
     ) -> None:
         self.base_url = base_url
         self.user = user
         self.password = password
         self.circuit_breaker = circuit_breaker
         self.timeout_total = timeout_total
+        self.channels_path = channels_path
 
     def get_auth_headers(self) -> dict[str, str]:
         """Returns Basic Auth headers for the configured user credentials."""
@@ -230,3 +338,99 @@ class AriClient:
         except client_exceptions.ClientConnectorError as err:
             logging.exception(f"Connection failure to Asterisk system: {err}")
             raise AriConnectionError(f"Unable to connect to Asterisk system: {err}") from err
+
+    async def list_active_channels(
+        self,
+        channels_url: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Lists all currently active Asterisk ARI channels wrapped by the circuit breaker.
+
+        Args:
+            channels_url: Optional full ARI channels URL override.
+            headers: Optional authorization headers override.
+
+        Returns:
+            list[dict[str, Any]]: Raw active ARI channel payloads.
+
+        Raises:
+            CircuitBreakerOpenError: If the circuit breaker is open.
+            AriConnectionError: If Asterisk ARI cannot be reached or returns an error.
+        """
+        target_url = (
+            channels_url
+            or f"{self.base_url.rstrip('/')}/{self.channels_path.lstrip('/')}"
+        )
+        auth_headers = headers if headers is not None else self.get_auth_headers()
+        try:
+            return await self.circuit_breaker.call_async(
+                raw_get_ari_channels,
+                target_url,
+                auth_headers,
+                timeout_total=self.timeout_total,
+            )
+        except CircuitBreakerError as err:
+            logging.error(f"Asterisk ARI circuit breaker is OPEN: {err}")
+            raise CircuitBreakerOpenError(
+                "Asterisk ARI Circuit Breaker OPEN (PBX outage)"
+            ) from err
+        except AriConnectionError:
+            raise
+        except (client_exceptions.ClientError, asyncio.TimeoutError, OSError) as err:
+            logging.warning(f"Unable to query active Asterisk ARI channels: {err}")
+            raise AriConnectionError(
+                f"Unable to connect to Asterisk ARI channels endpoint: {err}"
+            ) from err
+
+    async def get_channel(
+        self,
+        channel_id: str,
+        channels_url: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> dict[str, Any] | None:
+        """Fetches a single Asterisk ARI channel by ID wrapped by the circuit breaker.
+
+        Returns None when Asterisk ARI responds with HTTP 404 (channel not active).
+
+        Args:
+            channel_id: Asterisk channel unique ID.
+            channels_url: Optional base ARI channels URL override.
+            headers: Optional authorization headers override.
+
+        Returns:
+            dict[str, Any] | None: Raw ARI channel object if active, or None if not found.
+
+        Raises:
+            CircuitBreakerOpenError: If the circuit breaker is open.
+            AriConnectionError: If Asterisk ARI cannot be reached or returns an error.
+        """
+        clean_id = str(channel_id or "").strip()
+        if not clean_id:
+            return None
+        base_channels_url = (
+            channels_url
+            or f"{self.base_url.rstrip('/')}/{self.channels_path.lstrip('/')}"
+        ).rstrip("/")
+        target_url = f"{base_channels_url}/{quote(clean_id, safe='')}"
+        auth_headers = headers if headers is not None else self.get_auth_headers()
+        try:
+            return await self.circuit_breaker.call_async(
+                raw_get_ari_channel,
+                target_url,
+                auth_headers,
+                timeout_total=self.timeout_total,
+            )
+        except CircuitBreakerError as err:
+            logging.error(f"Asterisk ARI circuit breaker is OPEN: {err}")
+            raise CircuitBreakerOpenError(
+                "Asterisk ARI Circuit Breaker OPEN (PBX outage)"
+            ) from err
+        except AriConnectionError:
+            raise
+        except (client_exceptions.ClientError, asyncio.TimeoutError, OSError) as err:
+            logging.warning(
+                f"Unable to query Asterisk ARI channel '{clean_id}': {err}"
+            )
+            raise AriConnectionError(
+                f"Unable to connect to Asterisk ARI channel endpoint: {err}"
+            ) from err

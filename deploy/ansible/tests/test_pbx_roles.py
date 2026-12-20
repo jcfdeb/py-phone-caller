@@ -361,15 +361,39 @@ class PbxRoleTests(unittest.TestCase):
         for token in (
             "PPC_CALL_FLOW",
             "PPC_MAX_REPEATS",
-            "acknowledgement-extended",
+            "Playback(greeting-message)",
+            "same => n(play_alert),Stasis(py-phone-caller)",
+            "Read(get,press-4-for-acknowledgement&beep,1,,,5)",
+            "NoOp(Py-Phone-Caller Basic DTMF=${get} READSTATUS=${READSTATUS})",
+            "Read(get,acknowledgement-extended&beep,1,,,5)",
+            "NoOp(Py-Phone-Caller Advanced DTMF=${get} READSTATUS=${READSTATUS})",
             "no-other-oncall-contact",
             "escalating-to-next-contact",
             "/escalate?asterisk_chan=${CHANNEL(uniqueid)}&format=text",
+            "NoOp(Py-Phone-Caller ESCALATE_RES=${ESC_RES})",
+            "/ack?asterisk_chan=${CHANNEL(uniqueid)}",
+            "NoOp(Py-Phone-Caller ACK_RES=${RES})",
             "play_alert",
             "basic_menu",
             "adv_menu",
         ):
             self.assertIn(token, dialplan)
+        for forbidden in (
+            'Read(get,"silence/1",1,,,5)',
+            "Playback(press-4-for-acknowledgement)",
+            "Playback(acknowledgement-extended)",
+            "Playback(beep)",
+        ):
+            self.assertNotIn(forbidden, dialplan)
+        # Greeting and Stasis alert playback must remain uninterruptible ahead of DTMF menus.
+        self.assertLess(
+            dialplan.index("Playback(greeting-message)"),
+            dialplan.index("same => n(play_alert),Stasis(py-phone-caller)"),
+        )
+        self.assertLess(
+            dialplan.index("same => n(play_alert),Stasis(py-phone-caller)"),
+            dialplan.index("Read(get,press-4-for-acknowledgement&beep,1,,,5)"),
+        )
 
     def test_multilanguage_dialplan_defaults_sounds_and_template(self):
         expected_langs = [
@@ -415,7 +439,7 @@ class PbxRoleTests(unittest.TestCase):
             )
             # Asterisk fileexists_core() (main/file.c) natively searches
             # <lang> -> <lang without dialect> -> root -> en (DEFAULT_LANGUAGE),
-            # so beep and silence/1 fall back to English without temporary
+            # so beep falls back to English without temporary
             # CHANNEL(language) switches or root symlinks.
             self.assertNotIn("Set(CHANNEL(language)=en)", dialplan)
             self.assertEqual(dialplan.count("Set(CHANNEL(language)=${DIALPLAN_LANG})"), 1)
@@ -1543,11 +1567,18 @@ class PbxOfflineAnsibleTests(unittest.TestCase):
                 self.assertNotIn(secret, output)
                 self.assertNotIn(secret, (self.root / "ansible.log").read_text())
 
-        # extensions_py_phone_caller.conf must be updated with multi-language dialplan.
+        # extensions_py_phone_caller.conf must be updated with multi-language DTMF barge-in dialplan.
         updated_ext = (conf_dir / "extensions_py_phone_caller.conf").read_text()
         self.assertIn("PPC_DIALPLAN_LANG", updated_ext)
         self.assertIn("Set(CHANNEL(language)=${DIALPLAN_LANG})", updated_ext)
+        self.assertIn("Read(get,press-4-for-acknowledgement&beep,1,,,5)", updated_ext)
+        self.assertIn("Read(get,acknowledgement-extended&beep,1,,,5)", updated_ext)
+        self.assertIn("NoOp(Py-Phone-Caller Basic DTMF=${get} READSTATUS=${READSTATUS})", updated_ext)
+        self.assertIn("NoOp(Py-Phone-Caller Advanced DTMF=${get} READSTATUS=${READSTATUS})", updated_ext)
+        self.assertIn("NoOp(Py-Phone-Caller ESCALATE_RES=${ESC_RES})", updated_ext)
+        self.assertIn("NoOp(Py-Phone-Caller ACK_RES=${RES})", updated_ext)
         self.assertIn("Playback(goodbye-message)", updated_ext)
+        self.assertNotIn('Read(get,"silence/1",1,,,5)', updated_ext)
         self.assertNotIn("vm-goodbye", updated_ext)
 
         # SIP/ARI/IAX partials and all main configs must remain byte-for-byte untouched.

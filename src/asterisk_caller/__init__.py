@@ -9,6 +9,8 @@ from asterisk_caller.ari_client import (
     AriClient,
     build_asterisk_query_string,
     gen_headers,
+    raw_get_ari_channel,
+    raw_get_ari_channels,
     send_ari_continue,
 )
 from asterisk_caller.exceptions import (
@@ -47,6 +49,8 @@ __all__ = [
     "format_phone",
     "gen_headers",
     "manage_call_queue",
+    "raw_get_ari_channel",
+    "raw_get_ari_channels",
     "resolve_oncall_phone",
     "send_ari_continue",
 ]

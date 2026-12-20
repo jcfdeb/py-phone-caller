@@ -748,3 +748,385 @@ async def test_scheduled_call_route_does_not_retry_or_mask_internal_type_error()
     assert call_log[0]["lang"] == "ita"
 
 
+@pytest.mark.asyncio
+async def test_repair_existing_schema_adds_and_backfills_asterisk_channels_idempotently():
+    from caller_register.migrations import repair_existing_schema
+
+    executed_ddl: list[str] = []
+
+    async def capture_ddl(sql: str):
+        executed_ddl.append(sql)
+
+    with patch(
+        "caller_register.migrations.DB.run_ddl",
+        new_callable=AsyncMock,
+        side_effect=capture_ddl,
+    ):
+        assert await repair_existing_schema() is True
+        assert await repair_existing_schema() is True
+
+    calls_alters = [s for s in executed_ddl if "ALTER TABLE calls" in s]
+    backfills = [s for s in executed_ddl if "UPDATE calls" in s and "asterisk_channels" in s]
+    gin_indexes = [
+        s for s in executed_ddl if "idx_calls_asterisk_channels" in s and "USING GIN" in s
+    ]
+
+    assert len(calls_alters) == 2
+    assert len(backfills) == 2
+    assert len(gin_indexes) == 2
+
+    for ddl in calls_alters:
+        assert "ADD COLUMN IF NOT EXISTS asterisk_channels jsonb DEFAULT '[]'::jsonb NOT NULL" in ddl
+    for sql in backfills:
+        assert "SET asterisk_channels = jsonb_build_array(asterisk_chan)" in sql
+        assert "asterisk_chan IS NOT NULL" in sql
+        assert "asterisk_chan <> ''" in sql
+        assert "asterisk_channels = '[]'::jsonb" in sql
+    for idx_sql in gin_indexes:
+        assert "CREATE INDEX IF NOT EXISTS idx_calls_asterisk_channels ON calls USING GIN (asterisk_channels);" in idx_sql
+
+
+@pytest.mark.asyncio
+async def test_multi_leg_endpoints_resolve_earlier_channel_across_ack_heard_msg_and_escalate(
+    aiohttp_client, monkeypatch
+):
+    import asyncio
+    import uuid
+    from contextlib import asynccontextmanager
+    from py_phone_caller_utils.py_phone_caller_db import db_caller_register
+    from py_phone_caller_utils.py_phone_caller_db.py_phone_caller_piccolo_app.tables import (
+        Calls,
+    )
+
+    # In-memory store simulating PostgreSQL Calls table + JSONB containment/append semantics
+    store: dict[str, dict[str, object]] = {}
+    acquired_locks: list[str] = []
+
+    @asynccontextmanager
+    async def spy_mutex(resource_id, **_kwargs):
+        acquired_locks.append(str(resource_id))
+        yield True
+
+    def _eval_clause(row: dict[str, object], clause) -> bool:
+        if hasattr(clause, "first") and hasattr(clause, "second"):
+            return _eval_clause(row, clause.first) and _eval_clause(row, clause.second)
+        col_name = clause.column._meta.db_column_name
+        val = clause.value
+        op = clause.operator.__name__
+        row_val = row.get(col_name)
+        if op == "Equal":
+            return row_val == val
+        if op == "GreaterEqual":
+            return row_val is not None and row_val >= val
+        return False
+
+    async def fake_insert(*rows):
+        for r in rows:
+            row_id = str(getattr(r, "id", None) or uuid.uuid4())
+            store[row_id] = {
+                "id": row_id,
+                "phone": r.phone,
+                "message": r.message,
+                "asterisk_chan": r.asterisk_chan,
+                "asterisk_channels": list(r.asterisk_channels or []),
+                "msg_chk_sum": r.msg_chk_sum,
+                "call_chk_sum": r.call_chk_sum,
+                "unique_chk_sum": r.unique_chk_sum,
+                "times_to_dial": r.times_to_dial,
+                "dialed_times": r.dialed_times,
+                "seconds_to_forget": r.seconds_to_forget,
+                "first_dial": r.first_dial,
+                "last_dial": r.last_dial,
+                "heard_at": r.heard_at,
+                "acknowledge_at": r.acknowledge_at,
+                "cycle_done": False,
+                "oncall": r.oncall,
+                "backup_callee": r.backup_callee,
+                "lang": r.lang,
+                "dialplan_lang": r.dialplan_lang,
+                "call_flow": r.call_flow,
+                "escalated": False,
+                "escalated_to": "",
+            }
+        return []
+
+    def fake_select(*_cols):
+        chain = MagicMock()
+
+        def _where(clause):
+            matched = [dict(row) for row in store.values() if _eval_clause(row, clause)]
+
+            class _AwaitableSelect:
+                def order_by(self, col, ascending=True):
+                    key = col._meta.db_column_name
+                    matched.sort(key=lambda r: r.get(key) or datetime.min, reverse=not ascending)
+                    return self
+
+                def __await__(self):
+                    async def _res():
+                        return matched
+
+                    return _res().__await__()
+
+            return _AwaitableSelect()
+
+        chain.where = _where
+        return chain
+
+    def fake_update(values: dict):
+        chain = MagicMock()
+
+        async def _where(clause):
+            for row in store.values():
+                if _eval_clause(row, clause):
+                    for col, val in values.items():
+                        row[col._meta.db_column_name] = val
+            return []
+
+        chain.where = _where
+        return chain
+
+    def fake_raw(sql: str, *args):
+        async def _exec():
+            if sql.startswith("SELECT id FROM calls WHERE") and "call_chk_sum =" in sql:
+                call_chk = args[1]
+                matches = [
+                    r
+                    for r in store.values()
+                    if r["call_chk_sum"] == call_chk and not r["cycle_done"]
+                ]
+                matches.sort(key=lambda r: r["first_dial"], reverse=True)
+                return [{"id": matches[0]["id"]}] if matches else []
+
+            if sql.startswith("SELECT dialed_times FROM calls WHERE"):
+                call_chk = args[1]
+                matches = [
+                    r
+                    for r in store.values()
+                    if r["call_chk_sum"] == call_chk and not r["cycle_done"]
+                ]
+                matches.sort(key=lambda r: r["first_dial"], reverse=True)
+                return [{"dialed_times": matches[0]["dialed_times"]}] if matches else []
+
+            if sql.startswith("SELECT AGE("):
+                for r in store.values():
+                    if f"call_chk_sum='{r['call_chk_sum']}'" in sql and f"id='{r['id']}'" in sql:
+                        return [{"age": datetime.now(UTC).replace(tzinfo=None) - r["first_dial"]}]
+                return []
+
+            if sql.startswith("UPDATE calls SET last_dial ="):
+                (
+                    now_utc,
+                    new_dialed_times,
+                    chan_raw,
+                    chan_val,
+                    _c2,
+                    _c3,
+                    _c4,
+                    lang_val,
+                    dialplan_lang_val,
+                    call_flow_val,
+                    call_chk_sum,
+                    current_call_id,
+                ) = args
+                row = store.get(str(current_call_id))
+                if row and row["call_chk_sum"] == call_chk_sum:
+                    chans = list(row["asterisk_channels"])
+                    old_chan = str(row["asterisk_chan"] or "")
+                    if old_chan and old_chan not in chans:
+                        chans.append(old_chan)
+                    if chan_val and chan_val not in chans:
+                        chans.append(chan_val)
+                    row["last_dial"] = now_utc
+                    row["dialed_times"] = new_dialed_times
+                    row["asterisk_chan"] = chan_raw
+                    row["asterisk_channels"] = chans
+                    if lang_val:
+                        row["lang"] = lang_val
+                    if dialplan_lang_val:
+                        row["dialplan_lang"] = dialplan_lang_val
+                    if call_flow_val:
+                        row["call_flow"] = call_flow_val
+                return []
+
+            if "WHERE asterisk_channels @> jsonb_build_array({}::text)" in sql:
+                target_chan = args[0]
+                matches = [
+                    dict(r)
+                    for r in store.values()
+                    if target_chan in (r.get("asterisk_channels") or [])
+                ]
+                matches.sort(key=lambda r: r["first_dial"], reverse=True)
+                return matches[:1]
+
+            raise AssertionError(f"Unexpected Calls.raw SQL in test: {sql}")
+
+        return _exec()
+
+    # Fake downstream services for /escalate
+    caller_app = web.Application()
+    dispatched_calls: list[dict[str, object]] = []
+
+    async def place_call_handler(request):
+        dispatched_calls.append(await request.json())
+        return web.json_response({"status": 200})
+
+    caller_app.router.add_route("POST", "/place_call", place_call_handler)
+    mock_caller_srv = await aiohttp_client(caller_app)
+
+    ab_app = web.Application()
+
+    async def contacts_on_call_handler(_request):
+        return web.json_response(
+            {
+                "contacts": [
+                    {"phone_number": "1000", "name": "Alice"},
+                    {"phone_number": "1001", "name": "Bob"},
+                ],
+                "count": 2,
+            }
+        )
+
+    ab_app.router.add_route("GET", "/contacts_on_call", contacts_on_call_handler)
+    mock_ab_srv = await aiohttp_client(ab_app)
+
+    monkeypatch.setattr(
+        caller_register,
+        "ASTERISK_CALL_URL",
+        str(mock_caller_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        caller_register,
+        "CALLER_ADDRESS_BOOK_URL",
+        str(mock_ab_srv.make_url("")).rstrip("/"),
+        raising=False,
+    )
+
+    from src.caller_register.services import CallRegistrationService
+
+    reg_app = await caller_register.init_app()
+    reg_app["service"] = CallRegistrationService()
+    reg_client = await aiohttp_client(reg_app)
+
+    with (
+        patch.object(db_caller_register, "call_mutex", side_effect=spy_mutex),
+        patch.object(Calls, "insert", side_effect=fake_insert),
+        patch.object(Calls, "select", side_effect=fake_select),
+        patch.object(Calls, "update", side_effect=fake_update),
+        patch.object(Calls, "raw", side_effect=fake_raw),
+    ):
+        # 1. Leg 1 originated
+        r1 = await reg_client.post(
+            f"/{CALL_REGISTER_APP_ROUTE_REGISTER_CALL}",
+            json={
+                "phone": "1000",
+                "message": "CPU high on openalert",
+                "asterisk_chan": "1797778310.0",
+                "lang": "it",
+                "call_flow": "advanced",
+            },
+        )
+        assert r1.status == 200
+        assert len(store) == 1
+        call_id_1 = next(iter(store.keys()))
+        assert store[call_id_1]["asterisk_chan"] == "1797778310.0"
+        assert store[call_id_1]["asterisk_channels"] == ["1797778310.0"]
+
+        # 2. Retry leg 2 overwrites asterisk_chan while preserving leg 1 in asterisk_channels
+        r2 = await reg_client.post(
+            f"/{CALL_REGISTER_APP_ROUTE_REGISTER_CALL}",
+            json={
+                "phone": "1000",
+                "message": "CPU high on openalert",
+                "asterisk_chan": "1797778340.1",
+                "lang": "it",
+                "call_flow": "advanced",
+            },
+        )
+        assert r2.status == 200
+        assert len(store) == 1
+        assert store[call_id_1]["asterisk_chan"] == "1797778340.1"
+        assert store[call_id_1]["asterisk_channels"] == ["1797778310.0", "1797778340.1"]
+
+        # 3. Duplicate leg 2 registration does not duplicate channel history
+        r2_dup = await reg_client.post(
+            f"/{CALL_REGISTER_APP_ROUTE_REGISTER_CALL}",
+            json={
+                "phone": "1000",
+                "message": "CPU high on openalert",
+                "asterisk_chan": "1797778340.1",
+                "lang": "it",
+                "call_flow": "advanced",
+            },
+        )
+        assert r2_dup.status == 200
+        assert store[call_id_1]["asterisk_channels"] == ["1797778310.0", "1797778340.1"]
+
+        # 4. POST /msg on earlier leg 1 still resolves message + checksum + lang
+        msg_resp = await reg_client.post(
+            f"/{CALL_REGISTER_APP_ROUTE_VOICE_MESSAGE}",
+            json={"asterisk_chan": "1797778310.0"},
+        )
+        assert msg_resp.status == 200
+        msg_data = await msg_resp.json()
+        assert msg_data["message"] == "CPU high on openalert"
+        assert msg_data["msg_chk_sum"] == store[call_id_1]["msg_chk_sum"]
+        assert msg_data["lang"] == "it"
+
+        # 5. GET /heard on earlier leg 1 updates heard_at on canonical row
+        heard_resp = await reg_client.get(
+            f"/{CALL_REGISTER_APP_ROUTE_HEARD}?asterisk_chan=1797778310.0"
+        )
+        assert heard_resp.status == 200
+        assert store[call_id_1]["heard_at"] > datetime.min
+
+        # 6. GET /ack on earlier leg 1 succeeds (HTTP 200, not 400) and closes cycle
+        ack_resp = await reg_client.get(
+            f"/{CALL_REGISTER_APP_ROUTE_ACKNOWLEDGE}?asterisk_chan=1797778310.0"
+        )
+        assert ack_resp.status == 200
+        assert store[call_id_1]["cycle_done"] is True
+        assert store[call_id_1]["acknowledge_at"] > datetime.min
+        assert all(lock_id == call_id_1 for lock_id in acquired_locks)
+
+        # 7. Separate multi-leg cycle: GET /escalate on earlier leg resolves & marks canonical row escalated
+        e1 = await reg_client.post(
+            f"/{CALL_REGISTER_APP_ROUTE_REGISTER_CALL}",
+            json={
+                "phone": "1000",
+                "message": "Disk latency critical",
+                "asterisk_chan": "1797779000.0",
+                "oncall": True,
+                "call_flow": "advanced",
+            },
+        )
+        assert e1.status == 200
+        e2 = await reg_client.post(
+            f"/{CALL_REGISTER_APP_ROUTE_REGISTER_CALL}",
+            json={
+                "phone": "1000",
+                "message": "Disk latency critical",
+                "asterisk_chan": "1797779030.1",
+                "oncall": True,
+                "call_flow": "advanced",
+            },
+        )
+        assert e2.status == 200
+        call_id_2 = next(cid for cid in store if cid != call_id_1)
+        assert store[call_id_2]["asterisk_channels"] == ["1797779000.0", "1797779030.1"]
+
+        esc_resp = await reg_client.get(
+            f"/{CALL_REGISTER_APP_ROUTE_ESCALATE}?asterisk_chan=1797779000.0&format=text"
+        )
+        assert esc_resp.status == 200
+        assert await esc_resp.text() == "ESCALATED"
+        assert store[call_id_2]["cycle_done"] is True
+        assert store[call_id_2]["escalated"] is True
+        assert store[call_id_2]["escalated_to"] == "1001"
+
+        await asyncio.sleep(0.05)
+        assert len(dispatched_calls) == 1
+        assert dispatched_calls[0]["phone"] == "1001"
+
+

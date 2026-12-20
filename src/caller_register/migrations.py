@@ -159,10 +159,29 @@ async def repair_existing_schema() -> bool:
                 ADD COLUMN IF NOT EXISTS dialplan_lang varchar(16) DEFAULT '' NOT NULL,
                 ADD COLUMN IF NOT EXISTS call_flow varchar(16) DEFAULT 'basic' NOT NULL,
                 ADD COLUMN IF NOT EXISTS escalated boolean DEFAULT false NOT NULL,
-                ADD COLUMN IF NOT EXISTS escalated_to varchar(64) DEFAULT '' NOT NULL;
+                ADD COLUMN IF NOT EXISTS escalated_to varchar(64) DEFAULT '' NOT NULL,
+                ADD COLUMN IF NOT EXISTS asterisk_channels jsonb DEFAULT '[]'::jsonb NOT NULL;
             """
         )
-        logging.info("Ensured legacy Calls table contains backup, oncall, lang, dialplan_lang, call_flow, and escalation columns")
+        logging.info(
+            "Ensured legacy Calls table contains backup, oncall, lang, dialplan_lang, call_flow, escalation, and asterisk_channels columns"
+        )
+
+        await DB.run_ddl(
+            """
+            UPDATE calls
+            SET asterisk_channels = jsonb_build_array(asterisk_chan)
+            WHERE asterisk_chan IS NOT NULL
+              AND asterisk_chan <> ''
+              AND asterisk_channels = '[]'::jsonb;
+            """
+        )
+        logging.info("Backfilled calls.asterisk_channels for existing rows with asterisk_chan")
+
+        await DB.run_ddl(
+            "CREATE INDEX IF NOT EXISTS idx_calls_asterisk_channels ON calls USING GIN (asterisk_channels);"
+        )
+        logging.info("Ensured GIN index idx_calls_asterisk_channels exists on calls")
 
         await DB.run_ddl(
             """

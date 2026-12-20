@@ -24,6 +24,7 @@ from py_phone_caller_utils.web.readiness import (
 )
 
 from asterisk_caller.constants import (
+    ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS,
     ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE,
     ASTERISK_CALL_APP_ROUTE_PLACE_CALL,
     ASTERISK_CALL_APP_ROUTE_PLAY,
@@ -35,7 +36,9 @@ from asterisk_caller.constants import (
     ASTERISK_USER,
 )
 from asterisk_caller.exceptions import (
+    AriConnectionError,
     AriEndpointUnavailableError,
+    CircuitBreakerOpenError,
     OnCallPhoneUnavailable,
 )
 from asterisk_caller.schemas import (
@@ -229,6 +232,42 @@ async def asterisk_play(
     return web.json_response({"status": status_code})
 
 
+async def active_channels(
+    request: web.Request, service: AsteriskCallerService | None = None
+) -> web.Response:
+    """Handles GET /active_channels (with optional ?channel_id=<id>) proxying live Asterisk ARI."""
+    srv = _resolve_service(service, request.app)
+    raw_channel_id = request.query.get("channel_id")
+    channel_id = raw_channel_id.strip() if raw_channel_id and raw_channel_id.strip() else None
+
+    try:
+        payload = await srv.get_active_channels(channel_id=channel_id)
+    except CircuitBreakerOpenError:
+        return web.json_response(
+            {"status": 503, "error": "Asterisk PBX circuit breaker open"},
+            status=503,
+        )
+    except AriConnectionError as err:
+        logging.warning(f"Asterisk ARI unavailable while inspecting active channels: {err}")
+        return web.json_response(
+            {"status": 503, "error": str(err)},
+            status=503,
+        )
+    except web.HTTPServiceUnavailable as err:
+        return web.json_response(
+            {"status": 503, "error": err.reason or str(err)},
+            status=503,
+        )
+    except client_exceptions.ClientError as err:
+        logging.warning(f"Asterisk ARI client error while inspecting active channels: {err}")
+        return web.json_response(
+            {"status": 503, "error": str(err)},
+            status=503,
+        )
+
+    return web.json_response(payload, status=200)
+
+
 async def root_catalog(request: web.Request) -> web.Response:
     """Returns discovery metadata and route catalog for asterisk_caller."""
     catalog = create_service_catalog(
@@ -241,6 +280,7 @@ async def root_catalog(request: web.Request) -> web.Response:
             f"POST /{ASTERISK_CALL_APP_ROUTE_PLACE_CALL}": "Places immediate outbound call via ARI (phone, message, lang, dialplan_lang, call_flow)",
             f"POST /{ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE}": "Enqueues call for background worker (phone, message, lang, dialplan_lang, call_flow)",
             f"POST /{ASTERISK_CALL_APP_ROUTE_PLAY}": "Plays audio to channel (asterisk_chan, msg_chk_sum, lang)",
+            f"GET /{ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS}": "Lists live Asterisk ARI channels (optional ?channel_id=<id> exact single-channel lookup)",
             "GET /live": "Liveness health check",
             "GET /ready": "Readiness probe verifying Asterisk ARI and PJSIP trunk",
             "GET /metrics": "Prometheus telemetry metrics",
@@ -283,6 +323,7 @@ def setup_routes(app: web.Application, service: AsteriskCallerService) -> None:
     app.router.add_route("POST", f"/{ASTERISK_CALL_APP_ROUTE_PLACE_CALL}", place_call)
     app.router.add_route("POST", f"/{ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE}", call_to_queue)
     app.router.add_route("POST", f"/{ASTERISK_CALL_APP_ROUTE_PLAY}", asterisk_play)
+    app.router.add_route("GET", f"/{ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS}", active_channels)
 
     setup_swagger_routes(
         app=app,
@@ -358,6 +399,25 @@ def setup_routes(app: web.Application, service: AsteriskCallerService) -> None:
                         }
                     },
                     "responses": {"200": {"description": "Playback started"}},
+                }
+            },
+            f"/{ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS}": {
+                "get": {
+                    "summary": "Inspect active Asterisk ARI channels",
+                    "description": "Queries live Asterisk ARI channels via GET /ari/channels, or probes a specific channel via GET /ari/channels/{channel_id} when channel_id is supplied.",
+                    "parameters": [
+                        {
+                            "name": "channel_id",
+                            "in": "query",
+                            "required": False,
+                            "schema": {"type": "string", "example": "1797778310.0"},
+                            "description": "Optional Asterisk channel ID for an exact single-channel ARI lookup",
+                        }
+                    ],
+                    "responses": {
+                        "200": {"description": "Active channel list or single-channel status"},
+                        "503": {"description": "Asterisk ARI unreachable or circuit breaker open"},
+                    },
                 }
             },
         },

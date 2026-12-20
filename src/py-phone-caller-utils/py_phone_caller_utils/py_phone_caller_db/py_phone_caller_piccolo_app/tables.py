@@ -63,6 +63,7 @@ class Calls(Table):
     phone = Varchar(length=64, default="")
     message = Varchar(length=1024, default="")
     asterisk_chan = Varchar(length=64, default="")
+    asterisk_channels = JSONB(default="[]")
     msg_chk_sum = Varchar(length=64, default="")
     call_chk_sum = Varchar(length=64, default="")
     unique_chk_sum = Varchar(length=64, default="")

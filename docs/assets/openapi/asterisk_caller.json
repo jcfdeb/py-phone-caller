@@ -212,6 +212,33 @@
         }
       }
     },
+    "/active_channels": {
+      "get": {
+        "summary": "Inspect active Asterisk ARI channels",
+        "description": "Queries live Asterisk ARI channels via GET /ari/channels, or probes a specific channel via GET /ari/channels/{channel_id} when channel_id is supplied.",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "example": "1797778310.0"
+            },
+            "description": "Optional Asterisk channel ID for an exact single-channel ARI lookup",
+            "example": "1797778310.0"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active channel list or single-channel status"
+          },
+          "503": {
+            "description": "Asterisk ARI unreachable or circuit breaker open"
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "tags": [
