@@ -7,6 +7,7 @@ import numpy as np
 from scipy.signal import resample
 
 from py_phone_caller_utils.config import settings
+from py_phone_caller_utils.dialplan_languages import normalize_dialplan_language
 
 logging.basicConfig(
     format=settings.logs.log_formatter, level=settings.logs.log_level, force=True
@@ -108,11 +109,58 @@ def create_wave_file_from_pcm(
         wf.writeframes(pcm_data)
 
 
+AWS_POLLY_LANGUAGE_VOICES = {
+    "pt": "Ines",
+    "por": "Ines",
+    "pt-pt": "Ines",
+    "pt_pt": "Ines",
+    "pt-eu": "Ines",
+    "pt_eu": "Ines",
+    "por-pt": "Ines",
+    "por_pt": "Ines",
+    "pt-br": "Camila",
+    "pt_br": "Camila",
+    "por-br": "Camila",
+    "por_br": "Camila",
+    "p": "Camila",
+}
+
+
+def resolve_polly_voice(language=None, default_voice=None):
+    """
+    Resolves an AWS Polly VoiceId for a requested language code.
+
+    Maps European Portuguese (``pt-PT`` / ``pt_PT`` / ``pt`` / ``por``) to
+    ``"Ines"`` and Brazilian Portuguese (``pt-BR`` / ``pt_BR`` / ``p``) to
+    ``"Camila"``. All other languages preserve ``default_voice`` (or the
+    operator's configured ``AWS_POLLY_VOICE``).
+    """
+    fallback = default_voice if default_voice is not None else AWS_POLLY_VOICE
+    if not language:
+        return fallback
+    cleaned = str(language).strip().lower()
+    if not cleaned:
+        return fallback
+    matched = AWS_POLLY_LANGUAGE_VOICES.get(
+        cleaned,
+        AWS_POLLY_LANGUAGE_VOICES.get(cleaned.replace("-", "_")),
+    )
+    if matched is not None:
+        return matched
+    canonical = normalize_dialplan_language(cleaned)
+    if canonical == "pt_PT":
+        return "Ines"
+    if canonical == "pt_BR":
+        return "Camila"
+    return fallback
+
+
 def aws_polly_text_to_wave(
     message,
     output_filename=f"{SERVING_AUDIO_FOLDER}/asterisk_audio.wav",
     target_sample_rate=8000,
-    voice_id=AWS_POLLY_VOICE,
+    voice_id=None,
+    language=None,
 ):
     """
     Generates a mono WAV file at the specified sample rate (default 8000 Hz) from text using AWS Polly.
@@ -121,11 +169,17 @@ def aws_polly_text_to_wave(
     message (str): The text to synthesize.
     output_filename (str): The name of the output WAV file.
     target_sample_rate (int): The desired sample rate for the final WAV file (default 8000 Hz).
-    voice_id (str): The ID of the voice to use in Polly.
+    voice_id (str, optional): The ID of the voice to use in Polly.
+    language (str, optional): Optional language code used to pick a default Polly voice when ``voice_id`` is omitted.
     """
+    effective_voice_id = (
+        voice_id
+        if voice_id is not None
+        else resolve_polly_voice(language, default_voice=AWS_POLLY_VOICE)
+    )
 
     original_pcm_data = text_to_pcm(
-        message, voice_id=voice_id, output_format="pcm", sample_rate="16000"
+        message, voice_id=effective_voice_id, output_format="pcm", sample_rate="16000"
     )
     if original_pcm_data is None:
         return

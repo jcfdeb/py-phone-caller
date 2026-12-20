@@ -12,6 +12,7 @@ from scipy import signal
 from transformers import AutoTokenizer, VitsModel
 
 from py_phone_caller_utils.config import settings
+from py_phone_caller_utils.dialplan_languages import normalize_dialplan_language
 
 SERVING_AUDIO_FOLDER = settings.generate_audio.serving_audio_folder
 PRE_TRAINED_MODELS_FOLDER = settings.generate_audio.pre_trained_models_folder
@@ -26,6 +27,16 @@ logging.basicConfig(
 )
 
 
+_MMS_MODEL_LANG_MAP = {
+    "pt": "por",
+    "pt_pt": "por",
+    "pt-pt": "por",
+    "pt_br": "por",
+    "pt-br": "por",
+    "p": "por",
+}
+
+
 def resolve_mms_model_path(lang_code: str = None, model_path: str = None) -> str:
     """
     Resolves the filesystem path or Hugging Face Hub model identifier for a Facebook MMS TTS model.
@@ -35,7 +46,12 @@ def resolve_mms_model_path(lang_code: str = None, model_path: str = None) -> str
     2. Candidate local filesystem paths in generate_audio and project directory structure.
     3. Falls back to canonical Hugging Face Hub model identifier 'facebook/mms-tts-{lang_code}'.
     """
-    lang = lang_code or FACEBOOK_MMS_LANGUAGE_CODE or "spa"
+    raw_lang = lang_code or FACEBOOK_MMS_LANGUAGE_CODE or "spa"
+    cleaned_raw = str(raw_lang).strip().lower()
+    lang = _MMS_MODEL_LANG_MAP.get(cleaned_raw)
+    if lang is None:
+        canonical = normalize_dialplan_language(cleaned_raw)
+        lang = "por" if canonical in ("pt_PT", "pt_BR") else raw_lang
     model_folder_name = f"mms-tts-{lang}"
 
     if model_path and os.path.exists(model_path):
@@ -149,15 +165,34 @@ def convert_numbers_in_string(text, lang="es"):
     """
     lang_map = {
         "spa": "es",
+        "e": "es",
         "ita": "it",
+        "i": "it",
         "eng": "en",
+        "a": "en",
         "fra": "fr",
+        "f": "fr",
         "deu": "de",
         "nld": "nl",
         "por": "pt",
+        "pt": "pt",
+        "pt_pt": "pt",
+        "pt-pt": "pt",
+        "pt_br": "pt_BR",
+        "pt-br": "pt_BR",
+        "p": "pt_BR",
         "rus": "ru",
     }
-    effective_lang = lang_map.get(lang, lang)
+    cleaned = str(lang).strip().lower() if lang else ""
+    effective_lang = lang_map.get(cleaned)
+    if effective_lang is None and cleaned:
+        canonical = normalize_dialplan_language(cleaned)
+        if canonical is not None:
+            effective_lang = lang_map.get(canonical.lower(), canonical)
+        else:
+            effective_lang = lang
+    elif effective_lang is None:
+        effective_lang = lang
 
     def replace_number(match):
         number_str = match.group(0)
@@ -196,7 +231,14 @@ def _load_mms_model(model_path: str):
         return model, tokenizer, device
 
 
-def text_to_speech_facebook_mms(text, lang_code=None, output_path=None, model_path=None, speed=1.0):
+def text_to_speech_facebook_mms(
+    text,
+    lang_code=None,
+    output_path=None,
+    model_path=None,
+    speed=1.0,
+    num2words_lang=None,
+):
     """
     Generates speech audio from text using a Facebook MMS TTS model for the specified language.
 
@@ -208,6 +250,9 @@ def text_to_speech_facebook_mms(text, lang_code=None, output_path=None, model_pa
         lang_code (str, optional): The language code for the TTS model. Defaults to settings.
         output_path (str, optional): The path where the generated audio file will be saved.
         model_path (str, optional): Explicit path or model ID to use.
+        speed (float, optional): Speaking rate multiplier. Defaults to 1.0.
+        num2words_lang (str, optional): Regional language code used for number-to-words conversion
+            when it differs from ``lang_code`` (e.g. ``"pt_BR"`` vs ``"pt_PT"`` with model ``"por"``).
 
     Returns:
         None
@@ -216,13 +261,15 @@ def text_to_speech_facebook_mms(text, lang_code=None, output_path=None, model_pa
         RuntimeError: If audio generation fails.
     """
     effective_lang = lang_code or FACEBOOK_MMS_LANGUAGE_CODE
-    num2words_lang = effective_lang or FACEBOOK_MMS_NUM2WORDS_LANGUAGE_CODE
+    effective_num2words_lang = (
+        num2words_lang or effective_lang or FACEBOOK_MMS_NUM2WORDS_LANGUAGE_CODE
+    )
 
     resolved_path = resolve_mms_model_path(effective_lang, model_path)
     logging.info(f"MMS: loading model for language '{effective_lang}' from {resolved_path}...")
 
     try:
-        numbers_in_text = convert_numbers_in_string(text, num2words_lang)
+        numbers_in_text = convert_numbers_in_string(text, effective_num2words_lang)
     except Exception as e:
         logging.warning(
             f"MMS: an error occurred when converting numbers in text: {e}, using raw text"

@@ -47,6 +47,25 @@
                     "example": "spa",
                     "description": "Optional target language code for TTS audio"
                   },
+                  "dialplan_lang": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "es",
+                      "it",
+                      "fr",
+                      "de",
+                      "ru",
+                      "zh",
+                      "hi",
+                      "he",
+                      "ar",
+                      "pt_PT",
+                      "pt_BR"
+                    ],
+                    "example": "es",
+                    "description": "Optional explicit Asterisk dialplan prompt language override"
+                  },
                   "call_flow": {
                     "type": "string",
                     "enum": [
@@ -69,6 +88,7 @@
                 "scheduled_at": "2026-10-01 15:30:00",
                 "priority": 5,
                 "lang": "spa",
+                "dialplan_lang": "es",
                 "call_flow": "basic"
               }
             }

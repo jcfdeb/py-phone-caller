@@ -65,7 +65,7 @@ You do **not** need to configure all microservices or optional layers on day one
 - **Triple-Backend SMS & SIP `MESSAGE` Delivery**: Cloud delivery via Twilio (`twilio`), local air-gapped USB GSM/LTE modems (`on_premise` via `sms_rust_backend` with always-UCS-2 `70`-unit chunking), or zero-cost RFC 3428 Asterisk SIP `MESSAGE` (`sip_message` + optional `sip_message_fallback`), with dual-channel voice/SMS routing (`sms_phone_number`).
 - **Scheduling & Priority Queues**: Redis and Celery-backed execution supporting priority queues (`telephony.p0` emergency routing, `telephony.p2` scheduled) and dead-letter persistence.
 - **Contact & On-Call Rotations**: Multi-tiered address book with time-windowed on-call coverage, priority rankings, interactive calendar, and O(log N) indexed shared-phone warnings (`Shared` badges).
-- **Multilingual Web UI**: Flask management console with internationalization (`Flask-Babel`, 7 compiled languages including RTL `ar`/`he`), `Advanced`/`Escalated` status pills, live TTS audio preview, bulk call acknowledgment, `/api/docs` OpenAPI 3.0 portal, and incident audit reporting.
+- **Multilingual Web UI**: Flask management console with internationalization (`Flask-Babel`, 12 compiled languages: `en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `pt_PT`, `pt_BR`, plus RTL `ar`/`he`), `Dialplan Language` & `Call Flow Mode` selectors, `Advanced`/`Escalated` status pills, live TTS audio preview, bulk call acknowledgment, `/api/docs` OpenAPI 3.0 portal, and incident audit reporting.
 - **Enterprise Resilience**: Asterisk ARI Circuit Breakers, distributed Redis locks, standardized health/readiness probes, and OpenTelemetry instrumentation.
 
 ## Architecture

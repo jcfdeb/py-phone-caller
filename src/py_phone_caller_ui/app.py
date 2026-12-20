@@ -3,7 +3,7 @@ Py Phone Caller UI application.
 
 Flask-based web UI for managing calls, schedules, users, WS events, address
 book, and SMS. Integrates with backend services and exposes multiple blueprints.
-Features full internationalization (i18n) across 10 locales via Flask-Babel
+Features full internationalization (i18n) across 12 locales via Flask-Babel
 and a real-time NOC Telemetry Dashboard.
 """
 
@@ -151,7 +151,7 @@ def get_locale() -> str:
     return _locale_service.negotiate_locale(
         session_locale=session_loc,
         cookie_locale=cookie_loc,
-        header_matcher=request.accept_languages.best_match,
+        accept_languages=request.accept_languages,
     )
 
 

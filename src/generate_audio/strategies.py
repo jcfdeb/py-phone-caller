@@ -7,8 +7,10 @@ import os
 import sys
 from typing import Callable, Dict, Optional
 
+from py_phone_caller_utils.dialplan_languages import normalize_dialplan_language
 from py_phone_caller_utils.py_phone_caller_voices.aws_polly import (
     aws_polly_text_to_wave,
+    resolve_polly_voice,
 )
 from py_phone_caller_utils.py_phone_caller_voices.facebook_mms import (
     text_to_speech_facebook_mms,
@@ -63,7 +65,10 @@ def _handle_google_gtts(
 ) -> None:
     msg_chk_sum = os.path.basename(output_path).replace(".wav", "")
     fn = _get_target_callable("create_audio_file", create_audio_file)
-    fn(message, msg_chk_sum)
+    if language:
+        fn(message, msg_chk_sum, lang=language)
+    else:
+        fn(message, msg_chk_sum)
 
 
 def _handle_facebook_mms(
@@ -72,13 +77,22 @@ def _handle_facebook_mms(
     language: Optional[str] = None,
     speed: float = 1.0,
 ) -> None:
-    target_lang = language or FACEBOOK_MMS_LANGUAGE_CODE
+    raw_lang = language or FACEBOOK_MMS_LANGUAGE_CODE
     mms_alias = {
         "es": "spa", "e": "spa", "en": "eng", "a": "eng",
         "it": "ita", "i": "ita", "fr": "fra", "f": "fra", "de": "deu", "nl": "nld",
+        "pt": "por", "por": "por", "p": "por",
+        "pt_pt": "por", "pt-pt": "por", "pt_br": "por", "pt-br": "por",
     }
-    target_lang = mms_alias.get(target_lang, target_lang)
+    target_lang = mms_alias.get(raw_lang.lower(), raw_lang)
+    if target_lang == raw_lang:
+        canonical = normalize_dialplan_language(raw_lang)
+        if canonical in ("pt_PT", "pt_BR"):
+            target_lang = "por"
+        elif canonical:
+            target_lang = mms_alias.get(canonical, target_lang)
 
+    effective_num2words_lang = raw_lang
     script_dir = os.path.dirname(os.path.abspath(__file__))
     model_dir = os.path.join(
         script_dir,
@@ -91,6 +105,7 @@ def _handle_facebook_mms(
             f"MMS language model for '{target_lang}' not found at {model_dir}. Falling back to default '{FACEBOOK_MMS_LANGUAGE_CODE}'"
         )
         target_lang = FACEBOOK_MMS_LANGUAGE_CODE
+        effective_num2words_lang = target_lang
         model_dir = os.path.join(
             script_dir,
             PRE_TRAINED_MODELS_FOLDER,
@@ -98,12 +113,17 @@ def _handle_facebook_mms(
             f"mms-tts-{target_lang}",
         )
     fn = _get_target_callable("text_to_speech_facebook_mms", text_to_speech_facebook_mms)
+    kwargs = {
+        "model_path": model_dir if os.path.exists(model_dir) else None,
+        "speed": speed,
+    }
+    if effective_num2words_lang and effective_num2words_lang != target_lang:
+        kwargs["num2words_lang"] = effective_num2words_lang
     fn(
         message,
         target_lang,
         output_path,
-        model_path=model_dir if os.path.exists(model_dir) else None,
-        speed=speed,
+        **kwargs,
     )
 
 
@@ -124,6 +144,11 @@ def _handle_aws_polly(
     speed: float = 1.0,
 ) -> None:
     fn = _get_target_callable("aws_polly_text_to_wave", aws_polly_text_to_wave)
+    if language:
+        portuguese_voice = resolve_polly_voice(language, default_voice="")
+        if portuguese_voice:
+            fn(message, output_path, voice_id=portuguese_voice)
+            return
     fn(message, output_path)
 
 

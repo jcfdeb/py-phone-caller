@@ -85,9 +85,12 @@ py_phone_caller_config:
         - "spa"
         - "eng"
         - "ita"
+        - "por"
       piper_tts:
         - "it_IT"
         - "en_US"
+        - "pt_PT"
+        - "pt_BR"
       kokoro_tts:
         - "default"
       silero_tts:

@@ -141,8 +141,15 @@ def text_to_speech_piper_tts(
         "fr": "fr_FR",
         "de": "de_DE",
         "nl": "nl_NL",
+        "pt": "pt_PT",
+        "por": "pt_PT",
+        "pt_pt": "pt_PT",
+        "pt-pt": "pt_PT",
+        "pt_br": "pt_BR",
+        "pt-br": "pt_BR",
+        "p": "pt_BR",
     }
-    target_lang = piper_alias.get(target_lang, target_lang)
+    target_lang = piper_alias.get(target_lang.lower(), target_lang)
 
     model_dir = os.path.join(
         script_dir, PRE_TRAINED_MODELS_FOLDER, PIPER_MODELS_FOLDER, target_lang
@@ -228,26 +235,31 @@ def text_to_speech_kokoro_tts(
         "h": "hf_alpha", "i": "if_sara", "j": "jf_alpha", "p": "pf_dora", "z": "zf_xiaobei",
         "en": "af_heart", "es": "ef_dora", "fr": "ff_siwis", "hi": "hf_alpha",
         "it": "if_sara", "ja": "jf_alpha", "pt": "pf_dora", "zh": "zf_xiaobei",
+        "pt_pt": "pf_dora", "pt-pt": "pf_dora", "pt_br": "pf_dora", "pt-br": "pf_dora",
+        "por": "pf_dora",
         "spa": "ef_dora", "eng": "af_heart", "fra": "ff_siwis", "ita": "if_sara",
     }
 
     target_lang = language or KOKORO_LANG
-    if target_lang not in voice_name_map and target_lang != KOKORO_LANG:
+    target_lang_key = target_lang.lower()
+    if target_lang_key not in voice_name_map and target_lang != KOKORO_LANG:
         logging.warning(
             f"Kokoro language code '{target_lang}' unknown. Falling back to default '{KOKORO_LANG}'"
         )
         target_lang = KOKORO_LANG
+        target_lang_key = target_lang.lower()
 
-    voice_name = voice_name_map.get(target_lang, "af_heart")
+    voice_name = voice_name_map.get(target_lang_key, "af_heart")
     local_model_dir = os.path.join(
         current_file_dir, PRE_TRAINED_MODELS_FOLDER, KOKORO_MODELS_FOLDER
     )
 
     kokoro_lang_reverse = {
         "en": "a", "es": "e", "fr": "f", "hi": "h", "it": "i", "ja": "j", "pt": "p", "zh": "z",
+        "pt_pt": "p", "pt-pt": "p", "pt_br": "p", "pt-br": "p", "por": "p",
         "eng": "a", "spa": "e", "fra": "f", "ita": "i",
     }
-    kokoro_cli_lang = kokoro_lang_reverse.get(target_lang, target_lang)
+    kokoro_cli_lang = kokoro_lang_reverse.get(target_lang_key, target_lang)
 
     if _use_in_process(KOKORO_PYTHON_INTERPRETER):
         try:

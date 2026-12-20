@@ -122,12 +122,12 @@ Click **Submit** and **Apply Config**.
 Asterisk needs a dialplan context that routes answered calls into the **Stasis** application managed by `asterisk_ws_monitor`.
 
 ### Step 5.1: Install Multi-Language Audio Prompts & Configure `extensions_custom.conf`
-Log into your Asterisk/FreePBX server via SSH and copy all **6 custom 8 kHz mono 16-bit PCM `.wav` prompts** (`greeting-message.wav`, `press-4-for-acknowledgement.wav`, `acknowledgement-extended.wav`, `no-other-oncall-contact.wav`, `escalating-to-next-contact.wav`, `goodbye-message.wav`) for each language you want to support (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`) from `deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/<lang>/` (or `assets/generic-audio-for-dialplan/<lang>/`) into `/var/lib/asterisk/sounds/<lang>/`:
+Log into your Asterisk/FreePBX server via SSH and copy all **6 custom 8 kHz mono 16-bit PCM `.wav` prompts** (`greeting-message.wav`, `press-4-for-acknowledgement.wav`, `acknowledgement-extended.wav`, `no-other-oncall-contact.wav`, `escalating-to-next-contact.wav`, `goodbye-message.wav`) for each language you want to support (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR` — **72 `.wav` files** across all 12 languages) from `deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/<lang>/` (or `assets/generic-audio-for-dialplan/<lang>/`) into `/var/lib/asterisk/sounds/<lang>/`:
 
 ```bash
-# Install all 10 bundled languages (or replace the list with only the languages you need).
+# Install all 12 bundled languages (or replace the list with only the languages you need).
 # Keep /var/lib/asterisk/sounds root ownership intact; own each <lang> subdirectory as asterisk:asterisk.
-for lang in en es it fr de ru zh hi he ar; do
+for lang in en es it fr de ru zh hi he ar pt_PT pt_BR; do
   sudo install -d -o asterisk -g asterisk -m 0755 "/var/lib/asterisk/sounds/${lang}"
   sudo install -o asterisk -g asterisk -m 0644 \
     deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/${lang}/*.wav \
@@ -137,7 +137,7 @@ done
 
 > [!NOTE]
 > **Asterisk Native Fallback & Utility Tones (`beep`, `silence/1`)**  
-> Once the dialplan sets `CHANNEL(language)=${DIALPLAN_LANG}`, Asterisk's `fileexists_core()` resolves every prompt in order: **`<lang>` → dialect base → root (no language) → `en` (`DEFAULT_LANGUAGE`)**. All 6 localized prompts play from `/var/lib/asterisk/sounds/<lang>/`, while non-speech utility sounds (`beep`, `silence/1`) automatically fall back to FreePBX's English core sounds without any temporary `Set(CHANNEL(language)=en)` switch or symlinks — even for languages without FreePBX core sound packs (`de`, `zh`, `hi`, `he`, `ar`). See [`assets/generic-audio-for-dialplan/README.md`](../assets/generic-audio-for-dialplan/README.md) to regenerate or verify prompts with `generate_dialplan_prompts.py`.
+> Once the dialplan sets `CHANNEL(language)=${DIALPLAN_LANG}`, Asterisk's `fileexists_core()` resolves every prompt in order: **`<lang>` → dialect base → root (no language) → `en` (`DEFAULT_LANGUAGE`)**. All 6 localized prompts play from `/var/lib/asterisk/sounds/<lang>/`, while non-speech utility sounds (`beep`, `silence/1`) automatically fall back to FreePBX's English core sounds without any temporary `Set(CHANNEL(language)=en)` switch or symlinks — even for languages without FreePBX core sound packs (`de`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`). See [`assets/generic-audio-for-dialplan/README.md`](../assets/generic-audio-for-dialplan/README.md) to regenerate or verify prompts with `generate_dialplan_prompts.py`.
 
 Then edit `/etc/asterisk/extensions_custom.conf` (replacing `<PY_PHONE_CALLER_HOST>` with the IP or hostname of your `py-phone-caller` `caller_register` service, and adjusting `:en` if you want a different default dialplan language):
 
@@ -279,7 +279,7 @@ asyncio.run(test())
 "
 ```
 
-Once verified, configure `asterisk_host`, `asterisk_user`, `asterisk_pass`, and `[asterisk_call].dialplan_language` (default `"en"`, matching your `extensions_custom.conf` default; env var `DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE`) in `src/config/settings.toml` or your deployment `.env` file!
+Once verified, configure `asterisk_host`, `asterisk_user`, `asterisk_pass`, and `[asterisk_call].dialplan_language` (default `"en"`; supports `en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`, matching your `extensions_custom.conf` default; env var `DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE`) in `src/config/settings.toml` or your deployment `.env` file!
 
 ---
 

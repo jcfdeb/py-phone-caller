@@ -107,8 +107,8 @@ Enqueues a phone call into the internal async worker queue. **Recommended endpoi
 - **Query / Form / JSON Parameters**:
   - `phone` (string, required): Destination phone number (e.g. `00393341234567`, local SIP extension `1000`, or the reserved alias `oncall`).
   - `message` (string, required): The alert message to be synthesized to speech.
-  - `lang` / `language` (string, optional): Override TTS language code for this call. Also used automatically to infer the Asterisk dialplan prompt language when `dialplan_lang` is omitted (if normalized to one of the 10 supported dialplan languages; unsupported TTS codes such as `nl` or `ja` silently fall through to `[asterisk_call].dialplan_language` / `"en"` without failing the call).
-  - `dialplan_lang` (string, optional): Explicit Asterisk dialplan prompt language override (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, or recognized alias such as `spa`/`es_ES` → `es`, `it_IT`/`ita` → `it`, `cmn`/`zh_CN` → `zh`, `heb` → `he`, `ara`/`arb` → `ar`). Returns **HTTP `400 Bad Request`** if explicitly provided with an unrecognized value.
+  - `lang` / `language` (string, optional): Override TTS language code for this call. Also used automatically to infer the Asterisk dialplan prompt language when `dialplan_lang` is omitted (if normalized to one of the 12 supported dialplan languages; unsupported TTS codes such as `nl` or `ja` silently fall through to `[asterisk_call].dialplan_language` / `"en"` without failing the call).
+  - `dialplan_lang` (string, optional): Explicit Asterisk dialplan prompt language override (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`, or recognized alias such as `spa`/`es_ES` → `es`, `it_IT`/`ita` → `it`, `cmn`/`zh_CN` → `zh`, `heb` → `he`, `ara`/`arb` → `ar`, bare `pt`/`por`/`pt-PT` → `pt_PT`, `pt-BR`/`pt-Latn-BR`/`p` → `pt_BR`). Returns **HTTP `400 Bad Request`** if explicitly provided with an unrecognized value.
   - `call_flow` (string, optional): Alerting DTMF menu mode — `"basic"` (press `4` to ACK) or `"advanced"` (`4` = ACK, `5` = Repeat, `6` = Escalate). Defaults to `[asterisk_call].call_flow_mode`.
 - **Behavior**: If `phone=oncall`, resolves the active on-call contact's `phone_number` from `caller_address_book`. If no contact is available, logs an operational warning and returns HTTP `400` without crashing. Effective dialplan language resolves in strict order: `dialplan_lang` > normalized `lang` > `[asterisk_call].dialplan_language` (`DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE`) > `"en"`, and injects `PPC_DIALPLAN_LANG` into ARI `POST /ari/channels` `variables` whenever non-default (`!= "en"`), configured global default `!= "en"`, or explicitly overridden (keeping an empty ARI body for default `basic` + `en` calls).
 
@@ -120,7 +120,7 @@ Directly and synchronously initiates an outbound call via Asterisk ARI without q
   - `backup_callee` (boolean, optional, default: `false`): Indicates an automated backup retry from `asterisk_recaller`.
   - `oncall` (boolean, optional): Explicit boolean override marking a resolved phone number as an on-call shift dispatch (used by escalated dispatches).
   - `lang` / `language` (string, optional): Override TTS language code (auto-mapped to dialplan language if supported, otherwise falls through silently).
-  - `dialplan_lang` (string, optional): Explicit Asterisk dialplan prompt language override (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, or alias). Returns **HTTP `400 Bad Request`** if explicitly invalid.
+  - `dialplan_lang` (string, optional): Explicit Asterisk dialplan prompt language override (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`, or alias: bare `pt`/`por` → `pt_PT`, `pt-BR`/`p` → `pt_BR`). Returns **HTTP `400 Bad Request`** if explicitly invalid.
   - `call_flow` (string, optional): Override alerting call flow mode (`"basic"` or `"advanced"`).
 - **Response**: `200 OK` (`{"status": 200}`), `400 Bad Request` on missing/invalid parameters (including unrecognized explicit `dialplan_lang`), or `503 Service Unavailable` if the Asterisk ARI circuit breaker is open.
 
@@ -144,16 +144,16 @@ Asynchronously triggers audio generation for a message or returns cached status 
 - **Query / Form / JSON Parameters**:
   - `message` (string, required): Text message to synthesize.
   - `msg_chk_sum` (string, required): Unique checksum identifying the audio file.
-  - `lang` / `language` (string, optional): Language code (e.g. `en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `ar`, `he`).
+  - `lang` / `language` (string, optional): Language code (e.g. `en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `ar`, `he`, `pt_PT`, `pt_BR`, or engine aliases such as `por`, `p`, `pt-PT`, `pt-BR`).
   - `speed` (float, optional, default: `1.0`): Speech rate adjustment factor.
   - `engine` (string, optional): Explicit TTS engine override (`kokoro_tts`, `silero_tts`, `piper_tts`, `facebook_mms`, `aws_polly`, `google_gtts`).
 - **Supported TTS Engines**:
-  - `kokoro_tts`: Offline neural voice synthesis (Kokoro-82M v1.0).
-  - `silero_tts`: Compact offline PyTorch V3 neural synthesis (~50 MB/model; English, Spanish, German, French, Russian, Indic) with `v1.2.0` **`num2words` number, decimal & dotted IPv4 normalization** (`normalize_numbers_for_silero()`).
-  - `piper_tts`: Ultra-fast offline ONNX neural synthesis (validated on x86_64 and ARM64 RK3588).
-  - `facebook_mms`: Offline PyTorch VITS architecture supporting 1,000+ languages.
-  - `aws_polly`: Cloud-managed Amazon Polly synthesis.
-  - `google_gtts`: Cloud fallback via Google Translate TTS.
+  - `kokoro_tts`: Offline neural voice synthesis (Kokoro-82M v1.0; routes Portuguese aliases `p`/`pt`/`por`/`pt_PT`/`pt_BR` to `lang="p"`, voice `pf_dora`).
+  - `silero_tts`: Compact offline PyTorch V3 neural synthesis (~50 MB/model; English, Spanish, German, French, Russian, Indic — no Portuguese model; cross-engine fallback delegates Portuguese to installed Piper/MMS/Kokoro models) with `v1.2.0` **`num2words` number, decimal & dotted IPv4 normalization** (`normalize_numbers_for_silero()`).
+  - `piper_tts`: Ultra-fast offline ONNX neural synthesis (validated on x86_64 and ARM64 RK3588; distinct `pt_PT` and `pt_BR` models, both included in online `[generate_audio.preload]` defaults — in air-gapped bundles, select one voice per bundle via `piper_language`/`piper_model`/`piper_config` at export time).
+  - `facebook_mms`: Offline PyTorch VITS architecture supporting 1,000+ languages (maps Portuguese codes to `mms-tts-por`, included in online `[generate_audio.preload]` defaults — air-gapped bundles require manifest-pinned export-time assets rather than runtime downloads — with regional `num2words` `"pt"` / `"pt_BR"`).
+  - `aws_polly`: Cloud-managed Amazon Polly synthesis (routes `pt-PT`/`pt_PT`/`pt`/`por` → voice `Ines` and `pt-BR`/`pt_BR`/`p` → voice `Camila`; exposes all 12 languages in `GET /languages`).
+  - `google_gtts`: Cloud fallback via Google Translate TTS (routes `pt_PT`/`pt-PT`/`pt`/`por` → `lang="pt", tld="pt"` and `pt_BR`/`pt-BR`/`p` → `lang="pt", tld="com.br"`; exposes all 12 languages in `GET /languages`).
 - **Response**: `200 OK`
   ```json
   {
@@ -225,7 +225,7 @@ Default routes (configurable in `[caller_prometheus_webhook]`):
 - **`POST /call_and_sms`**: Simultaneously dispatches both a voice call and an SMS / SIP `MESSAGE`.
 - **`POST /sms_before_call`**: Dispatches an immediate SMS / SIP `MESSAGE`, waits `sms_before_call_wait_seconds` (or proceeds on fast failover), and then places a voice call. *(Default target for `openalertd` field-to-telephony bridge.)*
 
-Setting `prometheus_webhook_receivers = ["oncall"]` dynamically resolves targets through `caller_address_book`. Optional `call_flow` (`"basic"` | `"advanced"`), `lang` / `language`, and `dialplan_lang` (one of the 10 supported dialplan codes or alias; returns HTTP `400` if explicitly invalid) can be supplied as query parameters (`?call_flow=advanced&dialplan_lang=es`), top-level payload keys, or firing alert labels/annotations.
+Setting `prometheus_webhook_receivers = ["oncall"]` dynamically resolves targets through `caller_address_book`. Optional `call_flow` (`"basic"` | `"advanced"`), `lang` / `language`, and `dialplan_lang` (one of the 12 supported dialplan codes or alias; returns HTTP `400` if explicitly invalid) can be supplied as query parameters (`?call_flow=advanced&dialplan_lang=es`), top-level payload keys, or firing alert labels/annotations.
 
 - **Request Body (Alertmanager JSON Payload)**:
   ```json
@@ -292,7 +292,7 @@ Schedules a call for execution at a specified local time.
   - `message` (string, required): Voice message text.
   - `scheduled_at` (string, required): Target timestamp in local time (`YYYY-MM-DD HH:MM`).
   - `lang` / `language` (string, optional): TTS language override.
-  - `dialplan_lang` (string, optional): Explicit Asterisk dialplan prompt language override (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, or alias). Returns HTTP `400 Bad Request` if invalid.
+  - `dialplan_lang` (string, optional): Explicit Asterisk dialplan prompt language override (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`, or alias). Returns HTTP `400 Bad Request` if invalid.
   - `call_flow` (string, optional): Alerting call flow mode (`"basic"` or `"advanced"`).
 - **Behavior**: Converts `scheduled_at` to UTC using `local_timezone`, records an audit row in `scheduled_calls` (including `lang`, `dialplan_lang`, and `call_flow`), and enqueues `do_this_call` with ETA in Redis so the Celery worker forwards all parameters to `asterisk_caller`.
 
@@ -359,7 +359,7 @@ Exports all contact records (including `sms_phone_number` and `on_call_availabil
 
 ### 3.8 `py_phone_caller_ui` (Port 5000)
 
-Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` internationalization across all **10 supported locales** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, plus RTL layouts for `ar` and `he`).
+Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` internationalization across all **12 supported locales** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `pt_PT` Portugal, `pt_BR` Brazil, plus RTL layouts for `ar` and `he`; bare `/set_locale/pt` resolves to `pt_PT`).
 
 - **Blueprints & Capabilities**:
   - `home`: Main dashboard with quick action cards, live system status, Call Diagnostics (Test Call modal with optional **Dialplan Language** selector defaulting to `Auto` inheritance from Voice Language or global default, plus `Call Flow Mode`), and interactive TTS audio preview (`POST /proxy_tts_preview`, `GET /proxy_languages`).
@@ -367,7 +367,7 @@ Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` inter
   - `calls`: Real-time call history table with search, pagination, `Advanced` / `Escalated` call-flow and `dialplan_lang` badges, bulk acknowledgment (`POST /proxy_acknowledge`), and incident audit reporting (`GET /calls/audit_report`).
   - `sms`: Managed SMS & SIP `MESSAGE` history table with carrier tags (`on_premise`, `asterisk_sip`, `twilio`), lifecycle stepper modal, and CSV export.
   - `address_book`: Dual-channel contact editor (`phone_number` + `sms_phone_number`) with non-blocking shared-phone warning (`GET /address_book/api/check_phone`) and `Shared` badge, on-call window creator, quick on-call toggle, CSV import/export, and coverage calendar.
-  - `schedule_call`: Scheduled call queue with creation modal featuring optional **Dialplan Language** selector (`Auto` or any of the 10 codes), `Call Flow Mode` (`basic` / `advanced`) selector, `dialplan_lang` badge display, and cancellation controls.
+  - `schedule_call`: Scheduled call queue with creation modal featuring optional **Dialplan Language** selector (`Auto` or any of the 12 codes), `Call Flow Mode` (`basic` / `advanced`) selector, `dialplan_lang` badge display, and cancellation controls.
   - `ws_events`: Live Asterisk WebSocket event log inspector with JSON modal.
   - `users`: User account administration, password reset, and role management.
 
@@ -458,7 +458,7 @@ Enterprise Identity and Access Management (IAM) provider:
 
 The workspace shared library provides:
 - **`config.py`**: Dynaconf configuration loaders supporting TOML files and `DYNACONF_*` environment variable overrides.
-- **`dialplan_languages.py`**: Shared 10-language Asterisk dialplan catalog (`SUPPORTED_DIALPLAN_LANGUAGES`), alias normalization (`normalize_dialplan_language()`, `parse_explicit_dialplan_language()`), and layered precedence resolution (`resolve_dialplan_language()`).
+- **`dialplan_languages.py`**: Shared 12-language Asterisk dialplan catalog (`SUPPORTED_DIALPLAN_LANGUAGES`: `en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`), alias normalization (`normalize_dialplan_language()`, `parse_explicit_dialplan_language()`, mapping bare `pt`/`por` → `pt_PT` and `pt-BR`/`p` → `pt_BR`), and layered precedence resolution (`resolve_dialplan_language()`).
 - **`telemetry.py`**: Standardized OpenTelemetry tracing, `/metrics` scrapers, and `/health`/`/healthz`/`/live` probes (see **[OpenTelemetry Guide](opentelemetry-guide.md)**).
 - **`redis_lock.py`**: Distributed Redis locks (`call_mutex`) for multi-instance HA safety.
 - **`event_bus.py`**: Asynchronous internal event publishing (`sms_dispatched`, call lifecycle events).

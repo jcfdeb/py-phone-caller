@@ -707,3 +707,320 @@ def test_silero_number_normalization():
     assert "eighteen" in ip_lower
     assert "forty-two" in ip_lower
     assert not re.search(r"\d", ip_out)
+
+
+# =========================================================================
+# PORTUGUESE (pt_PT / pt_BR) TTS METADATA, ROUTING, DISCOVERY & PRELOAD
+# =========================================================================
+
+def test_portuguese_language_metadata():
+    from src.generate_audio.languages import (
+        KOKORO_VOICE_PREFIX_TO_LANG,
+        LANGUAGE_ALIASES,
+        LANGUAGE_FLAGS,
+        LANGUAGE_NAMES,
+    )
+
+    assert LANGUAGE_NAMES["pt"] == "Portuguese"
+    assert LANGUAGE_NAMES["por"] == "Portuguese"
+    assert LANGUAGE_NAMES["pt_PT"] == "Portuguese (Portugal)"
+    assert LANGUAGE_NAMES["pt-PT"] == "Portuguese (Portugal)"
+    assert LANGUAGE_NAMES["pt_BR"] == "Portuguese (Brazil)"
+    assert LANGUAGE_NAMES["pt-BR"] == "Portuguese (Brazil)"
+    assert LANGUAGE_NAMES["p"] == "Portuguese (Brazil)"
+
+    assert LANGUAGE_FLAGS["pt"] == "🇵🇹"
+    assert LANGUAGE_FLAGS["por"] == "🇵🇹"
+    assert LANGUAGE_FLAGS["pt_PT"] == "🇵🇹"
+    assert LANGUAGE_FLAGS["pt-PT"] == "🇵🇹"
+    assert LANGUAGE_FLAGS["pt_BR"] == "🇧🇷"
+    assert LANGUAGE_FLAGS["pt-BR"] == "🇧🇷"
+    assert LANGUAGE_FLAGS["p"] == "🇧🇷"
+
+    for alias in ("p", "por", "pt_pt", "pt-pt", "pt_br", "pt-br"):
+        assert LANGUAGE_ALIASES[alias] == "pt"
+
+    assert KOKORO_VOICE_PREFIX_TO_LANG["pf"] == "pt"
+
+
+def test_portuguese_mms_num2words_and_model_path(tmp_path):
+    # Portugal num2words uses European spelling ("dezasseis")
+    res_pt = convert_numbers_in_string("Existem 16 alertas", lang="por")
+    assert "dezasseis" in res_pt
+    assert "16" not in res_pt
+
+    res_pt_pt = convert_numbers_in_string("Existem 16 alertas", lang="pt_PT")
+    assert "dezasseis" in res_pt_pt
+
+    # Brazil num2words uses Brazilian spelling ("dezesseis")
+    res_pt_br = convert_numbers_in_string("Existem 16 alertas", lang="pt_BR")
+    assert "dezesseis" in res_pt_br
+    assert "16" not in res_pt_br
+
+    # HF Hub fallback when no local mms-tts-por folder is present
+    with patch("os.path.isdir", return_value=False):
+        assert resolve_mms_model_path("pt_PT", model_path="/nonexistent/path") == "facebook/mms-tts-por"
+        assert resolve_mms_model_path("pt_BR", model_path="/nonexistent/path") == "facebook/mms-tts-por"
+        assert resolve_mms_model_path("por", model_path="/nonexistent/path") == "facebook/mms-tts-por"
+
+    # Existing explicit directory is returned directly
+    por_dir = tmp_path / "mms-tts-por"
+    por_dir.mkdir()
+    (por_dir / "config.json").write_text("{}")
+    assert resolve_mms_model_path("pt_PT", model_path=str(por_dir)) == str(por_dir)
+    assert resolve_mms_model_path("pt_BR", model_path=str(por_dir)) == str(por_dir)
+
+
+@pytest.mark.parametrize("raw_lang", ["pt", "pt_PT", "pt-PT", "pt_BR", "pt-BR", "p", "por"])
+def test_facebook_mms_portuguese_routing(raw_lang):
+    with patch("os.path.exists", return_value=True), patch(
+        "src.generate_audio.generate_audio.text_to_speech_facebook_mms"
+    ) as mock_mms:
+        generate_tts_audio(
+            "Alerta crítico",
+            "/tmp/pt_mms.wav",
+            engine=TTSEngine.FACEBOOK_MMS,
+            language=raw_lang,
+            speed=1.0,
+        )
+        mock_mms.assert_called_once()
+        args, kwargs = mock_mms.call_args
+        assert args[1] == "por"
+        if raw_lang != "por":
+            assert kwargs.get("num2words_lang") == raw_lang
+        else:
+            assert "num2words_lang" not in kwargs
+
+
+@pytest.mark.parametrize(
+    ("raw_lang", "expected_sixteen", "expected_nineteen"),
+    [
+        ("pt_BR", "dezesseis", "dezenove"),
+        ("pt-BR", "dezesseis", "dezenove"),
+        ("p", "dezesseis", "dezenove"),
+        ("pt-Latn-BR", "dezesseis", "dezenove"),
+        ("pt_PT", "dezasseis", "dezanove"),
+        ("pt-PT", "dezasseis", "dezanove"),
+        ("pt", "dezasseis", "dezanove"),
+        ("por", "dezasseis", "dezanove"),
+    ],
+)
+def test_facebook_mms_portuguese_end_to_end_num2words(
+    raw_lang, expected_sixteen, expected_nineteen
+):
+    """Full generate_tts_audio -> _handle_facebook_mms -> text_to_speech_facebook_mms
+    pipeline preserves regional PT-PT vs PT-BR number spelling while targeting mms-tts-por."""
+    with patch("os.path.exists", return_value=True), patch(
+        "py_phone_caller_utils.py_phone_caller_voices.facebook_mms.create_audio_through_facebook_mms"
+    ) as mock_synth:
+        generate_tts_audio(
+            "Existem 16 alertas e 19 erros",
+            "/tmp/pt_mms_e2e.wav",
+            engine=TTSEngine.FACEBOOK_MMS,
+            language=raw_lang,
+            speed=1.0,
+        )
+        mock_synth.assert_called_once()
+        resolved_model_path, converted_text, out_path = mock_synth.call_args.args
+        assert "mms-tts-por" in resolved_model_path
+        assert expected_sixteen in converted_text
+        assert expected_nineteen in converted_text
+        assert "16" not in converted_text
+        assert "19" not in converted_text
+        assert out_path == "/tmp/pt_mms_e2e.wav"
+
+
+@pytest.mark.parametrize(
+    ("raw_lang", "expected_model"),
+    [
+        ("pt", "pt_PT"),
+        ("por", "pt_PT"),
+        ("pt_PT", "pt_PT"),
+        ("pt-PT", "pt_PT"),
+        ("pt_pt", "pt_PT"),
+        ("pt_BR", "pt_BR"),
+        ("pt-BR", "pt_BR"),
+        ("pt_br", "pt_BR"),
+        ("p", "pt_BR"),
+    ],
+)
+def test_piper_portuguese_routing(monkeypatch, raw_lang, expected_model):
+    from src.generate_audio.generate_audio import text_to_speech_piper_tts
+
+    monkeypatch.delenv("PPC_TTS_SUBPROCESS", raising=False)
+    with patch("os.path.exists", return_value=True), patch(
+        "py_phone_caller_utils.py_phone_caller_voices.piper_tts.text_to_speech_piper"
+    ) as mock_inproc:
+        text_to_speech_piper_tts("Alerta de monitorização", "/tmp/pt_piper.wav", language=raw_lang)
+        mock_inproc.assert_called_once()
+        assert mock_inproc.call_args.kwargs["model_path"].endswith(f"{expected_model}.onnx")
+
+
+@pytest.mark.parametrize("raw_lang", ["p", "pt", "pt_BR", "pt-BR", "pt_PT", "pt-PT", "por"])
+def test_kokoro_portuguese_routing(monkeypatch, raw_lang):
+    from src.generate_audio.generate_audio import text_to_speech_kokoro_tts
+
+    monkeypatch.delenv("PPC_TTS_SUBPROCESS", raising=False)
+    with patch("os.path.exists", return_value=True), patch(
+        "py_phone_caller_utils.py_phone_caller_voices.kokoro_tts.text_to_speech_kokoro"
+    ) as mock_inproc:
+        text_to_speech_kokoro_tts("Alerta de monitoramento", "/tmp/pt_kokoro.wav", language=raw_lang)
+        mock_inproc.assert_called_once()
+        assert mock_inproc.call_args.kwargs["lang"] == "p"
+        assert mock_inproc.call_args.kwargs["voice_name"] == "pf_dora"
+
+
+def test_google_gtts_portuguese_routing_and_discovery(tmp_path):
+    from py_phone_caller_utils.py_phone_caller_voices import google_gtts
+    from src.generate_audio.discovery import _build_google_active_langs
+
+    active = _build_google_active_langs({}, "en")
+    codes = [item["code"] for item in active]
+    assert len(codes) == 12
+    assert "pt_PT" in codes
+    assert "pt_BR" in codes
+
+    assert google_gtts.resolve_gtts_params("pt_PT") == ("pt", "pt")
+    assert google_gtts.resolve_gtts_params("pt-PT") == ("pt", "pt")
+    assert google_gtts.resolve_gtts_params("pt") == ("pt", "pt")
+    assert google_gtts.resolve_gtts_params("pt_BR") == ("pt", "com.br")
+    assert google_gtts.resolve_gtts_params("pt-BR") == ("pt", "com.br")
+
+    # Backward-compatible 2-arg call when language is None
+    with patch("src.generate_audio.generate_audio.create_audio_file") as mock_gtts:
+        generate_tts_audio("Hello", "/tmp/chk_none.wav", engine=TTSEngine.GOOGLE_GTTS)
+        mock_gtts.assert_called_once_with("Hello", "chk_none")
+
+    # Regional language forwarded when explicitly passed
+    with patch("src.generate_audio.generate_audio.create_audio_file") as mock_gtts:
+        generate_tts_audio("Olá", "/tmp/chk_br.wav", engine=TTSEngine.GOOGLE_GTTS, language="pt_BR")
+        mock_gtts.assert_called_once_with("Olá", "chk_br", lang="pt_BR")
+
+    # End-to-end gTTS constructor call checks tld="pt" vs tld="com.br"
+    with patch.object(google_gtts, "SERVING_AUDIO_FOLDER", str(tmp_path)), patch.object(
+        google_gtts, "gTTS"
+    ) as mock_cls, patch.object(google_gtts, "mp3_to_wave"):
+        google_gtts.create_audio_file("Olá Portugal", "msg_pt", lang="pt_PT")
+        mock_cls.assert_called_once_with("Olá Portugal", lang="pt", tld="pt")
+
+        mock_cls.reset_mock()
+        google_gtts.create_audio_file("Olá Brasil", "msg_br", lang="pt_BR")
+        mock_cls.assert_called_once_with("Olá Brasil", lang="pt", tld="com.br")
+
+
+@pytest.mark.parametrize(
+    ("raw_lang", "expected_lang", "expected_tld"),
+    [
+        ("e", "es", "com"),
+        ("a", "en", "com"),
+        ("es-419", "es", "com"),
+        ("ar-SA", "ar", "com"),
+        ("de-AT", "de", "com"),
+        ("zh-Hans-CN", "zh-CN", "com"),
+        ("he-IL", "iw", "com"),
+        ("nl-NL", "nl", "com"),
+        ("pt-Latn-BR", "pt", "com.br"),
+        ("pt-AO", "pt", "pt"),
+        ("klingon", None, "com"),  # falls back to GCLOUD_TTS_LANGUAGE_CODE
+    ],
+)
+def test_google_gtts_legacy_and_unsupported_codes_end_to_end(
+    tmp_path, raw_lang, expected_lang, expected_tld
+):
+    """Full generate_tts_audio -> _handle_google_gtts -> create_audio_file -> real gTTS()
+    validation ensures legacy aliases and unsupported codes never raise 'Language not supported'."""
+    from gtts import gTTS as real_gtts
+    from py_phone_caller_utils.py_phone_caller_voices import google_gtts
+
+    expected_effective_lang = expected_lang or google_gtts.GCLOUD_TTS_LANGUAGE_CODE
+    assert google_gtts.resolve_gtts_params(raw_lang) == (expected_effective_lang, expected_tld)
+
+    created_instances = []
+
+    def fake_save(self, path):
+        created_instances.append((self.lang, self.tld, path))
+
+    with patch.object(google_gtts, "SERVING_AUDIO_FOLDER", str(tmp_path)), patch.object(
+        real_gtts, "save", fake_save
+    ), patch.object(google_gtts, "mp3_to_wave") as mock_mp3:
+        out_wav = str(tmp_path / f"gtts_{raw_lang.replace('-', '_')}.wav")
+        generate_tts_audio(
+            "Alert test message",
+            out_wav,
+            engine=TTSEngine.GOOGLE_GTTS,
+            language=raw_lang,
+        )
+        assert len(created_instances) == 1
+        actual_lang, actual_tld, _mp3_path = created_instances[0]
+        assert actual_lang == expected_effective_lang
+        assert actual_tld == expected_tld
+        mock_mp3.assert_called_once()
+
+
+def test_aws_polly_portuguese_routing_and_discovery():
+    from py_phone_caller_utils.py_phone_caller_voices import aws_polly
+    from py_phone_caller_utils.py_phone_caller_voices.aws_polly import (
+        AWS_POLLY_VOICE,
+        resolve_polly_voice,
+    )
+    from src.generate_audio.discovery import _build_polly_active_langs
+
+    active = _build_polly_active_langs({}, "en-US")
+    codes = [item["code"] for item in active]
+    assert len(codes) == 12
+    assert "pt-PT" in codes
+    assert "pt-BR" in codes
+
+    # Portuguese variants route to Ines (PT-PT) and Camila (PT-BR)
+    assert resolve_polly_voice("pt-PT") == "Ines"
+    assert resolve_polly_voice("pt_PT") == "Ines"
+    assert resolve_polly_voice("pt") == "Ines"
+    assert resolve_polly_voice("por") == "Ines"
+    assert resolve_polly_voice("pt-AO") == "Ines"
+    assert resolve_polly_voice("pt-BR") == "Camila"
+    assert resolve_polly_voice("pt_BR") == "Camila"
+    assert resolve_polly_voice("p") == "Camila"
+    assert resolve_polly_voice("pt-Latn-BR") == "Camila"
+
+    # Non-Portuguese languages preserve the operator's configured AWS_POLLY_VOICE
+    for non_pt in (None, "", "es", "es-ES", "en", "en-US", "it", "fr", "de", "ru", "klingon"):
+        assert resolve_polly_voice(non_pt) == AWS_POLLY_VOICE
+
+    with patch("src.generate_audio.generate_audio.aws_polly_text_to_wave") as mock_polly:
+        generate_tts_audio("Olá Portugal", "/tmp/polly_pt.wav", engine=TTSEngine.AWS_POLLY, language="pt_PT")
+        mock_polly.assert_called_once_with("Olá Portugal", "/tmp/polly_pt.wav", voice_id="Ines")
+
+    with patch("src.generate_audio.generate_audio.aws_polly_text_to_wave") as mock_polly:
+        generate_tts_audio("Olá Brasil", "/tmp/polly_br.wav", engine=TTSEngine.AWS_POLLY, language="pt-BR")
+        mock_polly.assert_called_once_with("Olá Brasil", "/tmp/polly_br.wav", voice_id="Camila")
+
+    # Non-Portuguese language keeps 2-arg call so configured AWS_POLLY_VOICE is preserved
+    with patch("src.generate_audio.generate_audio.aws_polly_text_to_wave") as mock_polly:
+        generate_tts_audio("Hola alerta", "/tmp/polly_es.wav", engine=TTSEngine.AWS_POLLY, language="es")
+        mock_polly.assert_called_once_with("Hola alerta", "/tmp/polly_es.wav")
+
+    # Full pipeline check against aws_polly.text_to_pcm verifies actual VoiceId passed to Polly
+    with patch.object(aws_polly, "text_to_pcm", return_value=None) as mock_pcm:
+        generate_tts_audio("Hola alerta", "/tmp/polly_es_e2e.wav", engine=TTSEngine.AWS_POLLY, language="es")
+        assert mock_pcm.call_args.kwargs["voice_id"] == AWS_POLLY_VOICE
+
+        mock_pcm.reset_mock()
+        generate_tts_audio("Alert", "/tmp/polly_none_e2e.wav", engine=TTSEngine.AWS_POLLY)
+        assert mock_pcm.call_args.kwargs["voice_id"] == AWS_POLLY_VOICE
+
+        mock_pcm.reset_mock()
+        generate_tts_audio("Olá Portugal", "/tmp/polly_pt_e2e.wav", engine=TTSEngine.AWS_POLLY, language="pt_PT")
+        assert mock_pcm.call_args.kwargs["voice_id"] == "Ines"
+
+        mock_pcm.reset_mock()
+        generate_tts_audio("Olá Brasil", "/tmp/polly_br_e2e.wav", engine=TTSEngine.AWS_POLLY, language="pt_BR")
+        assert mock_pcm.call_args.kwargs["voice_id"] == "Camila"
+
+
+def test_settings_preload_includes_portuguese_models():
+    from py_phone_caller_utils.config import settings
+
+    preload = settings.generate_audio.preload
+    assert "por" in preload.facebook_mms
+    assert "pt_PT" in preload.piper_tts
+    assert "pt_BR" in preload.piper_tts

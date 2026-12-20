@@ -824,4 +824,64 @@ async def test_call_to_queue_serializes_and_deserializes_dialplan_lang(
     )
 
 
+@pytest.mark.asyncio
+async def test_place_call_portuguese_dialplan_lang_routing(aiohttp_client, monkeypatch):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    captured_ari, captured_reg = await _setup_mock_ari_and_register(aiohttp_client, monkeypatch)
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    # Explicit pt_PT
+    resp_pt = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "Alerta em Portugal", "dialplan_lang": "pt_PT"},
+    )
+    assert resp_pt.status == 200
+    assert captured_ari[-1]["json"] == {"variables": {"PPC_DIALPLAN_LANG": "pt_PT"}}
+    assert captured_reg[-1]["dialplan_lang"] == "pt_PT"
+
+    # Explicit pt-BR normalized to pt_BR
+    resp_br = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "Alerta no Brasil", "dialplan_lang": "pt-BR"},
+    )
+    assert resp_br.status == 200
+    assert captured_ari[-1]["json"] == {"variables": {"PPC_DIALPLAN_LANG": "pt_BR"}}
+    assert captured_reg[-1]["dialplan_lang"] == "pt_BR"
+
+    # Bare TTS lang='pt' -> pt_PT without persisting explicit dialplan_lang
+    resp_bare_pt = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "Alerta PT", "lang": "pt"},
+    )
+    assert resp_bare_pt.status == 200
+    assert captured_ari[-1]["json"] == {"variables": {"PPC_DIALPLAN_LANG": "pt_PT"}}
+    assert "dialplan_lang" not in captured_reg[-1]
+
+    # Kokoro Brazilian TTS lang='p' -> pt_BR without persisting explicit dialplan_lang
+    resp_kokoro_p = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "Alerta BR", "lang": "p"},
+    )
+    assert resp_kokoro_p.status == 200
+    assert captured_ari[-1]["json"] == {"variables": {"PPC_DIALPLAN_LANG": "pt_BR"}}
+    assert "dialplan_lang" not in captured_reg[-1]
+
+    # MMS Portuguese lang='por' -> pt_PT
+    resp_mms_por = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "Alerta MMS", "lang": "por"},
+    )
+    assert resp_mms_por.status == 200
+    assert captured_ari[-1]["json"] == {"variables": {"PPC_DIALPLAN_LANG": "pt_PT"}}
+
+    # Invalid dialplan_lang='br' (Breton) must be rejected with HTTP 400
+    resp_bad_br = await caller_client.post(
+        "/place_call",
+        json={"phone": "1001", "message": "Bad code", "dialplan_lang": "br"},
+    )
+    assert resp_bad_br.status == 400
+
+
 

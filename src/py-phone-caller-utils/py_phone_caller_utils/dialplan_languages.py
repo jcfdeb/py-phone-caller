@@ -1,9 +1,10 @@
 """
 Shared dialplan language definitions, alias normalization, and resolution logic.
 
-Supports the 10 ISO-639-1 languages used across py-phone-caller's Asterisk
-dialplan voice prompts and UI locales:
-``en``, ``es``, ``it``, ``fr``, ``de``, ``ru``, ``zh``, ``hi``, ``he``, ``ar``.
+Supports the 12 languages used across py-phone-caller's Asterisk dialplan voice
+prompts and UI locales:
+``en``, ``es``, ``it``, ``fr``, ``de``, ``ru``, ``zh``, ``hi``, ``he``, ``ar``,
+``pt_PT``, ``pt_BR``.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ SUPPORTED_DIALPLAN_LANGUAGES: tuple[str, ...] = (
     "hi",
     "he",
     "ar",
+    "pt_PT",
+    "pt_BR",
 )
 
 SUPPORTED_DIALPLAN_LANGUAGES_SET: frozenset[str] = frozenset(
@@ -40,11 +43,13 @@ DIALPLAN_LANGUAGE_NAMES: dict[str, str] = {
     "hi": "हिन्दी (Hindi)",
     "he": "עברית (Hebrew)",
     "ar": "العربية (Arabic)",
+    "pt_PT": "Português (Portugal)",
+    "pt_BR": "Português (Brasil)",
 }
 
 # Maps lowercase ISO-639-1/2/3 codes, TTS engine shorthands (Kokoro, MMS,
 # Piper, Silero, AWS Polly, gTTS), regional tags, and language names to
-# canonical 2-letter dialplan language codes.
+# canonical dialplan language codes (ISO-639-1 or POSIX regional codes).
 DIALPLAN_LANGUAGE_ALIASES: dict[str, str] = {
     # English
     "en": "en",
@@ -213,6 +218,31 @@ DIALPLAN_LANGUAGE_ALIASES: dict[str, str] = {
     "ar-ly": "ar",
     "ar_sd": "ar",
     "ar-sd": "ar",
+    # Portuguese (Portugal — default for regionless 'pt' / 'por')
+    "pt": "pt_PT",
+    "por": "pt_PT",
+    "portuguese": "pt_PT",
+    "portugues": "pt_PT",
+    "português": "pt_PT",
+    "pt_pt": "pt_PT",
+    "pt-pt": "pt_PT",
+    "pt_eu": "pt_PT",
+    "pt-eu": "pt_PT",
+    "por_pt": "pt_PT",
+    "por-pt": "pt_PT",
+    "portuguese (portugal)": "pt_PT",
+    "português (portugal)": "pt_PT",
+    "european portuguese": "pt_PT",
+    # Portuguese (Brazil)
+    "pt_br": "pt_BR",
+    "pt-br": "pt_BR",
+    "por_br": "pt_BR",
+    "por-br": "pt_BR",
+    "p": "pt_BR",
+    "brazilian": "pt_BR",
+    "brazilian portuguese": "pt_BR",
+    "portuguese (brazil)": "pt_BR",
+    "português (brasil)": "pt_BR",
 }
 
 # Matches structured BCP-47 / POSIX locale tags such as:
@@ -229,12 +259,13 @@ def normalize_dialplan_language(
 
     Args:
         code: Candidate language code (e.g., ``"spa"``, ``"it_IT"``, ``"e"``,
-            ``"cmn"``, ``"heb"``, ``"arb"``, ``"en_US"``).
+            ``"cmn"``, ``"heb"``, ``"arb"``, ``"en_US"``, ``"pt_PT"``,
+            ``"pt_BR"``, ``"por"``, ``"p"``).
         strict: When ``True``, raises ``ValueError`` for non-empty unrecognized
             values instead of returning ``None``.
 
     Returns:
-        Canonical ISO-639-1 code from ``SUPPORTED_DIALPLAN_LANGUAGES``, or
+        Canonical code from ``SUPPORTED_DIALPLAN_LANGUAGES``, or
         ``None`` if ``code`` is empty/``None`` (or unrecognized when ``strict=False``).
 
     Raises:
@@ -270,6 +301,11 @@ def normalize_dialplan_language(
     match = _LOCALE_TAG_RE.match(cleaned)
     if match:
         primary = match.group("primary")
+        region = match.group("region")
+        if region:
+            regional_alias = DIALPLAN_LANGUAGE_ALIASES.get(f"{primary}_{region}")
+            if regional_alias is not None:
+                return regional_alias
         if primary in SUPPORTED_DIALPLAN_LANGUAGES_SET:
             return primary
         primary_alias = DIALPLAN_LANGUAGE_ALIASES.get(primary)
@@ -322,7 +358,7 @@ def resolve_dialplan_language(
         1. Explicit ``dialplan_lang`` (normalized strictly; raises ``ValueError``
            if provided and unrecognized).
         2. Per-call ``tts_lang`` (best-effort normalized; falls through if not
-           one of the 10 supported dialplan languages).
+           one of the 12 supported dialplan languages).
         3. Configured global default (``configured_default`` when passed, else
            ``default_lang``; best-effort normalized).
         4. Hard fallback to ``"en"``.

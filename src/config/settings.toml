@@ -90,8 +90,8 @@ is_audio_ready_endpoint = "is_audio_ready"
 num_of_cpus = 2
 
 [generate_audio.preload]
-facebook_mms = ["spa", "eng", "ita"]
-piper_tts = ["it_IT", "en_US"]
+facebook_mms = ["spa", "eng", "ita", "por"]
+piper_tts = ["it_IT", "en_US", "pt_PT", "pt_BR"]
 kokoro_tts = ["default"]
 silero_tts = ["en", "ru"]
 

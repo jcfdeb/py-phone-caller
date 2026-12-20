@@ -23,6 +23,7 @@ import py_phone_caller_utils
 from py_phone_caller_utils.config import CONFIG_DIR, settings
 from py_phone_caller_utils.dialplan_languages import (
     DEFAULT_DIALPLAN_LANGUAGE,
+    DIALPLAN_LANGUAGE_NAMES,
     SUPPORTED_DIALPLAN_LANGUAGES,
     normalize_dialplan_language,
     parse_explicit_dialplan_language,
@@ -46,7 +47,11 @@ def test_supported_dialplan_languages_and_reexports():
         "hi",
         "he",
         "ar",
+        "pt_PT",
+        "pt_BR",
     )
+    assert DIALPLAN_LANGUAGE_NAMES["pt_PT"] == "Português (Portugal)"
+    assert DIALPLAN_LANGUAGE_NAMES["pt_BR"] == "Português (Brasil)"
     assert DEFAULT_DIALPLAN_LANGUAGE == "en"
     assert py_phone_caller_utils.SUPPORTED_DIALPLAN_LANGUAGES == SUPPORTED_DIALPLAN_LANGUAGES
     assert py_phone_caller_utils.DEFAULT_DIALPLAN_LANGUAGE == "en"
@@ -64,7 +69,14 @@ def test_parse_explicit_dialplan_language():
     assert parse_explicit_dialplan_language("spa") == "es"
     assert parse_explicit_dialplan_language("he_IL") == "he"
     assert parse_explicit_dialplan_language("arb") == "ar"
-    for invalid in ("klingon", "nl", 123, ["en"]):
+    assert parse_explicit_dialplan_language("pt_PT") == "pt_PT"
+    assert parse_explicit_dialplan_language("pt-PT") == "pt_PT"
+    assert parse_explicit_dialplan_language("pt") == "pt_PT"
+    assert parse_explicit_dialplan_language("por") == "pt_PT"
+    assert parse_explicit_dialplan_language("pt_BR") == "pt_BR"
+    assert parse_explicit_dialplan_language("pt-BR") == "pt_BR"
+    assert parse_explicit_dialplan_language("p") == "pt_BR"
+    for invalid in ("klingon", "nl", "br", 123, ["en"]):
         with pytest.raises(ValueError, match="Unsupported dialplan language"):
             parse_explicit_dialplan_language(invalid)
 
@@ -144,6 +156,36 @@ def test_parse_explicit_dialplan_language():
         ("Hindi", "hi"),
         ("Hebrew", "he"),
         ("Arabic", "ar"),
+        # Portuguese (Portugal — canonical pt_PT & regionless defaults)
+        ("pt_PT", "pt_PT"),
+        ("pt-PT", "pt_PT"),
+        ("pt_pt", "pt_PT"),
+        ("pt-pt", "pt_PT"),
+        (" PT_pt ", "pt_PT"),
+        ("pt", "pt_PT"),
+        ("PT", "pt_PT"),
+        ("por", "pt_PT"),
+        ("Portuguese", "pt_PT"),
+        ("portugues", "pt_PT"),
+        ("português", "pt_PT"),
+        ("pt_EU", "pt_PT"),
+        ("pt-eu", "pt_PT"),
+        ("pt-Latn-PT", "pt_PT"),
+        ("pt-AO", "pt_PT"),
+        ("pt-MZ", "pt_PT"),
+        # Portuguese (Brazil — canonical pt_BR & Kokoro shorthand 'p')
+        ("pt_BR", "pt_BR"),
+        ("pt-BR", "pt_BR"),
+        ("pt_br", "pt_BR"),
+        ("pt-br", "pt_BR"),
+        (" PT-br ", "pt_BR"),
+        ("p", "pt_BR"),
+        ("P", "pt_BR"),
+        ("brazilian", "pt_BR"),
+        ("Portuguese (Brazil)", "pt_BR"),
+        ("pt-Latn-BR", "pt_BR"),
+        ("pt_Latn_BR", "pt_BR"),
+        ("por-BR", "pt_BR"),
     ],
 )
 def test_normalize_dialplan_language_aliases(raw: str, expected: str):
@@ -166,9 +208,7 @@ def test_normalize_dialplan_language_empty_returns_none(empty_value):
         "ja",
         "jpn",
         "j",
-        "pt",
-        "pt_BR",
-        "p",
+        "br",
         "klingon",
         "en-klingon",
         "en_US_extra_bad",
@@ -187,6 +227,8 @@ def test_resolve_dialplan_language_precedence():
     assert resolve_dialplan_language("fr", "spa", "it") == "fr"
     assert resolve_dialplan_language("en_US", "spa", "es") == "en"
     assert resolve_dialplan_language("arb", "it_IT", "de") == "ar"
+    assert resolve_dialplan_language("pt_PT", "pt_BR", "en") == "pt_PT"
+    assert resolve_dialplan_language("pt-BR", "por", "pt_PT") == "pt_BR"
 
     # 2. Empty/None dialplan_lang falls through to tts_lang
     assert resolve_dialplan_language(None, "spa", "it") == "es"
@@ -195,11 +237,15 @@ def test_resolve_dialplan_language_precedence():
     assert resolve_dialplan_language(None, "heb", "en") == "he"
     assert resolve_dialplan_language(None, "arb", "en") == "ar"
     assert resolve_dialplan_language(None, "e", "en") == "es"
+    assert resolve_dialplan_language(None, "pt_BR", "en") == "pt_BR"
+    assert resolve_dialplan_language(None, "por", "en") == "pt_PT"
+    assert resolve_dialplan_language(None, "pt", "en") == "pt_PT"
+    assert resolve_dialplan_language(None, "p", "en") == "pt_BR"
 
-    # 3. Unsupported TTS language (e.g. nl, ja, pt_BR) falls through to default_lang
+    # 3. Unsupported TTS language (e.g. nl, ja, jpn) falls through to default_lang
     assert resolve_dialplan_language(None, "nl", "de") == "de"
     assert resolve_dialplan_language(None, "ja", "ru_RU") == "ru"
-    assert resolve_dialplan_language(None, "pt_BR", configured_default="es") == "es"
+    assert resolve_dialplan_language(None, "jpn", configured_default="es") == "es"
 
     # 4. Missing dialplan_lang and tts_lang inherits configured default
     assert resolve_dialplan_language(None, None, "it") == "it"
@@ -211,7 +257,7 @@ def test_resolve_dialplan_language_precedence():
     assert resolve_dialplan_language(None, "nl", "unknown") == "en"
 
 
-@pytest.mark.parametrize("bad_override", ["klingon", "nl", "ja", "en-invalid", 99])
+@pytest.mark.parametrize("bad_override", ["klingon", "nl", "ja", "br", "en-invalid", 99])
 def test_resolve_dialplan_language_raises_on_invalid_explicit_override(bad_override):
     with pytest.raises(ValueError, match="Unsupported dialplan language"):
         resolve_dialplan_language(dialplan_lang=bad_override, tts_lang="es", default_lang="it")
@@ -312,8 +358,8 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_bundled_60_wav_and_mp3_assets_and_ansible_mirror():
-    """Verify all 60 WAV/MP3 assets exist, match 8 kHz mono 16-bit PCM, and sync to Ansible."""
+def test_bundled_72_wav_and_mp3_assets_and_ansible_mirror():
+    """Verify all 72 WAV/MP3 assets exist, match 8 kHz mono 16-bit PCM, and sync to Ansible."""
     generator = _load_generator_module()
     assert generator.PROMPT_KEYS == EXPECTED_PROMPT_KEYS
 
@@ -355,9 +401,9 @@ def test_bundled_60_wav_and_mp3_assets_and_ansible_mirror():
             )
             checked_wav_hashes[(lang, prompt)] = asset_hash
 
-    assert len(checked_wav_hashes) == 60
+    assert len(checked_wav_hashes) == 72
     # Every (lang, prompt) file must be distinct (no mislabeled duplicates across languages)
-    assert len(set(checked_wav_hashes.values())) == 60
+    assert len(set(checked_wav_hashes.values())) == 72
 
 
 def test_original_english_recordings_preserved_byte_for_byte():
@@ -376,7 +422,7 @@ def test_original_english_recordings_preserved_byte_for_byte():
         assert _sha256(ansible_en_wav) == _sha256(top_wav)
 
 
-def test_prompt_catalog_covers_all_10_languages_and_6_prompts():
+def test_prompt_catalog_covers_all_12_languages_and_6_prompts():
     generator = _load_generator_module()
     assert tuple(generator.PROMPT_CATALOG.keys()) == SUPPORTED_DIALPLAN_LANGUAGES
     for lang in SUPPORTED_DIALPLAN_LANGUAGES:
@@ -388,6 +434,217 @@ def test_prompt_catalog_covers_all_10_languages_and_6_prompts():
         for digit in ("4", "5", "6"):
             assert digit in prompts["acknowledgement-extended"]
 
+    # Regional Portuguese vocabulary distinction
+    assert "monitorização" in generator.PROMPT_CATALOG["pt_PT"]["greeting-message"]
+    assert "carregue na tecla 4" in generator.PROMPT_CATALOG["pt_PT"]["press-4-for-acknowledgement"]
+    assert "contacto de prevenção" in generator.PROMPT_CATALOG["pt_PT"]["acknowledgement-extended"]
+    assert "Adeus" in generator.PROMPT_CATALOG["pt_PT"]["goodbye-message"]
+
+    assert "monitoramento" in generator.PROMPT_CATALOG["pt_BR"]["greeting-message"]
+    assert "pressione 4" in generator.PROMPT_CATALOG["pt_BR"]["press-4-for-acknowledgement"]
+    assert "contato de plantão" in generator.PROMPT_CATALOG["pt_BR"]["acknowledgement-extended"]
+    assert "Até logo" in generator.PROMPT_CATALOG["pt_BR"]["goodbye-message"]
+
+    # Engine mappings for pt_PT and pt_BR
+    assert generator.GTTS_LANGUAGE_MAP["pt_PT"] == "pt"
+    assert generator.GTTS_LANGUAGE_MAP["pt_BR"] == "pt"
+    assert generator.GTTS_TLD_MAP["pt_PT"] == "pt"
+    assert generator.GTTS_TLD_MAP["pt_BR"] == "com.br"
+    assert generator.EDGE_TTS_VOICE_MAP["pt_PT"] == "pt-PT-RaquelNeural"
+    assert generator.EDGE_TTS_VOICE_MAP["pt_BR"] == "pt-BR-FranciscaNeural"
+    assert "pt_PT" in generator.PIPER_PREFERRED_SUBDIRS["pt_PT"]
+    assert "pt_BR" in generator.PIPER_PREFERRED_SUBDIRS["pt_BR"]
+    assert "pt" not in generator.PIPER_PREFERRED_SUBDIRS["pt_PT"]
+    assert "pt" not in generator.PIPER_PREFERRED_SUBDIRS["pt_BR"]
+    assert generator.KOKORO_LANGUAGE_VOICE_MAP["pt_PT"] == ("p", "pf_dora")
+    assert generator.KOKORO_LANGUAGE_VOICE_MAP["pt_BR"] == ("p", "pf_dora")
+    assert generator.MMS_LANGUAGE_MAP["pt_PT"] == "por"
+    assert generator.MMS_LANGUAGE_MAP["pt_BR"] == "por"
+    assert "kokoro_tts" not in generator.get_auto_engine_order("pt_PT")
+    assert "facebook_mms" not in generator.get_auto_engine_order("pt_PT")
+    assert generator.get_auto_engine_order("pt_PT") == ("piper_tts", "google_gtts", "edge_tts")
+    assert generator.get_auto_engine_order("pt_BR") == generator.AUTO_ENGINE_ORDER
+
+
+def test_generator_portuguese_gtts_tld_and_piper_lookup(tmp_path, monkeypatch):
+    generator = _load_generator_module()
+
+    captured: list[tuple[str, str, str, bool]] = []
+
+    class _FakeGTTS:
+        def __init__(self, *, text: str, lang: str, tld: str = "com", slow: bool = False):
+            captured.append((text, lang, tld, slow))
+
+        def save(self, out_path: str) -> None:
+            Path(out_path).write_bytes(b"ID3" + b"\x00" * 300)
+
+    monkeypatch.setattr("gtts.gTTS", _FakeGTTS)
+    generator._synthesize_google_gtts(
+        "Olá.", "pt_PT", tmp_path / "pt_pt_raw", models_dir=tmp_path, speed=1.0
+    )
+    generator._synthesize_google_gtts(
+        "Olá.", "pt_BR", tmp_path / "pt_br_raw", models_dir=tmp_path, speed=1.0
+    )
+    assert captured == [
+        ("Olá.", "pt", "pt", False),
+        ("Olá.", "pt", "com.br", False),
+    ]
+
+    # Case-insensitive Piper subdir lookup for pt_PT and pt_BR
+    models_dir = tmp_path / "models"
+    pt_pt_dir = models_dir / "piper_tts" / "pt_pt"
+    pt_br_dir = models_dir / "piper_tts" / "pt_BR"
+    pt_pt_dir.mkdir(parents=True)
+    pt_br_dir.mkdir(parents=True)
+    (pt_pt_dir / "pt_PT-tugao-medium.onnx").write_bytes(b"onnx")
+    (pt_pt_dir / "pt_PT-tugao-medium.onnx.json").write_text("{}", encoding="utf-8")
+    (pt_br_dir / "pt_BR-faber-medium.onnx").write_bytes(b"onnx")
+    (pt_br_dir / "pt_BR-faber-medium.onnx.json").write_text("{}", encoding="utf-8")
+
+    found_pt = generator._find_piper_model("pt_PT", models_dir)
+    found_br = generator._find_piper_model("pt_BR", models_dir)
+    assert found_pt is not None and found_pt[0].name == "pt_PT-tugao-medium.onnx"
+    assert found_br is not None and found_br[0].name == "pt_BR-faber-medium.onnx"
+
+
+def test_generator_piper_lookup_excludes_ambiguous_pt_for_regional_codes(tmp_path):
+    generator = _load_generator_module()
+    models_dir = tmp_path / "models"
+
+    # Ambiguous generic 'pt' Piper directory must NOT satisfy pt_PT or pt_BR
+    ambiguous_pt_dir = models_dir / "piper_tts" / "pt"
+    ambiguous_pt_dir.mkdir(parents=True)
+    (ambiguous_pt_dir / "pt-generic.onnx").write_bytes(b"onnx")
+    (ambiguous_pt_dir / "pt-generic.onnx.json").write_text("{}", encoding="utf-8")
+
+    assert generator._find_piper_model("pt_PT", models_dir) is None
+    assert generator._find_piper_model("pt_BR", models_dir) is None
+
+    # Adding pt_BR satisfies pt_BR only (not pt_PT)
+    pt_br_dir = models_dir / "piper_tts" / "pt-br"
+    pt_br_dir.mkdir(parents=True)
+    (pt_br_dir / "pt_BR-faber-medium.onnx").write_bytes(b"onnx")
+    (pt_br_dir / "pt_BR-faber-medium.onnx.json").write_text("{}", encoding="utf-8")
+
+    assert generator._find_piper_model("pt_PT", models_dir) is None
+    found_br = generator._find_piper_model("pt_BR", models_dir)
+    assert found_br is not None and found_br[0].name == "pt_BR-faber-medium.onnx"
+
+    # Adding hyphenated pt-pt satisfies pt_PT only
+    pt_pt_dir = models_dir / "piper_tts" / "pt-pt"
+    pt_pt_dir.mkdir(parents=True)
+    (pt_pt_dir / "pt_PT-tugao-medium.onnx").write_bytes(b"onnx")
+    (pt_pt_dir / "pt_PT-tugao-medium.onnx.json").write_text("{}", encoding="utf-8")
+
+    found_pt = generator._find_piper_model("pt_PT", models_dir)
+    assert found_pt is not None and found_pt[0].name == "pt_PT-tugao-medium.onnx"
+
+    # Non-regional languages (e.g. 'it') still fall back to their base subdir
+    it_dir = models_dir / "piper_tts" / "it"
+    it_dir.mkdir(parents=True)
+    (it_dir / "it_IT-riccardo-x_low.onnx").write_bytes(b"onnx")
+    (it_dir / "it_IT-riccardo-x_low.onnx.json").write_text("{}", encoding="utf-8")
+    found_it = generator._find_piper_model("it", models_dir)
+    assert found_it is not None and found_it[0].name == "it_IT-riccardo-x_low.onnx"
+
+
+def test_generator_auto_engine_selection_for_pt_pt_and_pt_br(tmp_path, monkeypatch):
+    generator = _load_generator_module()
+    models_dir = tmp_path / "models"
+
+    # Populate ambiguous Piper 'pt', Kokoro pf_dora, and MMS 'por' — NO regional pt_PT/pt_BR Piper
+    ambiguous_pt_dir = models_dir / "piper_tts" / "pt"
+    ambiguous_pt_dir.mkdir(parents=True)
+    (ambiguous_pt_dir / "pt-generic.onnx").write_bytes(b"onnx")
+    (ambiguous_pt_dir / "pt-generic.onnx.json").write_text("{}", encoding="utf-8")
+
+    kokoro_voices_dir = models_dir / "kokoro_tts" / "voices"
+    kokoro_voices_dir.mkdir(parents=True)
+    (models_dir / "kokoro_tts" / "kokoro-v1_0.pth").write_bytes(b"pth")
+    (kokoro_voices_dir / "pf_dora.pt").write_bytes(b"voice")
+
+    (models_dir / "facebook" / "mms-tts-por").mkdir(parents=True)
+
+    kokoro_calls: list[tuple[str, str]] = []
+    gtts_calls: list[tuple[str, str]] = []
+    piper_calls: list[str] = []
+
+    def _fake_kokoro(text, output_path, voice_name, lang, speed, model_path, voices_path):
+        del text, speed, model_path, voices_path
+        kokoro_calls.append((lang, voice_name))
+        Path(output_path).write_bytes(b"RIFF" + b"\x00" * 64)
+
+    class _FakeGTTS:
+        def __init__(self, *, text: str, lang: str, tld: str = "com", slow: bool = False):
+            del text, slow
+            gtts_calls.append((lang, tld))
+
+        def save(self, out_path: str) -> None:
+            Path(out_path).write_bytes(b"ID3" + b"\x00" * 300)
+
+    def _fake_piper(text, model_path, config_path, output_path, speed, target_sample_rate):
+        del text, config_path, speed, target_sample_rate
+        piper_calls.append(Path(model_path).name)
+        Path(output_path).write_bytes(b"RIFF" + b"\x00" * 64)
+
+    monkeypatch.setattr(
+        "py_phone_caller_utils.py_phone_caller_voices.kokoro_tts.text_to_speech_kokoro",
+        _fake_kokoro,
+    )
+    monkeypatch.setattr("gtts.gTTS", _FakeGTTS)
+    monkeypatch.setattr(
+        "py_phone_caller_utils.py_phone_caller_voices.piper_tts.text_to_speech_piper",
+        _fake_piper,
+    )
+
+    # 1. pt_PT + auto with missing pt_PT Piper and available Kokoro -> selects google_gtts (tld="pt")
+    _, used_pt_pt = generator.synthesize_raw_audio(
+        "Olá.", "pt_PT", "auto", tmp_path / "pt_pt_auto", models_dir=models_dir
+    )
+    assert used_pt_pt == "google_gtts"
+    assert gtts_calls == [("pt", "pt")]
+    assert kokoro_calls == []
+    assert piper_calls == []
+
+    # 2. pt_BR + auto with missing pt_BR Piper and available Kokoro -> selects kokoro_tts (pf_dora)
+    _, used_pt_br = generator.synthesize_raw_audio(
+        "Olá.", "pt_BR", "auto", tmp_path / "pt_br_auto", models_dir=models_dir
+    )
+    assert used_pt_br == "kokoro_tts"
+    assert kokoro_calls == [("p", "pf_dora")]
+    assert piper_calls == []
+
+    # 3. Explicit --engine kokoro_tts for pt_PT still works as specified
+    _, used_explicit_kokoro = generator.synthesize_raw_audio(
+        "Olá.", "pt_PT", "kokoro_tts", tmp_path / "pt_pt_kokoro", models_dir=models_dir
+    )
+    assert used_explicit_kokoro == "kokoro_tts"
+    assert kokoro_calls == [("p", "pf_dora"), ("p", "pf_dora")]
+
+    # 4. pt_PT + auto when google_gtts and edge_tts are unavailable must fail rather than pick Kokoro
+    def _fail_unavailable(*_args, **_kwargs):
+        raise generator.EngineUnavailableError("unavailable in test")
+
+    monkeypatch.setitem(generator.ENGINE_DISPATCH, "google_gtts", _fail_unavailable)
+    monkeypatch.setitem(generator.ENGINE_DISPATCH, "edge_tts", _fail_unavailable)
+    with pytest.raises(generator.EngineUnavailableError, match="pt_PT"):
+        generator.synthesize_raw_audio(
+            "Olá.", "pt_PT", "auto", tmp_path / "pt_pt_fail", models_dir=models_dir
+        )
+    assert len(kokoro_calls) == 2  # Kokoro was never called by auto for pt_PT
+
+    # 5. Adding a genuine regional pt_PT Piper model makes auto select piper_tts first
+    pt_pt_dir = models_dir / "piper_tts" / "pt_PT"
+    pt_pt_dir.mkdir(parents=True)
+    (pt_pt_dir / "pt_PT-tugao-medium.onnx").write_bytes(b"onnx")
+    (pt_pt_dir / "pt_PT-tugao-medium.onnx.json").write_text("{}", encoding="utf-8")
+
+    _, used_pt_pt_piper = generator.synthesize_raw_audio(
+        "Olá.", "pt_PT", "auto", tmp_path / "pt_pt_piper", models_dir=models_dir
+    )
+    assert used_pt_pt_piper == "piper_tts"
+    assert piper_calls == ["pt_PT-tugao-medium.onnx"]
+
 
 def test_generator_cli_verify_and_list_catalog(capsys):
     generator = _load_generator_module()
@@ -395,14 +652,16 @@ def test_generator_cli_verify_and_list_catalog(capsys):
 
     assert (
         generator.main(
-            ["--list-catalog", "--languages", "spa,he_IL", "--prompts", "goodbye-message"]
+            ["--list-catalog", "--languages", "spa,he_IL,pt,pt-BR", "--prompts", "goodbye-message"]
         )
         == 0
     )
     payload = json.loads(capsys.readouterr().out)
-    assert set(payload.keys()) == {"es", "he"}
+    assert set(payload.keys()) == {"es", "he", "pt_PT", "pt_BR"}
     assert set(payload["es"].keys()) == {"goodbye-message"}
     assert set(payload["he"].keys()) == {"goodbye-message"}
+    assert payload["pt_PT"]["goodbye-message"] == "Obrigado. Adeus."
+    assert payload["pt_BR"]["goodbye-message"] == "Obrigado. Até logo."
 
 
 def test_generator_explicit_failure_on_unavailable_engine_or_model(tmp_path):

@@ -18,7 +18,7 @@ The `generate_audio` service is an asynchronous HTTP microservice built on `aioh
   - Exposes installed models, voices, and supported language codes with native names and flag emojis for frontend dropdowns.
 - **Intelligent Engine & Language Routing**:
   - Dispatches calls dynamically using the Strategy Pattern (`TTS_DISPATCH_STRATEGIES`).
-  - Resolves language aliases (e.g. `spa` / `es`, `eng` / `en`) and Kokoro voice prefixes (e.g. `ef_dora` -> Spanish).
+  - Resolves language aliases (e.g. `spa` / `es`, `eng` / `en`, `pt` / `por` / `pt-PT` → Portugal, `pt_BR` / `pt-BR` / `p` → Brazil) and Kokoro voice prefixes (e.g. `ef_dora` → Spanish, `pf_dora` → Portuguese).
   - Falls back to installed offline models across engines if the primary engine does not have the requested language model installed.
 - **Language-Scoped Caching & Audio Utilities**:
   - Audio files are cached by checksum and language code (`{msg_chk_sum}_{lang}.wav` or `{msg_chk_sum}.wav`).
@@ -69,7 +69,7 @@ Asynchronously triggers audio generation from text or returns immediate cached s
 - **Query / Body Parameters**:
   - `message` (*string, required*): Alert text to synthesize.
   - `msg_chk_sum` (*string, required*): Unique checksum identifier for the audio file.
-  - `lang` (*string, optional*): Requested language code (e.g. `es`, `en`, `it`, `fr`, `de`, `zh`, `hi`, `ar`, `he`).
+  - `lang` (*string, optional*): Requested language code (e.g. `en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `ar`, `he`, `pt_PT`, `pt_BR`, or engine aliases such as `por`, `p`, `pt-PT`, `pt-BR`).
   - `speed` (*float, optional, default: 1.0*): Speech rate multiplier (e.g. `0.85` to `1.2`).
   - `engine` (*string, optional*): Explicitly override the TTS engine (e.g. `kokoro_tts`, `silero_tts`, `piper_tts`, `facebook_mms`).
 - **Response**: `200 OK`
@@ -145,6 +145,19 @@ Static file endpoint serving generated 8 kHz mono WAV files for Asterisk Stasis 
 
 ---
 
+### Portuguese Regional Routing (`pt_PT` vs `pt_BR`) Across TTS Engines
+
+| TTS Engine | `pt_PT` (Portugal) — also bare `pt` / `por` / `pt-PT` | `pt_BR` (Brazil) — also `pt-BR` / Kokoro `p` | Notes |
+| :--- | :--- | :--- | :--- |
+| **Piper ONNX (`piper_tts`)** | `pt_PT` model (`pt_PT.onnx`) | `pt_BR` model (`pt_BR.onnx`) | Distinct regional ONNX models; both included in online `[generate_audio.preload]` defaults (in air-gapped bundles, select one voice per bundle via `piper_language`/`piper_model`/`piper_config` at export time). |
+| **Facebook MMS (`facebook_mms`)** | `mms-tts-por` (`num2words` lang `"pt"`) | `mms-tts-por` (`num2words` lang `"pt_BR"`) | Single Portuguese VITS checkpoint (`por`) with regional number-to-words normalization. |
+| **Kokoro-82M (`kokoro_tts`)** | `lang="p"`, voice `pf_dora` | `lang="p"`, voice `pf_dora` | Single Portuguese voice (`pf_dora`, Brazilian accent); `p` maps to `pt_BR` in dialplan normalization. |
+| **Google gTTS (`google_gtts`)** | `lang="pt"`, `tld="pt"` | `lang="pt"`, `tld="com.br"` | Region-specific accent via Google TLD; all 12 languages exposed in `GET /languages`. |
+| **AWS Polly (`aws_polly`)** | Voice `Ines` (`pt-PT`) | Voice `Camila` (`pt-BR`) | Region-specific Polly voices when `lang` is supplied; all 12 languages exposed in `GET /languages`. |
+| **Silero TTS (`silero_tts`)** | *(no Portuguese model)* | *(no Portuguese model)* | Supports `en`, `ru`, `de`, `es`, `fr`, `indic`; cross-engine fallback delegates Portuguese to an installed Piper/MMS/Kokoro model. |
+
+---
+
 ## Configuration
 
 Configured under the `[generate_audio]` table in `settings.toml`:
@@ -160,16 +173,18 @@ serving_audio_folder = "audio"
 pre_trained_models_folder = "pre_trained_models"
 
 # Engine-specific defaults
-kokoro_lang = "e"                     # 'e' (Spanish), 'a' (US English), 'b' (UK English), etc.
+kokoro_lang = "e"                     # 'e' (Spanish), 'a' (US English), 'b' (UK English), 'p' (Portuguese), etc.
 silero_lang = "en"
 silero_speaker = "en_0"
-piper_language_code = "en_US"
-facebook_mms_language_code = "spa"
+piper_language_code = "it_IT"         # e.g. en_US, it_IT, pt_PT, pt_BR
+facebook_mms_language_code = "spa"    # e.g. spa, eng, ita, por
 
-# Optional startup preloading
+# Startup preloading (online defaults in src/config/settings.toml; keep empty [] in air-gapped inventories)
 [generate_audio.preload]
-piper_tts = ["en_US", "it_IT"]
-silero_tts = ["en", "es"]
+facebook_mms = ["spa", "eng", "ita", "por"]
+piper_tts = ["it_IT", "en_US", "pt_PT", "pt_BR"]
+kokoro_tts = ["default"]
+silero_tts = ["en", "ru"]
 ```
 
 ---

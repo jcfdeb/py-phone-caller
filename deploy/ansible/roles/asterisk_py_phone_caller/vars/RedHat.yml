@@ -10,8 +10,10 @@ asterisk_cache_dir: /var/cache/asterisk
 asterisk_sounds_dir: "{{ '/usr/share/asterisk/sounds' if asterisk_package_provider == 'tucny' else '/usr/share/asterisk/sounds/en' }}"
 
 # Best-effort OS Asterisk core sound language packs for RedHat distro provider.
-# Tucny retains its strict pinned English core sounds RPM allowlist; all 6
-# custom prompts per language are deployed locally under {{ asterisk_sounds_base_dir }}/<lang>/.
+# Languages without an OS package (de, zh, hi, he, ar, pt_PT, pt_BR) fall back
+# natively to English core utility sounds (beep, silence/1). Tucny retains its
+# strict pinned English core sounds RPM allowlist; all 6 custom prompts per
+# language are deployed locally under {{ asterisk_sounds_base_dir }}/<lang>/.
 asterisk_core_sound_language_packages:
   es: asterisk-sounds-core-es-wav
   fr: asterisk-sounds-core-fr-wav

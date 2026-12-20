@@ -146,11 +146,11 @@ echo "ARI auth HTTP: $(curl -s -u "$ARI_USER:$ARI_PASS" -o /dev/null -w '%{http_
 curl -s -u "$ARI_USER:$ARI_PASS" http://127.0.0.1:8088/ari/applications
 echo ""
 
-# 3. Confirm the dual-mode dialplan, language selection, and all 6 prompts in each supported language directory
+# 3. Confirm the dual-mode dialplan, language selection, and all 6 prompts in each of the 12 supported language directories (72 WAV files)
 sudo asterisk -rx "dialplan show py-phone-caller"
 SOUNDS_BASE=/usr/share/asterisk/sounds
 missing=0
-for lang in en es it fr de ru zh hi he ar; do
+for lang in en es it fr de ru zh hi he ar pt_PT pt_BR; do
   for prompt in greeting-message press-4-for-acknowledgement acknowledgement-extended no-other-oncall-contact escalating-to-next-contact goodbye-message; do
     test -s "${SOUNDS_BASE}/${lang}/${prompt}.wav" || {
       echo "Missing or empty prompt: ${SOUNDS_BASE}/${lang}/${prompt}.wav" >&2
@@ -158,7 +158,7 @@ for lang in en es it fr de ru zh hi he ar; do
     }
   done
 done
-[ "$missing" -eq 0 ] && echo "All 6 prompts are present for all 10 dialplan languages." || echo "${missing} prompt file(s) missing or empty; see messages above." >&2
+[ "$missing" -eq 0 ] && echo "All 6 prompts are present for all 12 dialplan languages (72 WAV files)." || echo "${missing} prompt file(s) missing or empty; see messages above." >&2
 ```
 
 **Pass criterion:**
@@ -166,7 +166,7 @@ done
 - `ARI auth HTTP: 200`
 - `/ari/applications` returns JSON containing `"name": "py-phone-caller"` (proving `py-phone-caller-asterisk-ws-monitor` holds a live WebSocket Stasis connection).
 - `dialplan show py-phone-caller` shows both `basic_menu` and `adv_menu` (including the `/escalate` callback), reads `${PPC_DIALPLAN_LANG}` into `DIALPLAN_LANG`, and applies `Set(CHANNEL(language)=${DIALPLAN_LANG})` before the first `Playback`. It uses `Playback(goodbye-message)` on ACK, no-ACK, and escalation paths.
-- The prompt check confirms all 6 localized WAVs (`greeting-message`, `press-4-for-acknowledgement`, `acknowledgement-extended`, `no-other-oncall-contact`, `escalating-to-next-contact`, and `goodbye-message`) exist and are non-empty under each of the 10 `/usr/share/asterisk/sounds/<lang>/` directories. If `asterisk_sounds_base_dir` was customized, set `SOUNDS_BASE` to that value. See **[Asterisk PBX Configuration & Examples](../../docs/asterisk-pbx-configuration-guide.md)**.
+- The prompt check confirms all 6 localized WAVs (`greeting-message`, `press-4-for-acknowledgement`, `acknowledgement-extended`, `no-other-oncall-contact`, `escalating-to-next-contact`, and `goodbye-message`) exist and are non-empty under each of the **12** `/usr/share/asterisk/sounds/<lang>/` directories (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR` — **72 WAV files** total). If `asterisk_sounds_base_dir` was customized, set `SOUNDS_BASE` to that value. See **[Asterisk PBX Configuration & Examples](../../docs/asterisk-pbx-configuration-guide.md)**.
 
 ---
 

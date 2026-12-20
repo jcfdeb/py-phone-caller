@@ -1379,14 +1379,14 @@ def get_ui_openapi_spec() -> dict[str, Any]:
             "get": {
                 "tags": ["System & Observability"],
                 "summary": "Set UI Locale & Language",
-                "description": "Switches the active user interface language (en, es, ca, fr, de, it, pt, nl, zh, ja). Persists the choice in the session and a long-lived cookie.",
+                "description": "Switches the active user interface language (en, es, it, de, fr, ru, zh, hi, he, ar, pt_PT, pt_BR; bare 'pt' defaults to 'pt_PT'). Persists the choice in the session and a long-lived cookie.",
                 "operationId": "setLocale",
                 "parameters": [
                     {
                         "name": "lang_code",
                         "in": "path",
                         "required": True,
-                        "description": "Target language or locale code (e.g., en, es, ca, fr, de, it)",
+                        "description": "Target language or locale code (e.g., en, es, it, de, fr, ru, zh, hi, he, ar, pt_PT, pt_BR; aliases such as pt, pt-PT, pt-BR are also accepted)",
                         "schema": {"type": "string", "example": "es"},
                     }
                 ],

@@ -305,8 +305,8 @@ PY
 
 # 2. Export & contract-validate the complete ARM64 offline bundle via --spec
 #    (see deploy/ansible/tests/prepare_airgap_fixture.yml and tests/test_airgap_preparation.py
-#     for the full export spec schema covering python, uv, uv_cache, rust_toolchain, cargo,
-#     piper_models, spacy_wheel, openalert_release, and source_dir).
+#     for the full export spec schema covering python_root, uv_binary, uv_cache, rust_toolchain,
+#     cargo_home, rustup_home, piper_model, piper_config, piper_language, model_caches, and source_root).
 sudo python3 /srv/offline/tools/prepare_airgap_fixture.py export \
   --spec /srv/offline/export-spec.json
 ```
@@ -379,6 +379,8 @@ And point `generate_audio` to the verified offline bundle models directory:
             preload:
               piper_tts: []
 ```
+
+*(Keep `preload` lists empty in air-gapped inventories. The offline bundle exporter stages a single Piper voice per bundle: for offline Portuguese TTS, set `piper_language` to `pt_PT` or `pt_BR` with the matching `piper_model`, `piper_config`, `piper_model_sha256`, and `piper_config_sha256` fields in the export spec, and set `generate_audio.piper_language_code` to the same code. All bundle model assets must be manifest-pinned at export time—never hand-staged after export; auxiliary caches for other engines can only be included via `model_caches` (`huggingface`, `torch`, `cache`) during export.)*
 
 Run the air-gapped deployment and verification:
 

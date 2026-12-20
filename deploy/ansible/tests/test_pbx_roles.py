@@ -364,7 +364,9 @@ class PbxRoleTests(unittest.TestCase):
             self.assertIn(token, dialplan)
 
     def test_multilanguage_dialplan_defaults_sounds_and_template(self):
-        expected_langs = ["en", "es", "it", "fr", "de", "ru", "zh", "hi", "he", "ar"]
+        expected_langs = [
+            "en", "es", "it", "fr", "de", "ru", "zh", "hi", "he", "ar", "pt_PT", "pt_BR",
+        ]
         expected_prompts = [
             "greeting-message.wav",
             "press-4-for-acknowledgement.wav",
@@ -375,18 +377,22 @@ class PbxRoleTests(unittest.TestCase):
         ]
         self.assertEqual(self.defaults["asterisk_dialplan_language"], "en")
         self.assertEqual(self.defaults["asterisk_dialplan_languages"], expected_langs)
+        self.assertEqual(len(expected_langs) * len(expected_prompts), 72)
         self.assertIs(self.defaults["asterisk_install_core_sound_languages"], True)
         self.assertEqual(self.defaults["asterisk_sounds_base_dir"], "/usr/share/asterisk/sounds")
         self.assertEqual(self.defaults["custom_audio_files"], expected_prompts)
 
+        bundled_count = 0
         for lang in expected_langs:
             for filename in expected_prompts:
                 sound_path = ROLE / "files" / "sounds" / lang / filename
                 with self.subTest(lang=lang, filename=filename):
                     self.assertTrue(sound_path.is_file(), f"Missing localized sound: {sound_path}")
                     self.assertGreater(sound_path.stat().st_size, 44)
+                    bundled_count += 1
+        self.assertEqual(bundled_count, 72)
 
-        for default_lang in ("en", "es"):
+        for default_lang in ("en", "es", "pt_PT", "pt_BR"):
             dialplan = self.environment.get_template("extensions.conf.j2").render(
                 self.defaults | {"asterisk_dialplan_language": default_lang}
             )
@@ -458,6 +464,9 @@ class PbxRoleTests(unittest.TestCase):
         for lang in ("es", "fr", "it", "ru"):
             self.assertIn(lang, debian_vars["asterisk_core_sound_language_packages"])
             self.assertIn(lang, redhat_vars["asterisk_core_sound_language_packages"])
+        for lang in ("pt_PT", "pt_BR"):
+            self.assertNotIn(lang, debian_vars["asterisk_core_sound_language_packages"])
+            self.assertNotIn(lang, redhat_vars["asterisk_core_sound_language_packages"])
 
         debian_tasks = tasks("install_Debian.yml")
         debian_optional = debian_tasks[4:]
@@ -1082,6 +1091,18 @@ class PbxOfflineAnsibleTests(unittest.TestCase):
                 "vars": base | {"asterisk_dialplan_language": "es", "asterisk_dialplan_languages": ["en", "es"]},
                 "tasks": [{"ansible.builtin.import_tasks": str(ROLE / "tasks/preflight.yml")}],
             },
+            {
+                "name": "Validate dialplan language preflight (canonical-pt_PT)",
+                "hosts": "all", "gather_facts": False,
+                "vars": base | {"asterisk_dialplan_language": "pt_PT", "asterisk_dialplan_languages": ["en", "pt_PT"]},
+                "tasks": [{"ansible.builtin.import_tasks": str(ROLE / "tasks/preflight.yml")}],
+            },
+            {
+                "name": "Validate dialplan language preflight (canonical-pt_BR)",
+                "hosts": "all", "gather_facts": False,
+                "vars": base | {"asterisk_dialplan_language": "pt_BR", "asterisk_dialplan_languages": ["en", "pt_PT", "pt_BR"]},
+                "tasks": [{"ansible.builtin.import_tasks": str(ROLE / "tasks/preflight.yml")}],
+            },
         ]))
         valid_result = self.run_playbook(valid_playbook, "--check", "--diff")
         valid_output = valid_result.stdout + valid_result.stderr
@@ -1090,6 +1111,8 @@ class PbxOfflineAnsibleTests(unittest.TestCase):
 
         invalid_cases = [
             ("unsupported-default", {"asterisk_dialplan_language": "klingon"}),
+            ("noncanonical-pt-case", {"asterisk_dialplan_language": "pt_pt", "asterisk_dialplan_languages": ["en", "pt_PT"]}),
+            ("noncanonical-pt-list-case", {"asterisk_dialplan_language": "en", "asterisk_dialplan_languages": ["en", "pt_br"]}),
             ("default-not-in-enabled", {"asterisk_dialplan_language": "fr", "asterisk_dialplan_languages": ["en", "es"]}),
             ("relative-sounds-base", {"asterisk_sounds_base_dir": "relative/sounds"}),
             ("non-boolean-core-packs", {"asterisk_install_core_sound_languages": "yes"}),
@@ -1152,7 +1175,7 @@ class PbxOfflineAnsibleTests(unittest.TestCase):
                     "role_path": str(ROLE),
                     "asterisk_sounds_base_dir": str(distro_base),
                     "asterisk_sounds_dir": str(distro_base / "en"),
-                    "asterisk_dialplan_languages": ["en", "de"],
+                    "asterisk_dialplan_languages": ["en", "de", "pt_PT"],
                     "asterisk_user": str(os.getuid()),
                     "asterisk_group": str(os.getgid()),
                 },
@@ -1165,7 +1188,7 @@ class PbxOfflineAnsibleTests(unittest.TestCase):
                     "role_path": str(ROLE),
                     "asterisk_sounds_base_dir": str(tucny_base),
                     "asterisk_sounds_dir": str(tucny_base),
-                    "asterisk_dialplan_languages": ["en", "zh"],
+                    "asterisk_dialplan_languages": ["en", "zh", "pt_BR"],
                     "asterisk_user": str(os.getuid()),
                     "asterisk_group": str(os.getgid()),
                 },
@@ -1181,7 +1204,7 @@ class PbxOfflineAnsibleTests(unittest.TestCase):
 
         # Distro sounds root permissions must remain untouched (0750), while <lang> dirs are 0755.
         self.assertEqual(distro_base.stat().st_mode & 0o777, 0o750)
-        for lang in ("en", "de"):
+        for lang in ("en", "de", "pt_PT"):
             self.assertEqual((distro_base / lang).stat().st_mode & 0o777, 0o755)
             for filename in defaults["custom_audio_files"]:
                 deployed = distro_base / lang / filename
@@ -1199,7 +1222,7 @@ class PbxOfflineAnsibleTests(unittest.TestCase):
         self.assertFalse((tucny_base / "beep.wav").is_symlink())
         self.assertTrue((tucny_base / "beep.wav").read_bytes().startswith(b"TUCNY-RPM-BEEP"))
         self.assertFalse((tucny_base / "silence").is_symlink())
-        for lang in ("en", "zh"):
+        for lang in ("en", "zh", "pt_BR"):
             self.assertEqual((tucny_base / lang).stat().st_mode & 0o777, 0o755)
             for filename in defaults["custom_audio_files"]:
                 self.assertTrue((tucny_base / lang / filename).is_file())

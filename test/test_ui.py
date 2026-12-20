@@ -352,11 +352,25 @@ def test_sms_export_csv(mock_select_sms, client):
 # =========================================================================
 
 def test_set_locale_endpoint_and_cookie(client):
-    for lang in ["it", "es", "de", "fr", "ru", "zh", "hi", "he", "ar", "en"]:
+    for lang in ["it", "es", "de", "fr", "ru", "zh", "hi", "he", "ar", "en", "pt_PT", "pt_BR"]:
         response = client.get(f"/set_locale/{lang}")
         assert response.status_code == 302
         cookie_header = response.headers.get("Set-Cookie", "")
         assert f"locale={lang}" in cookie_header
+
+    # Regional aliases and bare Portuguese default ('pt' -> 'pt_PT')
+    for alias, expected in [
+        ("pt", "pt_PT"),
+        ("por", "pt_PT"),
+        ("pt-PT", "pt_PT"),
+        ("pt_pt", "pt_PT"),
+        ("pt-BR", "pt_BR"),
+        ("pt_br", "pt_BR"),
+    ]:
+        response = client.get(f"/set_locale/{alias}")
+        assert response.status_code == 302
+        cookie_header = response.headers.get("Set-Cookie", "")
+        assert f"locale={expected}" in cookie_header
 
 
 @patch("py_phone_caller_ui.home.get_noc_dashboard_metrics", new_callable=AsyncMock)
@@ -847,16 +861,73 @@ def test_locale_service_resolution_and_negotiation():
     assert svc.resolve_locale("it-IT") == "it"
     assert svc.resolve_locale("es_ES") == "es"
     assert svc.resolve_locale("zh-CN") == "zh"
+    assert svc.resolve_locale("pt_PT") == "pt_PT"
+    assert svc.resolve_locale("pt-PT") == "pt_PT"
+    assert svc.resolve_locale("pt_pt") == "pt_PT"
+    assert svc.resolve_locale("pt") == "pt_PT"
+    assert svc.resolve_locale("por") == "pt_PT"
+    assert svc.resolve_locale("pt-AO") == "pt_PT"
+    assert svc.resolve_locale("pt-MZ") == "pt_PT"
+    assert svc.resolve_locale("pt_BR") == "pt_BR"
+    assert svc.resolve_locale("pt-BR") == "pt_BR"
+    assert svc.resolve_locale("pt_br") == "pt_BR"
+    assert svc.resolve_locale("pt-Latn-BR") == "pt_BR"
+    assert svc.resolve_locale("pt-Latn-PT") == "pt_PT"
+    assert svc.resolve_locale("pt-Latn-BR-u-ca-gregory") == "pt_BR"
+    assert svc.resolve_locale("pt-x-br") == "pt_PT"
+    assert svc.resolve_locale("br") is None
     assert svc.resolve_locale("unknown-lang") is None
 
     # Priority 1: session
     assert svc.negotiate_locale(session_locale="fr", cookie_locale="de") == "fr"
+    assert svc.negotiate_locale(session_locale="pt-BR", cookie_locale="pt_PT") == "pt_BR"
     # Priority 2: cookie
     assert svc.negotiate_locale(session_locale=None, cookie_locale="de") == "de"
+    assert svc.negotiate_locale(session_locale=None, cookie_locale="pt") == "pt_PT"
     # Priority 3: header matcher
     assert svc.negotiate_locale(session_locale=None, cookie_locale=None, header_matcher=lambda candidates: "ru") == "ru"
+    assert svc.negotiate_locale(session_locale=None, cookie_locale=None, header_matcher=lambda candidates: "pt_BR") == "pt_BR"
     # Fallback: default 'en'
     assert svc.negotiate_locale(session_locale=None, cookie_locale=None, header_matcher=lambda candidates: None) == "en"
+
+    # Priority 3 (real Werkzeug Accept-Language parsing): script tags, q-values, exclusions & precedence
+    from werkzeug.datastructures import LanguageAccept
+    from werkzeug.http import parse_accept_header
+
+    cases = [
+        ("pt-Latn-BR", "pt_BR"),
+        ("pt-Latn-BR,pt;q=0.9", "pt_BR"),
+        ("pt-Latn-BR,en;q=0.8", "pt_BR"),
+        ("pt-Latn-BR;q=0.8,en;q=0.9", "en"),
+        ("pt-Latn-BR;q=0.5,pt-PT;q=0.9", "pt_PT"),
+        ("pt-Latn-BR;q=0.9,pt-PT;q=0.5", "pt_BR"),
+        ("nl-NL,pt-Latn-BR;q=0.7,en;q=0.5", "pt_BR"),
+        ("pt-Latn-BR;q=0,pt-PT;q=0.5", "pt_PT"),
+        ("pt-Latn-BR;q=0", "en"),
+        ("pt-Latn-PT,pt-BR;q=0.9", "pt_PT"),
+        ("pt-AO,en;q=0.5", "pt_PT"),
+        ("de-AT,pt-BR;q=0.1", "de"),
+        ("en-US,pt-BR;q=0.5", "en"),
+        ("pt-BR;q=0.5,pt-PT;q=0.9", "pt_PT"),
+        ("pt-BR,pt;q=0.9", "pt_BR"),
+        ("pt,en;q=0.8", "pt_PT"),
+        ("zh-Hans-CN,en;q=0.8", "zh"),
+        ("fr-CA;q=0.7,es-MX;q=0.9", "es"),
+        ("en-GB;q=0,en-US;q=0.9", "en"),
+    ]
+    for hdr, expected in cases:
+        la = parse_accept_header(hdr, LanguageAccept)
+        assert svc.negotiate_locale(None, None, accept_languages=la) == expected, f"accept_languages failed for {hdr!r}"
+        assert svc.negotiate_locale(None, None, header_matcher=la.best_match) == expected, f"best_match failed for {hdr!r}"
+
+    # Wildcard respects q=0 exclusions
+    la_excl_en = parse_accept_header("en;q=0,*;q=0.5", LanguageAccept)
+    assert svc.negotiate_locale(None, None, accept_languages=la_excl_en) != "en"
+
+    # Session & cookie still take precedence over Accept-Language: pt-Latn-BR
+    la_br = parse_accept_header("pt-Latn-BR", LanguageAccept)
+    assert svc.negotiate_locale(session_locale="fr", cookie_locale="pt_PT", accept_languages=la_br) == "fr"
+    assert svc.negotiate_locale(session_locale=None, cookie_locale="pt_PT", accept_languages=la_br) == "pt_PT"
 
 
 def test_schemas_dataclasses():
@@ -1365,8 +1436,12 @@ def test_schedule_picker_dialplan_lang_and_400_on_invalid(
         mock_insert_sched.assert_not_called()
 
 
-def test_ui_forms_render_dialplan_lang_selector_with_auto_default_and_all_10_languages(client):
+def test_ui_forms_render_dialplan_lang_selector_with_auto_default_and_all_12_languages(client):
     from py_phone_caller_utils.dialplan_languages import SUPPORTED_DIALPLAN_LANGUAGES
+
+    assert len(SUPPORTED_DIALPLAN_LANGUAGES) == 12
+    assert "pt_PT" in SUPPORTED_DIALPLAN_LANGUAGES
+    assert "pt_BR" in SUPPORTED_DIALPLAN_LANGUAGES
 
     with client.session_transaction() as sess:
         sess["_user_id"] = "1"
@@ -1387,7 +1462,198 @@ def test_ui_forms_render_dialplan_lang_selector_with_auto_default_and_all_10_lan
         assert 'name="dialplan_lang"' in html
         assert "Auto (match Voice Language or global default)" in html
         for code in SUPPORTED_DIALPLAN_LANGUAGES:
-            assert f'value="{code}"' in html
+            assert html.count(f'value="{code}"') >= 2, f"Expected {code} in both Test Call and Schedule Call modals"
+        assert "🇵🇹 Português (Portugal) (pt_PT)" in html
+        assert "🇧🇷 Português (Brasil) (pt_BR)" in html
+
+
+@patch("py_phone_caller_ui.home.get_noc_dashboard_metrics", new_callable=AsyncMock)
+def test_portuguese_pt_pt_and_pt_br_rendered_ui_and_accept_language(mock_metrics, client):
+    import datetime
+    from datetime import timezone
+
+    mock_metrics.return_value = {
+        "total_calls": 18,
+        "ack_count": 15,
+        "ack_rate": 83.3,
+        "heard_count": 2,
+        "escalated_count": 1,
+        "in_flight_count": 0,
+        "total_sms": 7,
+        "sms_delivered": 7,
+        "sms_failed": 0,
+        "sms_rate": 100.0,
+        "is_gsm": True,
+        "timestamp": datetime.datetime.now(timezone.utc).isoformat(),
+    }
+
+    with patch("flask_login.utils._get_user", return_value=MagicMock(is_authenticated=True)):
+        # 1. Explicit pt_PT session locale -> BCP-47 html lang & Portugal terminology
+        with client.session_transaction() as sess:
+            sess["_user_id"] = "1"
+            sess["_fresh"] = True
+            sess["locale"] = "pt_PT"
+
+        res_pt = client.get("/")
+        assert res_pt.status_code == 200
+        html_pt = res_pt.get_data(as_text=True)
+        assert '<html lang="pt-PT" dir="ltr"' in html_pt
+        assert "Chamadas Geridas" in html_pt
+        assert "Livro de Contactos" in html_pt
+        assert "Gestão de Utilizadores" in html_pt
+        assert "Terminar Sessão" in html_pt
+        assert "Chamadas Gerenciadas" not in html_pt
+        assert "Agenda de Contatos" not in html_pt
+        assert "🇵🇹" in html_pt and "Português (Portugal)" in html_pt
+        assert "🇧🇷" in html_pt and "Português (Brasil)" in html_pt
+
+        # 2. Explicit pt_BR session locale -> BCP-47 html lang & Brazil terminology
+        with client.session_transaction() as sess:
+            sess["_user_id"] = "1"
+            sess["_fresh"] = True
+            sess["locale"] = "pt_BR"
+
+        res_br = client.get("/")
+        assert res_br.status_code == 200
+        html_br = res_br.get_data(as_text=True)
+        assert '<html lang="pt-BR" dir="ltr"' in html_br
+        assert "Chamadas Gerenciadas" in html_br
+        assert "Agenda de Contatos" in html_br
+        assert "Gerenciamento de Usuários" in html_br
+        assert "Chamadas Geridas" not in html_br
+        assert "Livro de Contactos" not in html_br
+
+        # 3. Accept-Language negotiation without session/cookie locale
+        with client.session_transaction() as sess:
+            sess.pop("locale", None)
+            sess["_user_id"] = "1"
+            sess["_fresh"] = True
+
+        res_hdr_br = client.get("/", headers={"Accept-Language": "pt-BR,pt;q=0.9"})
+        assert res_hdr_br.status_code == 200
+        html_hdr_br = res_hdr_br.get_data(as_text=True)
+        assert '<html lang="pt-BR" dir="ltr"' in html_hdr_br
+        assert "Chamadas Gerenciadas" in html_hdr_br
+
+        res_hdr_pt = client.get("/", headers={"Accept-Language": "pt,en;q=0.8"})
+        assert res_hdr_pt.status_code == 200
+        html_hdr_pt = res_hdr_pt.get_data(as_text=True)
+        assert '<html lang="pt-PT" dir="ltr"' in html_hdr_pt
+        assert "Chamadas Geridas" in html_hdr_pt
+
+        # Script-tagged Portuguese (pt-Latn-BR) and mixed q-value headers
+        res_hdr_latn_br = client.get("/", headers={"Accept-Language": "pt-Latn-BR"})
+        assert res_hdr_latn_br.status_code == 200
+        html_hdr_latn_br = res_hdr_latn_br.get_data(as_text=True)
+        assert '<html lang="pt-BR" dir="ltr"' in html_hdr_latn_br
+        assert "Chamadas Gerenciadas" in html_hdr_latn_br
+        assert "Chamadas Geridas" not in html_hdr_latn_br
+
+        res_hdr_latn_br_q = client.get("/", headers={"Accept-Language": "pt-Latn-BR;q=0.9,en;q=0.8"})
+        assert res_hdr_latn_br_q.status_code == 200
+        assert '<html lang="pt-BR" dir="ltr"' in res_hdr_latn_br_q.get_data(as_text=True)
+
+        res_hdr_pt_beats_latn_br = client.get("/", headers={"Accept-Language": "pt-Latn-BR;q=0.5,pt-PT;q=0.9"})
+        assert res_hdr_pt_beats_latn_br.status_code == 200
+        html_hdr_pt_beats = res_hdr_pt_beats_latn_br.get_data(as_text=True)
+        assert '<html lang="pt-PT" dir="ltr"' in html_hdr_pt_beats
+        assert "Chamadas Geridas" in html_hdr_pt_beats
+
+        res_hdr_en_beats_latn_br = client.get("/", headers={"Accept-Language": "pt-Latn-BR;q=0.8,en;q=0.9"})
+        assert res_hdr_en_beats_latn_br.status_code == 200
+        html_hdr_en_beats = res_hdr_en_beats_latn_br.get_data(as_text=True)
+        assert '<html lang="en" dir="ltr"' in html_hdr_en_beats
+        assert "Managed Calls" in html_hdr_en_beats
+
+        # Cookie and session preferences still override Accept-Language: pt-Latn-BR
+        client.set_cookie("locale", "pt_PT")
+        res_cookie_wins = client.get("/", headers={"Accept-Language": "pt-Latn-BR"})
+        assert res_cookie_wins.status_code == 200
+        assert '<html lang="pt-PT" dir="ltr"' in res_cookie_wins.get_data(as_text=True)
+
+        with client.session_transaction() as sess:
+            sess["locale"] = "de"
+        res_session_wins = client.get("/", headers={"Accept-Language": "pt-Latn-BR"})
+        assert res_session_wins.status_code == 200
+        assert '<html lang="de" dir="ltr"' in res_session_wins.get_data(as_text=True)
+        client.delete_cookie("locale")
+        with client.session_transaction() as sess:
+            sess.pop("locale", None)
+
+        # 4. End-to-end /set_locale/pt -> resolves to pt_PT on rendered /address_book,
+        #    and /set_locale/pt_BR switches to distinct Brazilian Portuguese terminology
+        with patch("py_phone_caller_ui.address_book._select_contacts", new_callable=AsyncMock, return_value=[]):
+            client.get("/set_locale/pt")
+            ab_pt = client.get("/address_book")
+            assert ab_pt.status_code == 200
+            ab_pt_html = ab_pt.get_data(as_text=True)
+            assert '<html lang="pt-PT" dir="ltr"' in ab_pt_html
+            assert "Livro de Contactos" in ab_pt_html
+            assert "Guia de Prevenção" in ab_pt_html
+            assert "Adicionar Contacto" in ab_pt_html
+
+            client.get("/set_locale/pt_BR")
+            ab_br = client.get("/address_book")
+            assert ab_br.status_code == 200
+            ab_br_html = ab_br.get_data(as_text=True)
+            assert '<html lang="pt-BR" dir="ltr"' in ab_br_html
+            assert "Agenda de Contatos" in ab_br_html
+            assert "Guia de Plantão" in ab_br_html
+            assert "Adicionar Contato" in ab_br_html
+
+
+def test_portuguese_po_and_mo_catalogs_complete_and_valid():
+    import re
+    from pathlib import Path
+    from babel.messages.pofile import read_po
+    from babel.support import Translations
+
+    placeholder_re = re.compile(r"%\([a-zA-Z0-9_]+\)[sdif]|%[sdif]|\{[a-zA-Z0-9_.]+\}")
+    translations_dir = Path("src/py_phone_caller_ui/translations")
+    with (translations_dir / "messages.pot").open("rb") as f:
+        pot_cat = read_po(f)
+    pot_ids = {m.id for m in pot_cat if m.id}
+    assert len(pot_ids) > 0
+
+    catalogs = {}
+    for locale in ("pt_PT", "pt_BR"):
+        po_path = translations_dir / locale / "LC_MESSAGES" / "messages.po"
+        mo_path = translations_dir / locale / "LC_MESSAGES" / "messages.mo"
+        assert po_path.is_file(), f"Missing {po_path}"
+        assert mo_path.is_file() and mo_path.stat().st_size > 0, f"Missing/empty {mo_path}"
+
+        with po_path.open("rb") as f:
+            cat = read_po(f)
+        entries = {m.id: m for m in cat if m.id}
+        assert set(entries.keys()) == pot_ids
+        for msgid, msg in entries.items():
+            assert msg.string and msg.string.strip(), f"Empty msgstr in {locale}: {msgid!r}"
+            assert not msg.fuzzy, f"Fuzzy entry in {locale}: {msgid!r}"
+            assert set(placeholder_re.findall(msgid)) == set(placeholder_re.findall(msg.string)), (
+                f"Placeholder mismatch in {locale}: {msgid!r} -> {msg.string!r}"
+            )
+        catalogs[locale] = {k: v.string for k, v in entries.items()}
+
+        compiled = Translations.load(str(translations_dir), [locale])
+        assert compiled.gettext("Managed Calls") == catalogs[locale]["Managed Calls"]
+        assert compiled.gettext("Address Book") == catalogs[locale]["Address Book"]
+
+    assert catalogs["pt_PT"]["Managed Calls"] != catalogs["pt_BR"]["Managed Calls"]
+    assert catalogs["pt_PT"]["Address Book"] != catalogs["pt_BR"]["Address Book"]
+    assert catalogs["pt_PT"]["User Management"] != catalogs["pt_BR"]["User Management"]
+    assert catalogs["pt_PT"]["Save Contact"] != catalogs["pt_BR"]["Save Contact"]
+
+
+def test_openapi_set_locale_documents_pt_pt_and_pt_br(client):
+    res = client.get("/docs/swagger.json")
+    assert res.status_code == 200
+    spec = res.get_json()
+    set_locale_desc = spec["paths"]["/set_locale/{lang_code}"]["get"]["description"]
+    assert "pt_PT" in set_locale_desc
+    assert "pt_BR" in set_locale_desc
+    dialplan_enum = spec["components"]["schemas"]["TestCallRequest"]["properties"]["dialplan_lang"]["enum"]
+    assert len(dialplan_enum) == 12
+    assert "pt_PT" in dialplan_enum and "pt_BR" in dialplan_enum
 
 
 

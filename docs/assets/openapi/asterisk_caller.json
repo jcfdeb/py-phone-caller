@@ -42,6 +42,25 @@
                     "type": "string",
                     "example": "en"
                   },
+                  "dialplan_lang": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "es",
+                      "it",
+                      "fr",
+                      "de",
+                      "ru",
+                      "zh",
+                      "hi",
+                      "he",
+                      "ar",
+                      "pt_PT",
+                      "pt_BR"
+                    ],
+                    "example": "es",
+                    "description": "Optional explicit Asterisk dialplan prompt language override"
+                  },
                   "call_flow": {
                     "type": "string",
                     "enum": [
@@ -62,6 +81,7 @@
                 "message": "Critical alert",
                 "backup_callee": false,
                 "lang": "en",
+                "dialplan_lang": "es",
                 "call_flow": "basic"
               }
             }
@@ -98,6 +118,25 @@
                     "example": "en",
                     "description": "Optional TTS language code"
                   },
+                  "dialplan_lang": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "es",
+                      "it",
+                      "fr",
+                      "de",
+                      "ru",
+                      "zh",
+                      "hi",
+                      "he",
+                      "ar",
+                      "pt_PT",
+                      "pt_BR"
+                    ],
+                    "example": "es",
+                    "description": "Optional explicit Asterisk dialplan prompt language override"
+                  },
                   "call_flow": {
                     "type": "string",
                     "enum": [
@@ -117,6 +156,7 @@
                 "phone": "1000",
                 "message": "Critical alert: PostgreSQL replication lag exceeded 30 seconds",
                 "lang": "en",
+                "dialplan_lang": "es",
                 "call_flow": "basic"
               }
             }

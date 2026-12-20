@@ -36,9 +36,12 @@ py_phone_caller_config_overrides:
       facebook_mms:
         - "eng"
         - "spa"
+        - "por"
       piper_tts:
         - "it_IT"
         - "en_US"
+        - "pt_PT"
+        - "pt_BR"
       kokoro_tts:
         - "default"
       silero_tts:

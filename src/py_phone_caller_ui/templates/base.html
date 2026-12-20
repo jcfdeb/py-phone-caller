@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ current_locale|default('en') }}" dir="{{ current_locale_meta.dir if (current_locale_meta and current_locale_meta.dir) else 'ltr' }}" data-bs-theme="light">
+<html lang="{{ (current_locale|default('en')).replace('_', '-') }}" dir="{{ current_locale_meta.dir if (current_locale_meta and current_locale_meta.dir) else 'ltr' }}" data-bs-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">

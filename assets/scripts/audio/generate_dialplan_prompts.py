@@ -2,8 +2,8 @@
 """
 Generate and verify localized Asterisk dialplan voice prompts for py-phone-caller.
 
-Synthesizes all 6 dialplan prompts across all 10 supported UI/dialplan languages:
-  - en, es, it, fr, de, ru, zh, hi, he, ar
+Synthesizes all 6 dialplan prompts across all 12 supported UI/dialplan languages:
+  - en, es, it, fr, de, ru, zh, hi, he, ar, pt_PT, pt_BR
 
 Outputs:
   - Asterisk-native WAV (8000 Hz, mono, 16-bit signed PCM) and MP3 pairs under:
@@ -57,16 +57,22 @@ except ImportError:
         "hi",
         "he",
         "ar",
+        "pt_PT",
+        "pt_BR",
     )
+    _FALLBACK_CANONICAL_LOOKUP = {
+        code.lower(): code for code in SUPPORTED_DIALPLAN_LANGUAGES
+    }
+    _FALLBACK_CANONICAL_LOOKUP.update({"pt": "pt_PT", "por": "pt_PT", "p": "pt_BR"})
 
     def normalize_dialplan_language(code: str | None, *, strict: bool = False) -> str | None:
         if code is None:
             return None
-        cleaned = str(code).strip().lower()
+        cleaned = str(code).strip().lower().replace("-", "_")
         if not cleaned:
             return None
-        if cleaned in SUPPORTED_DIALPLAN_LANGUAGES:
-            return cleaned
+        if cleaned in _FALLBACK_CANONICAL_LOOKUP:
+            return _FALLBACK_CANONICAL_LOOKUP[cleaned]
         if strict:
             raise ValueError(
                 f"Unsupported dialplan language '{code}'. "
@@ -152,6 +158,13 @@ GTTS_LANGUAGE_MAP: dict[str, str] = {
     "hi": "hi",
     "he": "iw",
     "ar": "ar",
+    "pt_PT": "pt",
+    "pt_BR": "pt",
+}
+
+GTTS_TLD_MAP: dict[str, str] = {
+    "pt_PT": "pt",
+    "pt_BR": "com.br",
 }
 
 EDGE_TTS_VOICE_MAP: dict[str, str] = {
@@ -165,6 +178,8 @@ EDGE_TTS_VOICE_MAP: dict[str, str] = {
     "hi": "hi-IN-SwaraNeural",
     "he": "he-IL-HilaNeural",
     "ar": "ar-SA-ZariyahNeural",
+    "pt_PT": "pt-PT-RaquelNeural",
+    "pt_BR": "pt-BR-FranciscaNeural",
 }
 
 KOKORO_LANGUAGE_VOICE_MAP: dict[str, tuple[str, str]] = {
@@ -174,6 +189,8 @@ KOKORO_LANGUAGE_VOICE_MAP: dict[str, tuple[str, str]] = {
     "fr": ("f", "ff_siwis"),
     "zh": ("z", "zf_xiaobei"),
     "hi": ("h", "hf_alpha"),
+    "pt_PT": ("p", "pf_dora"),
+    "pt_BR": ("p", "pf_dora"),
 }
 
 MMS_LANGUAGE_MAP: dict[str, str] = {
@@ -186,6 +203,8 @@ MMS_LANGUAGE_MAP: dict[str, str] = {
     "hi": "hin",
     "he": "heb",
     "ar": "ara",
+    "pt_PT": "por",
+    "pt_BR": "por",
 }
 
 SILERO_LANGUAGE_MAP: dict[str, tuple[str, str]] = {
@@ -208,6 +227,8 @@ PIPER_PREFERRED_SUBDIRS: dict[str, tuple[str, ...]] = {
     "hi": ("hi_IN", "hi"),
     "he": ("he_IL", "he"),
     "ar": ("ar_JO", "ar"),
+    "pt_PT": ("pt_PT", "pt-PT"),
+    "pt_BR": ("pt_BR", "pt-BR"),
 }
 
 PROMPT_CATALOG: dict[str, dict[str, str]] = {
@@ -412,6 +433,47 @@ PROMPT_CATALOG: dict[str, dict[str, str]] = {
             "جارٍ تصعيد هذا التنبيه إلى جهة المناوبة التالية."
         ),
         "goodbye-message": "شكراً لك. مع السلامة.",
+    },
+    "pt_PT": {
+        "greeting-message": (
+            "Olá. Esta é uma chamada automática de alerta de monitorização. "
+            "Por favor, ouça atentamente a seguinte mensagem."
+        ),
+        "press-4-for-acknowledgement": (
+            "Para confirmar este alerta, por favor carregue na tecla 4 após o sinal sonoro."
+        ),
+        "acknowledgement-extended": (
+            "Após o sinal sonoro, carregue na tecla 4 para confirmar este alerta, "
+            "na tecla 5 para repetir a mensagem, ou na tecla 6 para escalar para o "
+            "próximo contacto de prevenção."
+        ),
+        "no-other-oncall-contact": (
+            "Não existe outro contacto de prevenção disponível para escalar este alerta."
+        ),
+        "escalating-to-next-contact": (
+            "A escalar este alerta para o próximo contacto de prevenção."
+        ),
+        "goodbye-message": "Obrigado. Adeus.",
+    },
+    "pt_BR": {
+        "greeting-message": (
+            "Olá. Esta é uma chamada automática de alerta de monitoramento. "
+            "Por favor, ouça atentamente a seguinte mensagem."
+        ),
+        "press-4-for-acknowledgement": (
+            "Para confirmar este alerta, por favor pressione 4 após o sinal."
+        ),
+        "acknowledgement-extended": (
+            "Após o sinal, pressione 4 para confirmar este alerta, pressione 5 para "
+            "repetir a mensagem, ou pressione 6 para escalar para o próximo contato de plantão."
+        ),
+        "no-other-oncall-contact": (
+            "Não há outro contato de plantão disponível para escalar este alerta."
+        ),
+        "escalating-to-next-contact": (
+            "Escalando este alerta para o próximo contato de plantão."
+        ),
+        "goodbye-message": "Obrigado. Até logo.",
     },
 }
 
@@ -678,10 +740,14 @@ def _find_piper_model(lang: str, models_dir: Path) -> tuple[Path, Path] | None:
         if candidate.is_dir():
             candidate_dirs.append(candidate)
 
+    lang_norm = lang.lower().replace("-", "_")
     for entry in sorted(piper_root.iterdir()):
         if entry.is_dir() and entry not in candidate_dirs:
-            lowered = entry.name.lower()
-            if lowered == lang or lowered.startswith(f"{lang}_") or lowered.startswith(f"{lang}-"):
+            lowered_norm = entry.name.lower().replace("-", "_")
+            if (
+                lowered_norm == lang_norm
+                or lowered_norm.startswith(f"{lang_norm}_")
+            ):
                 candidate_dirs.append(entry)
 
     for directory in candidate_dirs:
@@ -805,6 +871,7 @@ def _synthesize_facebook_mms(
             output_path=str(out_wav),
             model_path=str(local_model_dir),
             speed=speed,
+            num2words_lang=lang,
         )
     except EngineUnavailableError:
         raise
@@ -882,13 +949,15 @@ def _synthesize_google_gtts(
 
     from gtts import gTTS
 
+    gtts_tld = GTTS_TLD_MAP.get(lang, "com")
     out_mp3 = raw_output.with_suffix(".mp3")
     try:
-        tts = gTTS(text=text, lang=gtts_lang, slow=speed < 0.85)
+        tts = gTTS(text=text, lang=gtts_lang, tld=gtts_tld, slow=speed < 0.85)
         tts.save(str(out_mp3))
     except Exception as exc:
         raise EngineUnavailableError(
-            f"google_gtts synthesis failed for language '{lang}' (gTTS code '{gtts_lang}'): {exc}"
+            f"google_gtts synthesis failed for language '{lang}' "
+            f"(gTTS code '{gtts_lang}', tld '{gtts_tld}'): {exc}"
         ) from exc
     return out_mp3
 
@@ -947,6 +1016,24 @@ AUTO_ENGINE_ORDER: tuple[str, ...] = (
     "edge_tts",
 )
 
+# Per-language --engine auto overrides where generic offline engines would
+# produce the wrong regional accent (Kokoro's pf_dora is Brazilian Portuguese,
+# and Facebook MMS mms-tts-por is a single region-agnostic Portuguese model).
+# Explicit --engine kokoro_tts / --engine facebook_mms calls still honor
+# KOKORO_LANGUAGE_VOICE_MAP and MMS_LANGUAGE_MAP.
+AUTO_ENGINE_ORDER_OVERRIDES: dict[str, tuple[str, ...]] = {
+    "pt_PT": (
+        "piper_tts",
+        "google_gtts",
+        "edge_tts",
+    ),
+}
+
+
+def get_auto_engine_order(lang: str) -> tuple[str, ...]:
+    """Return the --engine auto candidate chain for a canonical dialplan language."""
+    return AUTO_ENGINE_ORDER_OVERRIDES.get(lang, AUTO_ENGINE_ORDER)
+
 
 def synthesize_raw_audio(
     text: str,
@@ -964,7 +1051,7 @@ def synthesize_raw_audio(
         return handler(text, lang, raw_output, models_dir=models_dir, speed=speed), canonical
 
     errors: list[str] = []
-    for candidate in AUTO_ENGINE_ORDER:
+    for candidate in get_auto_engine_order(lang):
         handler = ENGINE_DISPATCH[candidate]
         try:
             produced = handler(text, lang, raw_output, models_dir=models_dir, speed=speed)
@@ -1201,7 +1288,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Generate and verify localized Asterisk dialplan voice prompts "
-            "(8 kHz mono 16-bit PCM WAV + MP3) across all 10 supported languages."
+            "(8 kHz mono 16-bit PCM WAV + MP3) across all 12 supported languages."
         )
     )
     parser.add_argument(

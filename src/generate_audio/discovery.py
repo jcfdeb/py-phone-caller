@@ -248,14 +248,17 @@ def _build_silero_active_langs(installed: Dict[str, Any], default_lang: str) -> 
 def _build_google_active_langs(installed: Dict[str, Any], default_lang: str) -> List[Dict[str, Any]]:
     return [
         {"code": c, "name": LANGUAGE_NAMES.get(c, c.capitalize()), "ready": True}
-        for c in ["en", "es", "it", "fr", "de", "ru", "zh", "hi", "he", "ar"]
+        for c in ["en", "es", "it", "fr", "de", "ru", "zh", "hi", "he", "ar", "pt_PT", "pt_BR"]
     ]
 
 
 def _build_polly_active_langs(installed: Dict[str, Any], default_lang: str) -> List[Dict[str, Any]]:
     return [
         {"code": c, "name": LANGUAGE_NAMES.get(c, c), "ready": True}
-        for c in ["en-US", "es-ES", "it-IT", "fr-FR", "de-DE", "ru-RU", "cmn-CN", "hi-IN", "he-IL", "arb"]
+        for c in [
+            "en-US", "es-ES", "it-IT", "fr-FR", "de-DE", "ru-RU",
+            "cmn-CN", "hi-IN", "he-IL", "arb", "pt-PT", "pt-BR",
+        ]
     ]
 
 
@@ -396,7 +399,10 @@ def resolve_engine_for_language(
                 "a": "af_heart", "en": "af_heart", "b": "bf_emma",
                 "e": "ef_dora", "es": "ef_dora", "f": "ff_siwis", "fr": "ff_siwis",
                 "h": "hf_alpha", "hi": "hf_alpha", "i": "if_sara", "it": "if_sara",
-                "j": "jf_alpha", "ja": "jf_alpha", "p": "pf_dora", "pt": "pf_dora",
+                "j": "jf_alpha", "ja": "jf_alpha",
+                "p": "pf_dora", "pt": "pf_dora", "por": "pf_dora",
+                "pt_PT": "pf_dora", "pt-PT": "pf_dora",
+                "pt_BR": "pf_dora", "pt-BR": "pf_dora",
                 "z": "zf_xiaobei", "zh": "zf_xiaobei",
             }
             target_v = voice_map.get(clean_lang) or voice_map.get(norm)

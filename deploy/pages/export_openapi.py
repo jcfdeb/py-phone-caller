@@ -93,6 +93,33 @@ SERVICE_META: list[dict[str, Any]] = [
 ]
 
 
+def _load_dialplan_languages_ast(repo_root: Path) -> tuple[str, ...]:
+    """Safely extract SUPPORTED_DIALPLAN_LANGUAGES via AST without executing module code."""
+    dialplan_path = (
+        repo_root
+        / "src"
+        / "py-phone-caller-utils"
+        / "py_phone_caller_utils"
+        / "dialplan_languages.py"
+    )
+    if not dialplan_path.is_file():
+        return ()
+    tree = ast.parse(dialplan_path.read_text(encoding="utf-8"))
+    for node in tree.body:
+        target_name: str | None = None
+        value_node: ast.AST | None = None
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target_name = node.target.id
+            value_node = node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            target_name = node.targets[0].id
+            value_node = node.value
+        if target_name == "SUPPORTED_DIALPLAN_LANGUAGES" and isinstance(value_node, (ast.Tuple, ast.List)):
+            if all(isinstance(el, ast.Constant) and isinstance(el.value, str) for el in value_node.elts):
+                return tuple(el.value for el in value_node.elts)  # type: ignore[misc]
+    return ()
+
+
 def _load_route_constants(repo_root: Path, constants_rel: str | None) -> dict[str, Any]:
     """Resolve route string constants from settings.toml + service constants.py without importing runtime deps."""
     settings_path = repo_root / "src" / "config" / "settings.toml"
@@ -123,6 +150,7 @@ def _load_route_constants(repo_root: Path, constants_rel: str | None) -> dict[st
         "CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACT": cfg.get("caller_address_book", {}).get("caller_address_book_route_on_call_contact", "on_call"),
         "CALLER_ADDRESS_BOOK_ROUTE_ON_CALL_CONTACTS": cfg.get("caller_address_book", {}).get("caller_address_book_route_on_call_contacts", "contacts_on_call"),
         "CALLER_ADDRESS_BOOK_ROUTE_CHECK_PHONE": cfg.get("caller_address_book", {}).get("caller_address_book_route_check_phone", "contact_check_phone"),
+        "SUPPORTED_DIALPLAN_LANGUAGES": _load_dialplan_languages_ast(repo_root),
     }
 
     if constants_rel and (repo_root / constants_rel).is_file():
@@ -158,6 +186,19 @@ def _eval_ast_expr(node: ast.AST, env: dict[str, Any]) -> Any:
         return [_eval_ast_expr(el, env) for el in node.elts]
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
         return -_eval_ast_expr(node.operand, env)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in {"list", "tuple"}
+        and len(node.args) == 1
+        and not node.keywords
+    ):
+        arg_val = _eval_ast_expr(node.args[0], env)
+        if not isinstance(arg_val, (list, tuple)):
+            raise ValueError(
+                f"Unsupported argument type for {node.func.id}(...) in OpenAPI spec: {type(arg_val).__name__}"
+            )
+        return list(arg_val) if node.func.id == "list" else tuple(arg_val)
     raise ValueError(f"Unsupported AST expression in OpenAPI spec: {ast.dump(node)}")
 
 

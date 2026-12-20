@@ -287,7 +287,7 @@ grep -q '^#include extensions_py_phone_caller.conf' /etc/asterisk/extensions.con
   || echo '#include extensions_py_phone_caller.conf' | sudo tee -a /etc/asterisk/extensions.conf
 ```
 
-Create `/etc/asterisk/extensions_py_phone_caller.conf` (supports **10 dialplan voice prompt languages** via `PPC_DIALPLAN_LANG` + `Set(CHANNEL(language)=${DIALPLAN_LANG})` and both **`basic`** — DTMF `4` ACK — and **`advanced`** — DTMF `4` ACK, `5` Repeat up to `PPC_MAX_REPEATS`, `6` Live Escalation with fallback to `basic_menu` when no backup contact is available):
+Create `/etc/asterisk/extensions_py_phone_caller.conf` (supports **12 dialplan voice prompt languages** via `PPC_DIALPLAN_LANG` + `Set(CHANNEL(language)=${DIALPLAN_LANG})` and both **`basic`** — DTMF `4` ACK — and **`advanced`** — DTMF `4` ACK, `5` Repeat up to `PPC_MAX_REPEATS`, `6` Live Escalation with fallback to `basic_menu` when no backup contact is available):
 
 ```ini
 [py-phone-caller]
@@ -506,9 +506,9 @@ noload => chan_sip.so
 
 ## 5. Audio Prompts, Codec Format & SELinux Policies
 
-### Custom Multi-Language Voice Prompts (6 Prompts × 10 Languages)
+### Custom Multi-Language Voice Prompts (6 Prompts × 12 Languages)
 
-The `[py-phone-caller]` dialplan plays **six static voice prompts** bundled across all **10 supported languages** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`) under [`deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/<lang>/`](../deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/) (and mirrored with `.mp3` pairs in [`assets/generic-audio-for-dialplan/`](../assets/generic-audio-for-dialplan/README.md)), plus standard Asterisk non-speech utility sounds (`beep`, `silence/1`):
+The `[py-phone-caller]` dialplan plays **six static voice prompts** bundled across all **12 supported languages** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR` — **72 `.wav` files** total) under [`deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/<lang>/`](../deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/) (and mirrored with `.mp3` pairs in [`assets/generic-audio-for-dialplan/`](../assets/generic-audio-for-dialplan/README.md)), plus standard Asterisk non-speech utility sounds (`beep`, `silence/1`):
 
 - **`greeting-message.wav`**: Initial call greeting before Stasis alert playback.
 - **`press-4-for-acknowledgement.wav`**: Prompt played in `basic` mode (or fallback after max repeats / no backup).
@@ -531,13 +531,13 @@ The `[py-phone-caller]` dialplan plays **six static voice prompts** bundled acro
   Because Asterisk natively falls back through root to `en`, non-speech utility tones (`beep`, `silence/1`) resolve to English automatically with **no temporary `Set(CHANNEL(language)=en)` switch** and **no symlinks** inside `/usr/share/asterisk/sounds/`.
 - **Directory ownership & package constraints**:
   - Keep package-managed `/usr/share/asterisk/sounds` owned by `root:root` on Debian/Ubuntu/EL `distro`; create each `<sounds_base>/<lang>/` directory owned by `asterisk:asterisk` (`0755`) with `.wav` files at `0644`. (On Tucny RPMs where `asterisk_sounds_dir == /usr/share/asterisk/sounds`, root fallback prompts retain `asterisk:asterisk` compatibility.)
-  - Optional OS Asterisk core sound language packs (`es`, `fr`, `it`, `ru`) are best-effort and only attempted by Ansible for online `asterisk_package_provider: distro` hosts (`allstarlink` and `tucny` pinned package sets remain untouched). Languages without OS core packs (`de`, `zh`, `hi`, `he`, `ar`) still receive all 6 custom `.wav` prompts under `<sounds_base>/<lang>/` and fall back cleanly to English for `beep`/`silence/1`.
+  - Optional OS Asterisk core sound language packs (`es`, `fr`, `it`, `ru`) are best-effort and only attempted by Ansible for online `asterisk_package_provider: distro` hosts (`allstarlink` and `tucny` pinned package sets remain untouched). Languages without OS core packs (`de`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`) still receive all 6 custom `.wav` prompts under `<sounds_base>/<lang>/` and fall back cleanly to English for `beep`/`silence/1`.
 
 Copy all 6 localized prompts per language into your Asterisk sounds directory:
 
 ```bash
 # Native Linux Asterisk (Debian / Ubuntu / Rocky / AlmaLinux):
-for lang in en es it fr de ru zh hi he ar; do
+for lang in en es it fr de ru zh hi he ar pt_PT pt_BR; do
   sudo install -d -o asterisk -g asterisk -m 0755 "/usr/share/asterisk/sounds/${lang}"
   sudo install -o asterisk -g asterisk -m 0644 \
     deploy/ansible/roles/asterisk_py_phone_caller/files/sounds/${lang}/*.wav \
@@ -584,7 +584,7 @@ asterisk_extension = "3216"
 asterisk_caller_id = "Py-Phone-Caller"
 call_flow_mode = "basic"           # "basic" (4=ACK) or "advanced" (4=ACK, 5=Repeat, 6=Escalate)
 call_flow_max_repeats = 3          # Max DTMF 5 alert repeats before falling back to basic ACK menu
-dialplan_language = "en"           # Default dialplan prompt language: en|es|it|fr|de|ru|zh|hi|he|ar (env: DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE)
+dialplan_language = "en"           # Default dialplan prompt language: en|es|it|fr|de|ru|zh|hi|he|ar|pt_PT|pt_BR (env: DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE)
 
 # Choose the channel dialing mode matching your PBX setup:
 #   Mode A — External SIP Trunk ([py-phone-caller] in pjsip_py_phone_caller.conf):
@@ -615,7 +615,7 @@ call_register_port = "8083"
 
 > [!TIP]
 > **Keep `[asterisk_call].dialplan_language` Aligned with Asterisk's Dialplan Default**  
-> For backward compatibility, default `basic` + `en` calls with no per-call override omit the ARI `variables` JSON body (`PPC_DIALPLAN_LANG` is injected whenever the effective language is non-English, `[asterisk_call].dialplan_language` is non-English, or an explicit per-call `dialplan_lang` override is supplied). Keep `[asterisk_call].dialplan_language` aligned with the default in `extensions_py_phone_caller.conf` (`asterisk_dialplan_language` in Ansible — wired automatically by `combined_pbx.yml`). For Docker Compose / systemd env deployments, regenerate `DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE` directly from TOML with `python3 assets/scripts/config/toml_to_dynaconf_env.py --input src/config/settings.toml`.
+> For backward compatibility, default `basic` + `en` calls with no per-call override omit the ARI `variables` JSON body (`PPC_DIALPLAN_LANG` is injected whenever the effective language is non-English, `[asterisk_call].dialplan_language` is non-English, or an explicit per-call `dialplan_lang` override is supplied). Keep `[asterisk_call].dialplan_language` aligned with the default in `extensions_py_phone_caller.conf` (`asterisk_dialplan_language` in Ansible — wired automatically by `combined_pbx.yml`). Note that Ansible's `asterisk_py_phone_caller` preflight requires exact canonical casing (`pt_PT`, `pt_BR`), whereas `py-phone-caller` application APIs and `settings.toml` also accept aliases (`pt` / `por` / `pt-PT` → `pt_PT`; `pt-BR` / `p` → `pt_BR`). For Docker Compose / systemd env deployments, regenerate `DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE` directly from TOML with `python3 assets/scripts/config/toml_to_dynaconf_env.py --input src/config/settings.toml`.
 
 ```toml
 [commons]

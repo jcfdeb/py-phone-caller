@@ -133,7 +133,7 @@ all:
           asterisk_sip_trunk_enabled: false
           asterisk_call_flow_mode: "basic"       # "basic" (4=ACK) or "advanced" (4=ACK, 5=Repeat, 6=Escalate)
           asterisk_call_flow_max_repeats: 3
-          asterisk_dialplan_language: "en"       # Default dialplan language (auto-wired from py_phone_caller_config.asterisk_call.dialplan_language in combined stacks); deploys all 6 .wav prompts × 10 languages into /usr/share/asterisk/sounds/<lang>/
+          asterisk_dialplan_language: "en"       # Default dialplan language (auto-wired from py_phone_caller_config.asterisk_call.dialplan_language in combined stacks; exact canonical pt_PT/pt_BR required by preflight); deploys all 6 .wav prompts × 12 languages (72 WAVs) into /usr/share/asterisk/sounds/<lang>/
           asterisk_install_core_sound_languages: true  # Best-effort OS packs (es/fr/it/ru) on online 'distro' only; skipped in airgapped/allstarlink/tucny
           local_sip: false
           local_iax: false
@@ -155,7 +155,7 @@ all:
             asterisk_call:
               call_flow_mode: "basic"            # Match asterisk_call_flow_mode ("basic" or "advanced")
               call_flow_max_repeats: 3
-              dialplan_language: "en"            # Default dialplan prompt language (en|es|it|fr|de|ru|zh|hi|he|ar); combined_pbx.yml wires this into asterisk_dialplan_language automatically
+              dialplan_language: "en"            # Default dialplan prompt language (en|es|it|fr|de|ru|zh|hi|he|ar|pt_PT|pt_BR); combined_pbx.yml wires this into asterisk_dialplan_language automatically (use exact canonical pt_PT/pt_BR for Ansible preflight)
             database:
               db_host: "127.0.0.1"
             queue:
@@ -188,9 +188,9 @@ all:
 
 > [!NOTE]
 > **Multi-Language Dialplan Sounds & Air-Gap Safety (`asterisk_py_phone_caller`)**
-> - In combined deployments (`stack_deploy_py_phone_caller: true` + `stack_deploy_asterisk: true`), [`deploy/ansible/tasks/combined_pbx.yml`](../ansible/tasks/combined_pbx.yml) automatically forwards `asterisk_call.dialplan_language`, `asterisk_call.call_flow_mode`, and `asterisk_call.call_flow_max_repeats` into the Asterisk role so global defaults stay synchronized.
-> - All **6 custom `.wav` prompts** (including `goodbye-message.wav`) are deployed locally for every enabled language in `asterisk_dialplan_languages` (all 10 codes by default) into `/usr/share/asterisk/sounds/<lang>/` (`asterisk:asterisk`, `0755`), while package-managed `/usr/share/asterisk/sounds` keeps `root:root` ownership on Debian/Ubuntu/EL `distro` (retaining Tucny's root compatibility).
-> - Optional OS Asterisk core sound language packs (`es`, `fr`, `it`, `ru`) are probed from local package caches and installed non-fatally **only** when `asterisk_package_provider == 'distro'`, `asterisk_install_core_sound_languages: true`, and `py_phone_caller_connectivity != 'airgapped'`. Pinned `allstarlink` and `tucny` package transactions are never modified, and languages without OS core packs (`de`, `zh`, `hi`, `he`, `ar`) rely on Asterisk's native `fileexists_core()` fallback (`<lang>` → dialect base → root → `en`) for `beep` and `silence/1`. See [`roles/asterisk_py_phone_caller/README.md`](../ansible/roles/asterisk_py_phone_caller/README.md) and [`assets/generic-audio-for-dialplan/README.md`](../../assets/generic-audio-for-dialplan/README.md).
+> - In combined deployments (`stack_deploy_py_phone_caller: true` + `stack_deploy_asterisk: true`), [`deploy/ansible/tasks/combined_pbx.yml`](../ansible/tasks/combined_pbx.yml) automatically forwards `asterisk_call.dialplan_language`, `asterisk_call.call_flow_mode`, and `asterisk_call.call_flow_max_repeats` into the Asterisk role so global defaults stay synchronized. Note that Ansible preflight requires exact canonical casing (`pt_PT`, `pt_BR`) in `asterisk_dialplan_language` / `asterisk_dialplan_languages`, whereas `py-phone-caller` application APIs accept aliases (`pt`/`por`/`pt-PT` → `pt_PT`, `pt-BR`/`p` → `pt_BR`).
+> - All **6 custom `.wav` prompts** (including `goodbye-message.wav`) are deployed locally for every enabled language in `asterisk_dialplan_languages` (all **12 codes** by default = **72 `.wav` files**) into `/usr/share/asterisk/sounds/<lang>/` (`asterisk:asterisk`, `0755`), while package-managed `/usr/share/asterisk/sounds` keeps `root:root` ownership on Debian/Ubuntu/EL `distro` (retaining Tucny's root compatibility).
+> - Optional OS Asterisk core sound language packs (`es`, `fr`, `it`, `ru`) are probed from local package caches and installed non-fatally **only** when `asterisk_package_provider == 'distro'`, `asterisk_install_core_sound_languages: true`, and `py_phone_caller_connectivity != 'airgapped'`. Pinned `allstarlink` and `tucny` package transactions are never modified, and languages without OS core packs (`de`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`) rely on Asterisk's native `fileexists_core()` fallback (`<lang>` → dialect base → root → `en`) for `beep` and `silence/1`. See [`roles/asterisk_py_phone_caller/README.md`](../ansible/roles/asterisk_py_phone_caller/README.md) and [`assets/generic-audio-for-dialplan/README.md`](../../assets/generic-audio-for-dialplan/README.md).
 
 > [!IMPORTANT]
 > **Using or Building the OpenAlert Release Archive (`openalert_release.source`) & Enterprise Linux 10 Prerequisites**

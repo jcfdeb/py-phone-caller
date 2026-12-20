@@ -37,11 +37,18 @@ RUN mkdir -p /app/pre_trained_models && \
     if [ "$PRELOAD_ALL_MODELS" = "true" ]; then \
       DYNACONF_LOGS__LOG_FORMATTER="%(asctime)s %(message)s" \
       DYNACONF_LOGS__LOG_LEVEL=INFO \
+      DYNACONF_GENERATE_AUDIO__PIPER_VOICES_URL=https://huggingface.co/rhasspy/piper-voices/tree/main \
+      DYNACONF_GENERATE_AUDIO__PRE_TRAINED_MODELS_FOLDER=pre_trained_models \
+      DYNACONF_GENERATE_AUDIO__PIPER_MODELS_FOLDER=piper_tts \
+      PYTHONPATH=/app/src:/app/src/py-phone-caller-utils \
+      /opt/venv/bin/python -m py_phone_caller_utils.py_phone_caller_voices.get_pipper_tts_language_model --multiple pt_PT pt_BR && \
+      DYNACONF_LOGS__LOG_FORMATTER="%(asctime)s %(message)s" \
+      DYNACONF_LOGS__LOG_LEVEL=INFO \
       DYNACONF_GENERATE_AUDIO__FACEBOOK_MMS_LANGUAGE_CODE=spa \
       DYNACONF_GENERATE_AUDIO__FACEBOOK_MMS_MODELS_FOLDER=facebook \
       DYNACONF_GENERATE_AUDIO__PRE_TRAINED_MODELS_FOLDER=pre_trained_models \
       PYTHONPATH=/app/src:/app/src/py-phone-caller-utils \
-      /opt/venv/bin/python -m py_phone_caller_utils.py_phone_caller_voices.get_fb_mms_language_model && \
+      /opt/venv/bin/python -m py_phone_caller_utils.py_phone_caller_voices.get_fb_mms_language_model --multiple spa por && \
       DYNACONF_LOGS__LOG_FORMATTER="%(asctime)s %(message)s" \
       DYNACONF_LOGS__LOG_LEVEL=INFO \
       DYNACONF_GENERATE_AUDIO__PRE_TRAINED_MODELS_FOLDER=pre_trained_models \
