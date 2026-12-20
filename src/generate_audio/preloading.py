@@ -114,7 +114,7 @@ async def _ensure_kokoro_models(base_dir: str, preload_cfg: Dict[str, Any]) -> N
 
 async def _ensure_silero_models(base_dir: str, preload_cfg: Dict[str, Any]) -> None:
     from py_phone_caller_utils.py_phone_caller_voices.get_silero_tts_model import (
-        MODEL_FILENAMES,
+        SILERO_MODELS,
         download_silero_model_async,
     )
     silero_langs = preload_cfg.get("silero_tts", [SILERO_LANG])
@@ -122,7 +122,7 @@ async def _ensure_silero_models(base_dir: str, preload_cfg: Dict[str, Any]) -> N
         silero_langs.append(SILERO_LANG)
 
     for lang in silero_langs:
-        expected_fn = MODEL_FILENAMES.get(lang, f"v3_{lang}.pt")
+        expected_fn = SILERO_MODELS.get(lang, {}).get("filename", f"v3_{lang}.pt")
         model_dir = os.path.join(base_dir, SILERO_MODELS_FOLDER, lang)
         model_path = os.path.join(model_dir, expected_fn)
         direct_path = os.path.join(base_dir, SILERO_MODELS_FOLDER, expected_fn)
@@ -153,9 +153,15 @@ async def ensure_models_present():
     preload_cfg = settings.get("generate_audio", {}).get("preload", {})
 
     current_engine = _get_current_tts_engine()
-    preloader = _PRELOAD_STRATEGIES.get(current_engine)
-    if preloader:
+    engines = [current_engine] + [
+        engine for engine in _PRELOAD_STRATEGIES
+        if engine != current_engine and preload_cfg.get(engine.value)
+    ]
+    for engine in engines:
+        preloader = _PRELOAD_STRATEGIES.get(engine)
+        if preloader is None:
+            continue
         try:
             await preloader(abs_pre_trained_models, preload_cfg)
         except Exception as e:
-            logging.error(f"Failed to ensure models are present: {e}")
+            logging.error(f"Failed to ensure {engine.value} models are present: {e}")

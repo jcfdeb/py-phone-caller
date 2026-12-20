@@ -204,6 +204,8 @@ Polls whether an audio file has finished synthesis and passed RIFF/non-zero vali
 #### `GET /languages`
 Scans local on-disk `pre_trained_models/` directories and returns the active engine, available language options, country flags, and installed offline model weights.
 
+The Diagnostics **Voice Language** dropdown consumes this catalogue through the UI's `/api/languages` proxy. On connected startup, `generate_audio` prepares its default engine and every engine with a non-empty `[generate_audio.preload]` entry. Thus `silero_tts = ["en", "ru"]` also prepares Russian when Piper is the default; missing configured models may increase startup time and disk usage. Russian requires the Silero `silero_tts/ru/v4_ru.pt` model (or an installed Russian model for another supported engine). For an air-gapped deployment, pre-stage the selected models in the verified bundle instead of relying on startup downloads. After the model is available, reopen Diagnostics to refresh the list; changing only the dropdown cannot supply missing voice weights.
+
 #### `GET /audio/{filename}`
 Serves generated 8 kHz mono WAV files directly for Asterisk playback and Web UI audio preview.
 

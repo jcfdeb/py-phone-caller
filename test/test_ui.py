@@ -692,8 +692,12 @@ def test_dark_mode_and_modal_present_in_base(mock_metrics, client):
         assert b"wallboard" in response.data
 
 
+@pytest.mark.parametrize("language, name, flag", [
+    ("it", "Italian", "🇮🇹"),
+    ("ru", "Russian", "🇷🇺"),
+])
 @patch("aiohttp.ClientSession.get")
-def test_api_languages_proxy_endpoint(mock_get, client):
+def test_api_languages_proxy_endpoint(mock_get, client, language, name, flag):
     mock_resp = AsyncMock()
     mock_resp.status = 200
     mock_resp.json = AsyncMock(return_value={
@@ -702,7 +706,7 @@ def test_api_languages_proxy_endpoint(mock_get, client):
         "default_language": "en",
         "languages": [
             {"code": "en", "name": "English", "is_default": True, "flag": "🇬🇧"},
-            {"code": "it", "name": "Italian", "is_default": False, "flag": "🇮🇹"},
+            {"code": language, "name": name, "is_default": False, "flag": flag},
         ]
     })
     mock_context = AsyncMock()
@@ -721,7 +725,9 @@ def test_api_languages_proxy_endpoint(mock_get, client):
         data = res.get_json()
         assert data["status"] == "success"
         assert len(data["languages"]) == 2
-        assert data["languages"][1]["code"] == "it"
+        assert data["languages"][1] == {
+            "code": language, "name": name, "is_default": False, "flag": flag
+        }
 
 
 @patch("aiohttp.ClientSession.post")
