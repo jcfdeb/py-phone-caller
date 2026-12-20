@@ -20,6 +20,8 @@
     path: "{{ asterisk_sounds_base_dir }}"
     state: directory
   when: asterisk_sounds_base_dir != asterisk_sounds_dir
+  tags:
+    - asterisk_sounds
 
 - name: Create custom sounds directory
   ansible.builtin.file:
@@ -28,6 +30,8 @@
     owner: "{{ asterisk_user }}"
     group: "{{ asterisk_group }}"
     mode: "0755"
+  tags:
+    - asterisk_sounds
 
 - name: Create root-owned core sounds download cache (RedHat)
   ansible.builtin.file:
@@ -76,6 +80,8 @@
     group: "{{ asterisk_group }}"
     mode: "0755"
   loop: "{{ asterisk_dialplan_languages | unique }}"
+  tags:
+    - asterisk_sounds
 
 - name: Check for missing localized custom audio files on controller
   ansible.builtin.set_fact:
@@ -89,11 +95,15 @@
         {%- endfor -%}
       {%- endfor -%}
       {{ missing }}
+  tags:
+    - asterisk_sounds
 
 - name: Warn if localized audio files are missing
   ansible.builtin.debug:
     msg: "WARNING: Missing localized audio files under {{ role_path }}/files/sounds/: {{ _asterisk_missing_localized_audio | join(', ') }}"
   when: (_asterisk_missing_localized_audio | default([])) | length > 0
+  tags:
+    - asterisk_sounds
 
 - name: Deploy localized custom .wav files per language
   ansible.builtin.copy:
@@ -105,6 +115,8 @@
     directory_mode: "0755"
   loop: "{{ asterisk_dialplan_languages | unique }}"
   when: (role_path ~ '/files/sounds/' ~ item) is directory
+  tags:
+    - asterisk_sounds
 
 - name: Deploy default-language fallback custom .wav files to sounds root
   ansible.builtin.copy:
@@ -115,6 +127,8 @@
     mode: "0644"
   loop: "{{ custom_audio_files }}"
   when: (role_path ~ '/files/sounds/' ~ asterisk_dialplan_language ~ '/' ~ item) is file
+  tags:
+    - asterisk_sounds
 
 # --- 2b. Resolve Ready-to-Use Local SIP Extension 1000 Password ---
 - name: Check existing PJSIP partial configuration for local extension 1000
@@ -176,13 +190,16 @@
     group: "{{ asterisk_group }}"
     mode: "0640"
   loop:
-    - { src: "extensions.conf.j2", dest: "extensions_py_phone_caller.conf" }
-    - { src: "pjsip.conf.j2", dest: "pjsip_py_phone_caller.conf" }
-    - { src: "ari.conf.j2", dest: "ari_py_phone_caller.conf" }
-    - { src: "iax.conf.j2", dest: "iax_py_phone_caller.conf" }
+    - { name: "extensions", src: "extensions.conf.j2", dest: "extensions_py_phone_caller.conf" }
+    - { name: "pjsip", src: "pjsip.conf.j2", dest: "pjsip_py_phone_caller.conf" }
+    - { name: "ari", src: "ari.conf.j2", dest: "ari_py_phone_caller.conf" }
+    - { name: "iax", src: "iax.conf.j2", dest: "iax_py_phone_caller.conf" }
+  when: item.name in (asterisk_managed_partials | default(['extensions', 'pjsip', 'ari', 'iax']))
   no_log: true
   diff: false
   notify: reload asterisk
+  tags:
+    - asterisk_dialplan
 
 # --- 4. Inject Includes (Non-Destructive) ---
 - name: Inject Includes into main configuration files

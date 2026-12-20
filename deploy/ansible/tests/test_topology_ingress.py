@@ -98,6 +98,97 @@ class TopologyIngressTests(unittest.TestCase):
         settings = next(task for task in credentials if task['name'] == 'Ensure target credential directory exists')['ansible.builtin.file']
         self.assertEqual(policies, [{key: settings[key] for key in ('owner', 'group', 'mode')}])
 
+    def test_credentials_env_guard_preserves_existing_apisix_token_on_targeted_updates(self):
+        credentials = entries("deploy_py-phone-caller", "credentials.yml")
+        names = [task["name"] for task in credentials]
+        dir_idx = names.index("Ensure target credential directory exists")
+        stat_idx = names.index("Check whether server emergency credentials file already exists")
+        deploy_idx = names.index("Deploy server emergency credentials file")
+        self.assertLess(dir_idx, stat_idx)
+        self.assertLess(stat_idx, deploy_idx)
+
+        stat_task = credentials[stat_idx]
+        self.assertEqual(
+            stat_task["ansible.builtin.stat"],
+            {"path": "{{ py_phone_caller_server_credentials_path }}", "get_checksum": False},
+        )
+        self.assertEqual(stat_task["register"], "_ppc_server_credentials_stat")
+        self.assertIs(stat_task["become"], True)
+
+        deploy_task = credentials[deploy_idx]
+        self.assertIs(deploy_task["no_log"], True)
+        self.assertIs(deploy_task["diff"], False)
+        self.assertEqual(deploy_task["ansible.builtin.template"]["mode"], "0600")
+
+        for manage_gateway, token, exists, expected in (
+            (True, "", True, False),
+            (True, None, True, False),
+            (True, "", False, True),
+            (True, "SYNTHETIC_APISIX_TOKEN_1234567890", True, True),
+            (False, "", True, True),
+            (False, "", False, True),
+        ):
+            with self.subTest(manage_gateway=manage_gateway, token=bool(token), exists=exists):
+                values = {
+                    "py_phone_caller_manage_gateway": manage_gateway,
+                    "py_phone_caller_apisix_admin_token": token,
+                    "_ppc_server_credentials_stat": {"stat": {"exists": exists}},
+                }
+                self.assertEqual(selected(deploy_task, values), expected)
+
+        with tempfile.TemporaryDirectory(prefix=".cred-guard-", dir=ANSIBLE / "tests") as directory:
+            cred_file = Path(directory) / "credentials.env"
+            local_stat = {k: v for k, v in stat_task.items() if k != "become"}
+            local_deploy = {k: v for k, v in deploy_task.items() if k != "become"}
+            local_deploy["ansible.builtin.template"] = {
+                k: v for k, v in local_deploy["ansible.builtin.template"].items()
+                if k not in ("owner", "group")
+            } | {"src": str(ROLES / "deploy_py-phone-caller/templates/credentials.env.j2")}
+
+            base_vars = load(ROLES / "deploy_py-phone-caller/defaults/main.yml") | {
+                "py_phone_caller_server_credentials_path": str(cred_file),
+                "py_phone_caller_manage_gateway": True,
+                "py_phone_caller_apisix_admin_token": "",
+                "_ppc_effective_public_url": "https://edge.example.invalid",
+                "_ppc_keycloak_admin_password": "SYNTHETIC-kc-admin",
+                "_ppc_keycloak_db_password": "SYNTHETIC-kc-db",
+                "_ppc_keycloak_user_admin_password": "SYNTHETIC-user-admin",
+                "_ppc_keycloak_user_operator_password": "SYNTHETIC-user-op",
+                "_ppc_keycloak_user_viewer_password": "SYNTHETIC-user-view",
+                "_ppc_keycloak_m2m_client_secret": "SYNTHETIC-m2m",
+                "_ppc_apisix_dashboard_password": "SYNTHETIC-dash",
+                "py_phone_caller_final_config": {
+                    "database": {"db_name": "ppc", "db_user": "ppc", "db_password": "SYNTHETIC-db-pass"},
+                },
+            }
+
+            # 1. Fresh install (file absent) still renders credentials.env even with empty token.
+            fresh = self.run_assertions([local_stat, local_deploy], base_vars)
+            self.assertEqual(fresh.returncode, 0, fresh.stdout + fresh.stderr)
+            self.assertRegex(fresh.stdout, r"changed=1\s")
+            self.assertTrue(cred_file.is_file())
+            self.assertEqual(cred_file.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("SYNTHETIC-", fresh.stdout + fresh.stderr)
+
+            # 2. Existing enterprise credentials.env is preserved when APISIX token is empty.
+            sentinel = "APISIX_ADMIN_TOKEN=SYNTHETIC_EXISTING_TOKEN_KEEP\n"
+            cred_file.write_text(sentinel)
+            preserved = self.run_assertions([local_stat, local_deploy], base_vars)
+            self.assertEqual(preserved.returncode, 0, preserved.stdout + preserved.stderr)
+            self.assertRegex(preserved.stdout, r"changed=0\s")
+            self.assertEqual(cred_file.read_text(), sentinel)
+            self.assertNotIn("SYNTHETIC", preserved.stdout + preserved.stderr)
+
+            # 3. Supplying a non-empty APISIX admin token still updates the file cleanly.
+            updated = self.run_assertions(
+                [local_stat, local_deploy],
+                base_vars | {"py_phone_caller_apisix_admin_token": "SYNTHETIC_NEW_TOKEN_1234567890ab"},
+            )
+            self.assertEqual(updated.returncode, 0, updated.stdout + updated.stderr)
+            self.assertRegex(updated.stdout, r"changed=1\s")
+            self.assertIn("APISIX_ADMIN_TOKEN=SYNTHETIC_NEW_TOKEN_1234567890ab", cred_file.read_text())
+            self.assertNotIn("SYNTHETIC", updated.stdout + updated.stderr)
+
     def test_gateway_owned_mapped_loopback_is_not_a_foreign_listener(self):
         tasks = yaml.safe_load((ROLES / 'gateway/tasks/preflight.yml').read_text())
         guard = next(task for task in tasks if task['name'] == 'Refuse foreign gateway listener ownership')

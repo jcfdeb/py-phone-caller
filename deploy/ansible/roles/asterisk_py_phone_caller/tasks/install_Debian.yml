@@ -36,6 +36,8 @@
     - asterisk_package_provider == 'distro'
     - asterisk_install_core_sound_languages | bool
     - py_phone_caller_connectivity | default('online') != 'airgapped'
+  tags:
+    - asterisk_sounds
 
 - name: Probe available Debian core sound language package candidates locally
   ansible.builtin.command:
@@ -52,6 +54,8 @@
     - asterisk_install_core_sound_languages | bool
     - py_phone_caller_connectivity | default('online') != 'airgapped'
     - (_asterisk_candidate_sound_packages | default([])) | length > 0
+  tags:
+    - asterisk_sounds
 
 - name: Select installable Debian core sound language packages
   ansible.builtin.set_fact:
@@ -60,7 +64,7 @@
         (_asterisk_debian_sound_candidates.results | default([]))
         | selectattr('rc', 'defined')
         | selectattr('rc', 'equalto', 0)
-        | selectattr('stdout', 'search', '(?m)^\\s*Candidate: (?!\\(none\\))\\S+')
+        | selectattr('stdout', 'search', '(?m)^\s*Candidate: (?!\(none\))\S+')
         | map(attribute='item')
         | list
       }}
@@ -69,6 +73,8 @@
     - asterisk_install_core_sound_languages | bool
     - py_phone_caller_connectivity | default('online') != 'airgapped'
     - (_asterisk_candidate_sound_packages | default([])) | length > 0
+  tags:
+    - asterisk_sounds
 
 - name: Install available Debian core sound language packages on a best-effort basis
   when:
@@ -76,6 +82,8 @@
     - asterisk_install_core_sound_languages | bool
     - py_phone_caller_connectivity | default('online') != 'airgapped'
     - (_asterisk_available_sound_packages | default([])) | length > 0
+  tags:
+    - asterisk_sounds
   block:
     - name: Install cached Debian core sound language packages
       ansible.builtin.apt:

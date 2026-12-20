@@ -1,6 +1,7 @@
 """Offline PBX role contracts; never load a live inventory or contact a PBX."""
 
 import configparser
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,8 +10,15 @@ import tempfile
 import tomllib
 import unittest
 
+from ansible.parsing.dataloader import DataLoader
 from ansible.plugins.filter.core import regex_escape
 from ansible.plugins.test.core import search
+from ansible.template import Templar
+try:
+    from ansible.template import trust_as_template
+except ImportError:  # pragma: no cover - older ansible-core without data tagging
+    def trust_as_template(value):
+        return value
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 import yaml
 
@@ -510,6 +518,83 @@ class PbxRoleTests(unittest.TestCase):
         self.assertIs(redhat_dnf["ansible.builtin.dnf"]["update_cache"], False)
         self.assertLessEqual(redhat_dnf["timeout"], 120)
 
+        debian_select = next(
+            t for t in debian_optional
+            if t["name"] == "Select installable Debian core sound language packages"
+        )
+        debian_expr = debian_select["ansible.builtin.set_fact"]["_asterisk_available_sound_packages"]
+        debian_templar = Templar(
+            loader=DataLoader(),
+            variables={
+                "_asterisk_debian_sound_candidates": {
+                    "results": [
+                        {
+                            "item": "asterisk-core-sounds-es",
+                            "rc": 0,
+                            "stdout": (
+                                "asterisk-core-sounds-es:\n"
+                                "  Installed: (none)\n"
+                                "  Candidate: 1.6.1-1build1\n"
+                                "  Version table:\n"
+                            ),
+                        },
+                        {
+                            "item": "asterisk-core-sounds-xx",
+                            "rc": 0,
+                            "stdout": (
+                                "asterisk-core-sounds-xx:\n"
+                                "  Installed: (none)\n"
+                                "  Candidate: (none)\n"
+                            ),
+                        },
+                        {
+                            "item": "asterisk-core-sounds-err",
+                            "rc": 100,
+                            "stdout": "N: Unable to locate package\n",
+                        },
+                    ]
+                }
+            },
+        )
+        self.assertEqual(
+            debian_templar.template(trust_as_template(debian_expr)),
+            ["asterisk-core-sounds-es"],
+        )
+
+        redhat_select = next(
+            t for t in redhat_optional
+            if t["name"] == "Select installable RedHat core sound language packages"
+        )
+        redhat_expr = redhat_select["ansible.builtin.set_fact"]["_asterisk_available_sound_packages"]
+        redhat_templar = Templar(
+            loader=DataLoader(),
+            variables={
+                "_asterisk_redhat_sound_candidates": {
+                    "results": [
+                        {
+                            "item": "asterisk-sounds-core-es-gsm",
+                            "rc": 0,
+                            "stdout": "asterisk-sounds-core-es-gsm\n",
+                        },
+                        {
+                            "item": "asterisk-sounds-core-xx-gsm",
+                            "rc": 0,
+                            "stdout": "  \n",
+                        },
+                        {
+                            "item": "asterisk-sounds-core-err-gsm",
+                            "rc": 1,
+                            "stdout": "asterisk-sounds-core-err-gsm\n",
+                        },
+                    ]
+                }
+            },
+        )
+        self.assertEqual(
+            redhat_templar.template(trust_as_template(redhat_expr)),
+            ["asterisk-sounds-core-es-gsm"],
+        )
+
     def test_deployment_configs_include_dialplan_language_and_env(self):
         repo_root = ANSIBLE.parent.parent
 
@@ -555,6 +640,80 @@ class PbxRoleTests(unittest.TestCase):
         self.assertIn('DYNACONF_ASTERISK_CALL__DIALPLAN_LANGUAGE="en"', gen_result.stdout)
         self.assertIn('DYNACONF_ASTERISK_CALL__CALL_FLOW_MODE="basic"', gen_result.stdout)
         self.assertIn("DYNACONF_ASTERISK_CALL__CALL_FLOW_MAX_REPEATS=3", gen_result.stdout)
+
+    def test_selective_partials_and_tags_protect_sip_ari_iax(self):
+        self.assertEqual(
+            self.defaults["asterisk_managed_partials"],
+            ["extensions", "pjsip", "ari", "iax"],
+        )
+
+        # main.yml must route selective tags without apply-leaking them onto untagged tasks.
+        main = tasks("main.yml")
+        by_name = {t["name"]: t for t in main}
+        self.assertEqual(by_name["Load OS-specific variables for {{ ansible_facts['os_family'] }}"]["tags"], ["always"])
+        self.assertEqual(by_name["Validate PBX inputs before changing the host"]["ansible.builtin.include_tasks"], "preflight.yml")
+        self.assertEqual(set(by_name["Validate PBX inputs before changing the host"]["tags"]), {"asterisk_sounds", "asterisk_dialplan"})
+        self.assertEqual(by_name["Install Asterisk for {{ ansible_facts['os_family'] }}"]["tags"], ["asterisk_sounds"])
+        self.assertEqual(set(by_name["Configure Asterisk and Deploy Audio"]["tags"]), {"asterisk_sounds", "asterisk_dialplan"})
+        self.assertEqual(by_name["Apply pending Asterisk configuration reloads immediately"]["tags"], ["asterisk_dialplan"])
+        for name in (
+            "Check RPM provider ownership before legacy sound preflight",
+            "Ensure Asterisk group exists",
+            "Ensure Asterisk user exists",
+        ):
+            self.assertNotIn("tags", by_name[name], name)
+
+        # install_Debian.yml and install_RedHat.yml: only the 4 best-effort core sound tasks carry asterisk_sounds.
+        for filename, split in (("install_Debian.yml", 4), ("install_RedHat.yml", 7)):
+            file_tasks = tasks(filename)
+            for task in file_tasks[:split]:
+                self.assertNotIn("tags", task, f"{filename}: {task['name']}")
+            for task in file_tasks[split:]:
+                self.assertIn("asterisk_sounds", task.get("tags", []), f"{filename}: {task['name']}")
+                self.assertNotIn("asterisk_dialplan", task.get("tags", []), f"{filename}: {task['name']}")
+
+        # configure.yml: sound tasks carry asterisk_sounds; only partial template carries asterisk_dialplan.
+        configure_tasks = tasks("configure.yml")
+        expected_sound_tasks = {
+            "Ensure Asterisk base sounds directory exists",
+            "Create custom sounds directory",
+            "Create localized custom sounds directories for enabled dialplan languages",
+            "Check for missing localized custom audio files on controller",
+            "Warn if localized audio files are missing",
+            "Deploy localized custom .wav files per language",
+            "Deploy default-language fallback custom .wav files to sounds root",
+        }
+        tagged_sounds = set()
+        tagged_dialplan = set()
+        for task in configure_tasks:
+            task_tags = set(task.get("tags", []))
+            if "asterisk_sounds" in task_tags:
+                tagged_sounds.add(task["name"])
+                self.assertNotIn("notify", task, task["name"])
+            if "asterisk_dialplan" in task_tags:
+                tagged_dialplan.add(task["name"])
+        self.assertEqual(tagged_sounds, expected_sound_tasks)
+        self.assertEqual(tagged_dialplan, {"Deploy Py-Phone-Caller partial configurations"})
+
+        partial_task = next(t for t in configure_tasks if t["name"] == "Deploy Py-Phone-Caller partial configurations")
+        self.assertEqual(
+            [item["name"] for item in partial_task["loop"]],
+            ["extensions", "pjsip", "ari", "iax"],
+        )
+        self.assertIn("asterisk_managed_partials", partial_task["when"])
+        self.assertEqual(partial_task["notify"], "reload asterisk")
+        self.assertIs(partial_task["no_log"], True)
+        self.assertIs(partial_task["diff"], False)
+
+        # site.yml: standalone PBX tasks allow asterisk_sounds/asterisk_dialplan traversal without apply-leaking into role.
+        site_tasks = load_yaml(ANSIBLE / "site.yml")[0]["tasks"]
+        aliases_task = next(t for t in site_tasks if t["name"] == "Apply compatible PBX aliases only for selected PBX")
+        pbx_role_task = next(t for t in site_tasks if t["name"] == "Deploy standalone PBX using its own inventory variables")
+        for tag in ("asterisk", "asterisk_sounds", "asterisk_dialplan"):
+            self.assertIn(tag, aliases_task["tags"])
+            self.assertIn(tag, aliases_task["ansible.builtin.include_tasks"]["apply"]["tags"])
+            self.assertIn(tag, pbx_role_task["tags"])
+        self.assertNotIn("apply", pbx_role_task["ansible.builtin.include_role"])
 
 
 class PbxDisposableAssertionTests(unittest.TestCase):
@@ -1303,6 +1462,174 @@ class PbxOfflineAnsibleTests(unittest.TestCase):
         self.assertRegex(output, r"changed=0\s")
         self.assertRegex(output, r"failed=0\s")
         self.assertIn("continuing with bundled localized custom prompts", output)
+
+    def test_selective_tags_and_managed_partials_update_only_dialplan_and_sounds(self):
+        defaults = load_yaml(ROLE / "defaults/main.yml")
+        conf_dir = self.root / "asterisk-conf"
+        conf_dir.mkdir()
+        sentinels = {
+            "extensions_py_phone_caller.conf": "; old v1.1.0 dialplan without PPC_DIALPLAN_LANG\n",
+            "pjsip_py_phone_caller.conf": "[custom-trunk]\npassword=SYNTHETIC_LIVE_TRUNK_SECRET\n",
+            "ari_py_phone_caller.conf": "[py-phone-caller]\npassword=SYNTHETIC_LIVE_ARI_SECRET\n",
+            "iax_py_phone_caller.conf": "; custom live IAX config\n",
+            "extensions.conf": "[general]\n#include extensions_py_phone_caller.conf\n",
+            "pjsip.conf": "[general]\n#include pjsip_py_phone_caller.conf\n",
+            "ari.conf": "[general]\n#include ari_py_phone_caller.conf\n",
+            "iax.conf": "[general]\n#include iax_py_phone_caller.conf\n",
+            "modules.conf": "[modules]\nautoload=yes\n",
+            "http.conf": "[general]\nenabled=yes\nbindaddr=127.0.0.1\nbindport=8088\n",
+        }
+        for filename, content in sentinels.items():
+            (conf_dir / filename).write_text(content)
+
+        # Mirror Ubuntu 26.04 symlinked /usr/share/asterisk/sounds/en -> en_US_f_Allison.
+        sounds_base = self.root / "sounds"
+        sounds_base.mkdir()
+        (sounds_base / "en_US_f_Allison").mkdir()
+        (sounds_base / "en").symlink_to("en_US_f_Allison")
+
+        # Exercise real configure.yml (without service handlers) under --tags asterisk_sounds,asterisk_dialplan
+        # with asterisk_managed_partials=["extensions"].
+        configure_tasks = []
+        for task in tasks("configure.yml"):
+            cleaned = {k: v for k, v in task.items() if k != "notify"}
+            if "ansible.builtin.template" in cleaned:
+                cleaned["ansible.builtin.template"] = dict(cleaned["ansible.builtin.template"])
+                cleaned["ansible.builtin.template"]["src"] = str(ROLE / "templates") + "/{{ item.src }}"
+            if "ansible.builtin.copy" in cleaned:
+                cleaned["ansible.builtin.copy"] = dict(cleaned["ansible.builtin.copy"])
+                cleaned["ansible.builtin.copy"]["src"] = str(ROLE / "files") + "/" + cleaned["ansible.builtin.copy"]["src"]
+            configure_tasks.append(cleaned)
+
+        playbook = self.root / "selective-dialplan-sounds.yml"
+        playbook.write_text(yaml.safe_dump([{
+            "name": "Selective sounds and extensions-only dialplan update",
+            "hosts": "all",
+            "gather_facts": False,
+            "vars": defaults | {
+                "role_path": str(ROLE),
+                "ansible_facts": {"os_family": "Debian"},
+                "asterisk_conf_dir": str(conf_dir),
+                "asterisk_sounds_base_dir": str(sounds_base),
+                "asterisk_sounds_dir": str(sounds_base / "en"),
+                "asterisk_dialplan_languages": ["en", "pt_BR"],
+                "asterisk_managed_partials": ["extensions"],
+                "asterisk_user": str(os.getuid()),
+                "asterisk_group": str(os.getgid()),
+            },
+            "tasks": [
+                {"ansible.builtin.include_tasks": str(ROLE / "tasks/preflight.yml"),
+                 "tags": ["asterisk_sounds", "asterisk_dialplan"]},
+                *configure_tasks,
+            ],
+        }]))
+
+        for rerun in (False, True):
+            result = self.run_playbook(playbook, "--tags", "asterisk_sounds,asterisk_dialplan")
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            if rerun:
+                self.assertRegex(output, r"changed=0\s")
+            for forbidden_task in (
+                "Ensure Asterisk data directories exist",
+                "Inject Includes into main configuration files",
+                "Disable deprecated chan_sip",
+                "Configure HTTP Server settings",
+                "Ensure ARI general configuration is enabled",
+                "Ensure Asterisk service is started and enabled",
+            ):
+                self.assertNotIn(forbidden_task, output)
+            for secret in ("SYNTHETIC_LIVE_TRUNK_SECRET", "SYNTHETIC_LIVE_ARI_SECRET"):
+                self.assertNotIn(secret, output)
+                self.assertNotIn(secret, (self.root / "ansible.log").read_text())
+
+        # extensions_py_phone_caller.conf must be updated with multi-language dialplan.
+        updated_ext = (conf_dir / "extensions_py_phone_caller.conf").read_text()
+        self.assertIn("PPC_DIALPLAN_LANG", updated_ext)
+        self.assertIn("Set(CHANNEL(language)=${DIALPLAN_LANG})", updated_ext)
+        self.assertIn("Playback(goodbye-message)", updated_ext)
+        self.assertNotIn("vm-goodbye", updated_ext)
+
+        # SIP/ARI/IAX partials and all main configs must remain byte-for-byte untouched.
+        for filename, original in sentinels.items():
+            if filename == "extensions_py_phone_caller.conf":
+                continue
+            self.assertEqual((conf_dir / filename).read_text(), original, f"{filename} was unexpectedly modified")
+
+        # Localized .wav files must be deployed into both symlinked (en) and real dirs (pt_BR).
+        self.assertTrue((sounds_base / "en").is_symlink())
+        for lang in ("en", "pt_BR"):
+            for wav in defaults["custom_audio_files"]:
+                deployed = sounds_base / lang / wav
+                self.assertTrue(deployed.is_file(), f"Missing {deployed}")
+                self.assertGreater(deployed.stat().st_size, 44)
+        for wav in defaults["custom_audio_files"]:
+            self.assertTrue((sounds_base / wav).is_file())
+
+        # Invalid asterisk_managed_partials must fail in preflight with changed=0.
+        for bad_partials in ("extensions", ["extensions", "unknown_partial"]):
+            with self.subTest(bad_partials=bad_partials):
+                bad_result = self.run_playbook(
+                    playbook,
+                    "--check",
+                    "--tags", "asterisk_dialplan",
+                    "-e", json.dumps({"asterisk_managed_partials": bad_partials}),
+                )
+                bad_output = bad_result.stdout + bad_result.stderr
+                self.assertNotEqual(bad_result.returncode, 0, bad_output)
+                self.assertRegex(bad_output, r"changed=0\s")
+
+        # Also validate verbatim site.yml selective tag traversal in --check mode with synthetic Ubuntu 26.04 facts.
+        (self.root / "tasks").symlink_to(ANSIBLE / "tasks")
+        site_play = load_yaml(ANSIBLE / "site.yml")[0]
+        site_play["gather_facts"] = False
+        site_offline = self.root / "site-offline.yml"
+        site_offline.write_text(yaml.safe_dump([site_play]))
+        site_vars = {
+            "ansible_become": False,
+            "ansible_facts": {
+                "os_family": "Debian",
+                "distribution": "Ubuntu",
+                "distribution_version": "26.04",
+                "distribution_major_version": "26",
+                "architecture": "x86_64",
+                "service_mgr": "systemd",
+            },
+            "stack_hosts": "all",
+            "stack_deploy_asterisk": True,
+            "stack_deploy_py_phone_caller": False,
+            "stack_deploy_openalert": False,
+            "stack_legacy_platform": True,
+            "asterisk_install_core_sound_languages": False,
+            "asterisk_conf_dir": str(conf_dir),
+            "asterisk_sounds_base_dir": str(sounds_base),
+            "asterisk_sounds_dir": str(sounds_base / "en"),
+            "asterisk_user": str(os.getuid()),
+            "asterisk_group": str(os.getgid()),
+            "asterisk_managed_partials": ["extensions"],
+            "asterisk_dialplan_languages": ["en", "pt_PT", "pt_BR"],
+        }
+        site_result = self.run_playbook(
+            site_offline,
+            "--check",
+            "--tags", "asterisk_sounds,asterisk_dialplan",
+            "-e", json.dumps(site_vars),
+        )
+        site_output = site_result.stdout + site_result.stderr
+        self.assertEqual(site_result.returncode, 0, site_output)
+        self.assertIn("Deploy Py-Phone-Caller partial configurations", site_output)
+        self.assertIn("Deploy localized custom .wav files per language", site_output)
+        for forbidden in (
+            "Install System Dependencies and Asterisk",
+            "Ensure Asterisk group exists",
+            "Ensure Asterisk user exists",
+            "Inject Includes into main configuration files",
+            "Configure HTTP Server settings",
+            "Ensure ARI general configuration is enabled",
+            "Ensure Asterisk service is started and enabled",
+            "restart asterisk",
+        ):
+            self.assertNotIn(forbidden, site_output)
 
 
 if __name__ == "__main__":

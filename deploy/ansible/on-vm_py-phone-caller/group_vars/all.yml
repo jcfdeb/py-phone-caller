@@ -27,6 +27,10 @@ py_phone_caller_config_overrides:
   queue:
     queue_host: "127.0.0.1"
     queue_url: "redis://127.0.0.1:6379/7"
+  caller_sms:
+    # Omit role-default key absent from live openalert settings.toml
+    # (caller_sms/constants.py already defaults it to True at runtime).
+    sms_sip_message_enabled: null
   generate_audio:
     tts_engine: "piper_tts"
     facebook_mms_language_code: "eng"

@@ -52,6 +52,11 @@ asterisk_dialplan_languages:
   - pt_PT
   - pt_BR
 asterisk_install_core_sound_languages: true
+asterisk_managed_partials:
+  - extensions
+  - pjsip
+  - ari
+  - iax
 
 # --- Custom Audio ---
 # Base Asterisk sounds root; localized prompts deploy under

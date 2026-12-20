@@ -19,8 +19,18 @@
       when: stack_deploy_openalert
 
     - name: Apply compatible PBX aliases only for selected PBX
-      ansible.builtin.include_tasks: tasks/pbx_aliases.yml
+      ansible.builtin.include_tasks:
+        file: tasks/pbx_aliases.yml
+        apply:
+          tags:
+            - asterisk
+            - asterisk_sounds
+            - asterisk_dialplan
       when: stack_deploy_asterisk
+      tags:
+        - asterisk
+        - asterisk_sounds
+        - asterisk_dialplan
 
     - name: Deploy standalone PBX using its own inventory variables
       ansible.builtin.include_role:
@@ -28,6 +38,10 @@
       when:
         - stack_deploy_asterisk
         - not stack_deploy_py_phone_caller
+      tags:
+        - asterisk
+        - asterisk_sounds
+        - asterisk_dialplan
 
     - name: Deploy PBX wired to the selected Python application
       ansible.builtin.include_tasks: tasks/combined_pbx.yml

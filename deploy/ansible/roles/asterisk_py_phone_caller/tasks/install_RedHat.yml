@@ -67,6 +67,8 @@
     - asterisk_package_provider == 'distro'
     - asterisk_install_core_sound_languages | bool
     - py_phone_caller_connectivity | default('online') != 'airgapped'
+  tags:
+    - asterisk_sounds
 
 - name: Probe locally cached RedHat core sound language packages without network I/O
   ansible.builtin.command:
@@ -83,6 +85,8 @@
     - py_phone_caller_connectivity | default('online') != 'airgapped'
     - (_asterisk_candidate_sound_packages | default([])) | length > 0
     - not ansible_check_mode
+  tags:
+    - asterisk_sounds
 
 - name: Select installable RedHat core sound language packages
   ansible.builtin.set_fact:
@@ -91,7 +95,7 @@
         (_asterisk_redhat_sound_candidates.results | default([]))
         | selectattr('rc', 'defined')
         | selectattr('rc', 'equalto', 0)
-        | selectattr('stdout', 'search', '\\S')
+        | selectattr('stdout', 'search', '\S')
         | map(attribute='item')
         | list
       }}
@@ -101,6 +105,8 @@
     - py_phone_caller_connectivity | default('online') != 'airgapped'
     - (_asterisk_candidate_sound_packages | default([])) | length > 0
     - not ansible_check_mode
+  tags:
+    - asterisk_sounds
 
 - name: Install available RedHat core sound language packages on a best-effort basis
   when:
@@ -109,6 +115,8 @@
     - py_phone_caller_connectivity | default('online') != 'airgapped'
     - (_asterisk_available_sound_packages | default([])) | length > 0
     - not ansible_check_mode
+  tags:
+    - asterisk_sounds
   block:
     - name: Install cached RedHat core sound language packages
       ansible.builtin.dnf:

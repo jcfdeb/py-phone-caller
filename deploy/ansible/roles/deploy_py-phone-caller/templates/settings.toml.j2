@@ -6,6 +6,7 @@
 
     Dotted secret paths are checked recursively, including OAuth subtables.
     JSON quoting handles scalar strings, numbers, booleans and arrays.
+    Scalars explicitly overridden to null (None) are omitted from TOML output.
 #}
 # Managed by Ansible (role: deploy_py-phone-caller). Local edits are lost on
 # the next run. Change src/config/{{ '{settings,.secrets}' }}.toml, regenerate the
@@ -21,7 +22,7 @@
 {% set _ = subtables.append((key, value)) %}
 {% elif value is sequence and value is not string and value | length > 0 and value[0] is mapping %}
 {% set _ = tablearrays.append((key, value)) %}
-{% elif is_secret == _ppc_render_secrets %}
+{% elif value is not none and is_secret == _ppc_render_secrets %}
 {% set _ = scalars.append((key, value)) %}
 {% endif %}
 {% endfor %}

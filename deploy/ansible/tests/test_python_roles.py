@@ -613,6 +613,117 @@ class PythonRoleTests(unittest.TestCase):
             self.assertNotIn("SYNTHETIC", (base / "settings.toml").read_text())
             self.assertEqual((base / ".secrets.toml").stat().st_mode & 0o777, 0o600)
 
+    def test_null_override_omits_scalar_without_changing_default_render(self):
+        # Default rendering retains sms_sip_message_enabled and all non-None falsy scalars.
+        default_public = self.render_config(self.config, False)
+        default_private = self.render_config(self.config, True)
+        self.assertIs(default_public["caller_sms"]["sms_sip_message_enabled"], True)
+        self.assertIs(default_public["caller_sms"]["sms_saas_fallback"], False)
+        self.assertEqual(default_public["caller_sms"]["modems"], [])
+        self.assertEqual(default_private["auth"]["oauth2"]["client_secret"], "")
+
+        # Overriding a scalar to None omits only that key and keeps valid TOML and siblings intact.
+        overridden = copy.deepcopy(self.config)
+        overridden["caller_sms"]["sms_sip_message_enabled"] = None
+        overridden_public = self.render_config(overridden, False)
+        overridden_private = self.render_config(overridden, True)
+        self.assertNotIn("sms_sip_message_enabled", overridden_public["caller_sms"])
+        expected_without_key = copy.deepcopy(default_public)
+        del expected_without_key["caller_sms"]["sms_sip_message_enabled"]
+        self.assertEqual(overridden_public, expected_without_key)
+        self.assertEqual(overridden_private, default_private)
+
+        # Exercise the real Ansible combine + template pipeline with and without null overrides.
+        with tempfile.TemporaryDirectory(prefix=".role-test-", dir=ROLE) as directory:
+            base = Path(directory)
+            render_tasks = [
+                task("main.yml", "Build the effective configuration"),
+                {
+                    "name": "Render configuration",
+                    "ansible.builtin.template": {
+                        "src": str(ROLE / "templates/settings.toml.j2"),
+                        "dest": str(base / "{{ out_prefix }}-{{ item.name }}"),
+                        "mode": "0600",
+                    },
+                    "vars": {"_ppc_render_secrets": "{{ item.secret }}"},
+                    "loop": [
+                        {"name": "settings.toml", "secret": False},
+                        {"name": ".secrets.toml", "secret": True},
+                    ],
+                    "no_log": True,
+                },
+            ]
+
+            def run_render(out_prefix, overrides):
+                overrides_file = base / f"{out_prefix}-overrides.yml"
+                overrides_file.write_text(yaml.safe_dump({"py_phone_caller_config_overrides": overrides}))
+                play = [{
+                    "name": f"Render {out_prefix} configuration",
+                    "hosts": "localhost",
+                    "gather_facts": False,
+                    "vars_files": [
+                        str(ROLE / "defaults/main.yml"),
+                        str(ANSIBLE / "tests/fixtures/python-runtime.yml"),
+                        str(overrides_file),
+                    ],
+                    "vars": {"out_prefix": out_prefix},
+                    "tasks": render_tasks,
+                }]
+                playbook = base / f"{out_prefix}.yml"
+                playbook.write_text(yaml.safe_dump(play))
+                command = [
+                    sys.executable, "-m", "ansible.cli.playbook",
+                    "-i", "localhost,", "-c", "local", str(playbook),
+                    "-e", f"ansible_python_interpreter={sys.executable}",
+                ]
+                env = os.environ | {
+                    "ANSIBLE_CONFIG": str(ANSIBLE / "ansible.cfg"),
+                    "ANSIBLE_LOCAL_TEMP": str(base / "local-tmp"),
+                    "ANSIBLE_REMOTE_TEMP": str(base / "remote-tmp"),
+                    "ANSIBLE_NOCOLOR": "1",
+                }
+                return subprocess.run(command, env=env, text=True, capture_output=True, timeout=30)
+
+            res_default = run_render("default", {})
+            self.assertEqual(res_default.returncode, 0, res_default.stdout + res_default.stderr)
+            pub_default = tomllib.loads((base / "default-settings.toml").read_text())
+            sec_default = tomllib.loads((base / "default-.secrets.toml").read_text())
+            self.assertIs(pub_default["caller_sms"]["sms_sip_message_enabled"], True)
+
+            overrides = {
+                "caller_sms": {"sms_sip_message_enabled": None},
+                "generate_audio": {
+                    "preload": {
+                        "facebook_mms": ["eng", "spa", "por"],
+                        "piper_tts": ["it_IT", "en_US", "pt_PT", "pt_BR"],
+                    },
+                },
+            }
+            res_omit = run_render("omit", overrides)
+            self.assertEqual(res_omit.returncode, 0, res_omit.stdout + res_omit.stderr)
+            self.assertIn("changed=1", res_omit.stdout)
+            res_omit_idem = run_render("omit", overrides)
+            self.assertEqual(res_omit_idem.returncode, 0, res_omit_idem.stdout + res_omit_idem.stderr)
+            self.assertIn("changed=0", res_omit_idem.stdout)
+
+            pub_omit = tomllib.loads((base / "omit-settings.toml").read_text())
+            sec_omit = tomllib.loads((base / "omit-.secrets.toml").read_text())
+            self.assertNotIn("sms_sip_message_enabled", pub_omit["caller_sms"])
+            self.assertEqual(pub_omit["caller_sms"]["caller_sms_carrier"], "twilio")
+            self.assertEqual(pub_omit["generate_audio"]["preload"]["facebook_mms"], ["eng", "spa", "por"])
+            self.assertEqual(
+                pub_omit["generate_audio"]["preload"]["piper_tts"],
+                ["it_IT", "en_US", "pt_PT", "pt_BR"],
+            )
+            self.assertEqual(sec_omit, sec_default)
+
+            # Removing the omitted key and expected preload updates yields exact parity with default render.
+            expected_pub = copy.deepcopy(pub_default)
+            del expected_pub["caller_sms"]["sms_sip_message_enabled"]
+            expected_pub["generate_audio"]["preload"]["facebook_mms"] = ["eng", "spa", "por"]
+            expected_pub["generate_audio"]["preload"]["piper_tts"] = ["it_IT", "en_US", "pt_PT", "pt_BR"]
+            self.assertEqual(pub_omit, expected_pub)
+
     def test_appliance_profile_renders_worker_and_systemd_resource_limits(self):
         inventory = load(ANSIBLE / "inventories/examples/appliance-orangepi5plus/hosts.yml")
         stack = inventory["all"]["children"]["stack"]

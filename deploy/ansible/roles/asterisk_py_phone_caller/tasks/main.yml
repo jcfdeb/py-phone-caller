@@ -1,6 +1,8 @@
 ---
 - name: "Load OS-specific variables for {{ ansible_facts['os_family'] }}"
   ansible.builtin.include_vars: "{{ ansible_facts['os_family'] }}.yml"
+  tags:
+    - always
 
 - name: Check RPM provider ownership before legacy sound preflight
   ansible.builtin.import_tasks: provider_guard.yml
@@ -8,9 +10,14 @@
 
 - name: Validate PBX inputs before changing the host
   ansible.builtin.include_tasks: preflight.yml
+  tags:
+    - asterisk_sounds
+    - asterisk_dialplan
 
 - name: "Install Asterisk for {{ ansible_facts['os_family'] }}"
   ansible.builtin.include_tasks: "install_{{ ansible_facts['os_family'] }}.yml"
+  tags:
+    - asterisk_sounds
 
 - name: Ensure Asterisk group exists
   ansible.builtin.group:
@@ -28,10 +35,15 @@
 
 - name: "Configure Asterisk and Deploy Audio"
   ansible.builtin.include_tasks: configure.yml
+  tags:
+    - asterisk_sounds
+    - asterisk_dialplan
 
 - name: Apply pending Asterisk configuration reloads immediately
   ansible.builtin.meta: flush_handlers
   when: not ansible_check_mode
+  tags:
+    - asterisk_dialplan
 
 - name: Verify the selected third-party PBX without dispatch
   ansible.builtin.include_tasks: verify_allstarlink.yml
