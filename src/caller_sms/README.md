@@ -34,11 +34,11 @@ uv run maturin build --release --manifest-path py_phone_caller_utils/sms/rust_en
 ```
 
 The wheel is written to
-`src/py-phone-caller-utils/py_phone_caller_utils/sms/rust_engine/target/wheels/` (`sms_rust_backend-1.2.0-*.whl`).
+`src/py-phone-caller-utils/py_phone_caller_utils/sms/rust_engine/target/wheels/` (`sms_rust_backend-1.2.1-*.whl`).
 
 ## Clean install on execution host (recommended)
 ```bash
-uv pip install --force-reinstall sms_rust_backend-1.2.0-*.whl
+uv pip install --force-reinstall sms_rust_backend-1.2.1-*.whl
 python3 -c "import rust_engine.rust_engine as m; print(m.__file__)"
 ```
 

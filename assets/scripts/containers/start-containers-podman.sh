@@ -3,7 +3,7 @@
 # Start py-phone-caller containers using Podman
 set -e
 
-CONTAINER_VERSION="${CONTAINER_VERSION:-1.2.0}"
+CONTAINER_VERSION="${CONTAINER_VERSION:-1.2.1}"
 CONTAINER_REGISTRY="${CONTAINER_REGISTRY:-quay.io/py-phone-caller}"
 POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-py_phone_caller_password}"
 CONFIG_DIR="${CONFIG_DIR:-/opt/py-phone-caller/config}"

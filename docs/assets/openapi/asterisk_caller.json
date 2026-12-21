@@ -3,7 +3,7 @@
   "info": {
     "title": "asterisk_caller",
     "description": "Asterisk ARI Call Placement and Audio Dispatch Service",
-    "version": "1.2.0"
+    "version": "1.2.1"
   },
   "servers": [
     {
@@ -253,7 +253,7 @@
                 "example": {
                   "status": "healthy",
                   "service": "asterisk_caller",
-                  "version": "1.2.0"
+                  "version": "1.2.1"
                 }
               }
             }

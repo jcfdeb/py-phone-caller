@@ -1,7 +1,7 @@
 # 🚀 Release Candidate & Standalone Execution Guide
 
 > [!WARNING]
-> **Archived / Historical Document:** This pre-`1.0.0` release candidate guide is preserved for historical traceability only. For current **`v1.2.0`** production installations, package builds, and `uv` workspace execution, see **[Documentation Home](../README.md)**, **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**, **[Release Packaging (`08`)](../../deploy/docs/08-release-packaging.md)**, and **[UV Workspace Guide](../uv-migration-and-workspace-guide.md)**.
+> **Archived / Historical Document:** This pre-`1.0.0` release candidate guide is preserved for historical traceability only. For current **`v1.2.1`** production installations, package builds, and `uv` workspace execution, see **[Documentation Home](../README.md)**, **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**, **[Release Packaging (`08`)](../../deploy/docs/08-release-packaging.md)**, and **[UV Workspace Guide](../uv-migration-and-workspace-guide.md)**.
 
 ---
 

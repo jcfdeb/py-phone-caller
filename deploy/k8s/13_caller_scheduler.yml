@@ -34,7 +34,7 @@ spec:
     spec:
       containers:
         - name: caller-scheduler
-          image: quay.io/py-phone-caller/caller_scheduler:1.2.0
+          image: quay.io/py-phone-caller/caller_scheduler:1.2.1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8086

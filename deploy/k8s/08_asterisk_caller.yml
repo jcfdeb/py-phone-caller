@@ -34,7 +34,7 @@ spec:
     spec:
       containers:
         - name: asterisk-caller
-          image: quay.io/py-phone-caller/asterisk_caller:1.2.0
+          image: quay.io/py-phone-caller/asterisk_caller:1.2.1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8081

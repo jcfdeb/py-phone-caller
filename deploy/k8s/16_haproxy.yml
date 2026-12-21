@@ -43,12 +43,12 @@ data:
        default_backend py_phone_caller_ui
 
        acl acl_asterisk_caller path_beg -i /place_call /call_to_queue /play
-       acl acl_generate_audio path_beg -i /make_audio /is_audio_ready /audio
-       acl acl_caller_register path_beg -i /register_call /msg /ack /heard /scheduled_call /get_sms
+       acl acl_generate_audio path_beg -i /make_audio /is_audio_ready /languages /audio
+       acl acl_caller_register path_beg -i /register_call /msg /ack /heard /escalate /scheduled_call
        acl acl_caller_prometheus_webhook path_beg -i /call_only /sms_only /sms_before_call /call_and_sms
-       acl acl_caller_sms path_beg -i /send_sms
+       acl acl_caller_sms path_beg -i /send_sms /get_sms /sms/inbound
        acl acl_caller_scheduler path_beg -i /schedule_call
-       acl acl_caller_address_book path_beg -i /contact_add /contact_modify /contact_delete /contact_on_call /contacts_export_csv /contacts_import_csv
+       acl acl_caller_address_book path_beg -i /contact_add /contact_modify /contact_delete /contact_on_call /contacts_on_call /contact_check_phone /contacts_export_csv /contacts_import_csv
 
        use_backend asterisk_caller if acl_asterisk_caller
        use_backend generate_audio if acl_generate_audio

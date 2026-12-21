@@ -1,12 +1,12 @@
 # Caller Register
 
-HTTP service (`:8083`) that stores call attempts, message payloads, `call_flow` / `lang` metadata, escalation lineage (`escalated`, `escalated_to`), and call status (`acknowledged`, `heard`). It owns PostgreSQL Piccolo schema initialization and migrations (including `2026-12-13T14:00:00`).
+HTTP service (`:8083`) that stores call attempts, message payloads, multi-leg ARI channel history (`asterisk_channels` JSONB), `call_flow` / `lang` / `dialplan_lang` metadata, escalation lineage (`escalated`, `escalated_to`), and call status (`acknowledged`, `heard`). It owns PostgreSQL Piccolo schema initialization and migrations (including `2026-12-13T14:00:00` and `2026-12-21T10:30:00` plus idempotent `repair_existing_schema()`).
 
 ## Responsibilities
-- Register new calls and link them to voice messages (`calls` table).
-- Track retries, `heard_at`, `acknowledge_at`, and `call_flow` (`"basic"` / `"advanced"`).
-- Handle live DTMF `6` escalation via `/escalate`, resolving the next distinct on-call responder from `caller_address_book`, marking the current call `cycle_done=true` / `escalated=true` / `escalated_to`, and dispatching a fresh cycle via `asterisk_caller`.
-- Store scheduled call metadata (`scheduled_calls` table with `call_flow` & `lang`).
+- Register new calls and link them to voice messages (`calls` table), appending every originated ARI channel ID into `calls.asterisk_channels` (indexed via GIN index `idx_calls_asterisk_channels`).
+- Track retries, `heard_at`, `acknowledge_at`, `dialplan_lang`, and `call_flow` (`"basic"` / `"advanced"`), matching callbacks across either `asterisk_chan` or `asterisk_channels`.
+- Handle live DTMF `6` escalation via `/escalate`, resolving the next distinct on-call responder from `caller_address_book`, marking the current call `cycle_done=true` / `escalated=true` / `escalated_to`, and dispatching a fresh cycle via `asterisk_caller` (preserving `call_flow`, `lang`, and `dialplan_lang`).
+- Store scheduled call metadata (`scheduled_calls` table with `call_flow`, `lang`, & `dialplan_lang`).
 - Initialize and migrate all 7 Piccolo ORM tables.
 
 ## HTTP API

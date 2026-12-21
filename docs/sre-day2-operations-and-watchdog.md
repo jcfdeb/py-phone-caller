@@ -112,10 +112,11 @@ PGPASSWORD="<PASSWORD>" pg_restore -h 127.0.0.1 -U py_phone_caller --clean --if-
     done
     ```
 
-2. Query recent calls (`first_dial` / `last_dial` / `call_flow` / `escalated`) or dead-letter queue entries in PostgreSQL:
+2. Query recent calls (`first_dial` / `last_dial` / `call_flow` / `dialplan_lang` / `asterisk_channels` / `escalated`) or dead-letter queue entries in PostgreSQL:
 
     ```sql
-    SELECT id, phone, call_flow, first_dial, last_dial, heard_at, acknowledge_at, escalated, escalated_to, cycle_done
+    SELECT id, phone, call_flow, dialplan_lang, asterisk_chan, asterisk_channels,
+           first_dial, last_dial, heard_at, acknowledge_at, escalated, escalated_to, cycle_done
     FROM calls
     ORDER BY first_dial DESC
     LIMIT 15;

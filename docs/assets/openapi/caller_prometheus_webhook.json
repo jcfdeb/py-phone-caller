@@ -3,7 +3,7 @@
   "info": {
     "title": "caller_prometheus_webhook",
     "description": "Prometheus Alertmanager Webhook Ingestion Service",
-    "version": "1.2.0"
+    "version": "1.2.1"
   },
   "servers": [
     {
@@ -230,7 +230,7 @@
                 "example": {
                   "status": "healthy",
                   "service": "caller_prometheus_webhook",
-                  "version": "1.2.0"
+                  "version": "1.2.1"
                 }
               }
             }

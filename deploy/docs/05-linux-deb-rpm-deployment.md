@@ -14,8 +14,8 @@ This guide walks you step by step through installing **`py-phone-caller`** and *
 
 | Package | Debian / Ubuntu (`.deb`) | RHEL / Rocky / AlmaLinux (`.rpm`) | Installed Files & System Accounts |
 | :--- | :--- | :--- | :--- |
-| **`py-phone-caller`** | `py-phone-caller_1.2.0-1_all.deb` | `py-phone-caller-1.2.0-1.noarch.rpm` | • System user/group: `py-phone-caller`<br>• Application tree: `/opt/py-phone-caller/py-phone-caller/`<br>• Bundled offline wheels: `/opt/py-phone-caller/wheels/*.whl`<br>• Env file: `/opt/py-phone-caller/py-phone-caller/config/py-phone-caller.env` (`CALLER_CONFIG_DIR=/etc/py-phone-caller`)<br>• Config directory: `/etc/py-phone-caller/settings.toml` & `.secrets.toml.example`<br>• Systemd units: `/lib/systemd/system/*.service` + `py-phone-caller.target` |
-| **`openalertd`** | `openalertd_1.2.0-1_amd64.deb`<br>*(or `_arm64.deb`)* | `openalertd-1.2.0-1.x86_64.rpm`<br>*(or `.aarch64.rpm`)* | • System user/group: `openalert`<br>• Binary: `/usr/local/bin/openalertd`<br>• Config: `/etc/openalertd/openalertd.toml` & `/etc/openalertd/profiles/*.toml`<br>• Assets: `/usr/share/openalertd/templates/` & `wifi-ap/`<br>• State/log dirs: `/var/lib/openalertd`, `/var/log/openalertd`<br>• Systemd unit: `/lib/systemd/system/openalertd.service` |
+| **`py-phone-caller`** | `py-phone-caller_1.2.1-1_all.deb` | `py-phone-caller-1.2.1-1.noarch.rpm` | • System user/group: `py-phone-caller`<br>• Application tree: `/opt/py-phone-caller/py-phone-caller/`<br>• Bundled offline wheels: `/opt/py-phone-caller/wheels/*.whl`<br>• Bundled localized Asterisk dialplan prompts: `/opt/py-phone-caller/assets/generic-audio-for-dialplan/<lang>/*.wav` (all 72 localized 8 kHz `.wav` prompts + `assets/scripts/audio/generate_dialplan_prompts.py`)<br>• Env file: `/opt/py-phone-caller/py-phone-caller/config/py-phone-caller.env` (`CALLER_CONFIG_DIR=/etc/py-phone-caller`)<br>• Config directory: `/etc/py-phone-caller/settings.toml` & `.secrets.toml.example`<br>• Systemd units: `/lib/systemd/system/*.service` + `py-phone-caller.target` |
+| **`openalertd`** | `openalertd_1.2.1-1_amd64.deb`<br>*(or `_arm64.deb`)* | `openalertd-1.2.1-1.x86_64.rpm`<br>*(or `.aarch64.rpm`)* | • System user/group: `openalert`<br>• Binary: `/usr/local/bin/openalertd`<br>• Config: `/etc/openalertd/openalertd.toml` & `/etc/openalertd/profiles/*.toml`<br>• Assets: `/usr/share/openalertd/templates/` & `wifi-ap/`<br>• State/log dirs: `/var/lib/openalertd`, `/var/log/openalertd`<br>• Systemd unit: `/lib/systemd/system/openalertd.service` |
 
 ---
 
@@ -66,15 +66,15 @@ EOF
 ### On Debian / Ubuntu
 ```bash
 sudo apt-get install -y \
-  ./dist/linux/py-phone-caller_1.2.0-1_all.deb \
-  ./dist/linux/openalertd_1.2.0-1_amd64.deb
+  ./dist/linux/py-phone-caller_1.2.1-1_all.deb \
+  ./dist/linux/openalertd_1.2.1-1_amd64.deb
 ```
 
 ### On Rocky Linux / RHEL / AlmaLinux
 ```bash
 sudo dnf install -y \
-  ./dist/linux/py-phone-caller-1.2.0-1.noarch.rpm \
-  ./dist/linux/openalertd-1.2.0-1.x86_64.rpm
+  ./dist/linux/py-phone-caller-1.2.1-1.noarch.rpm \
+  ./dist/linux/openalertd-1.2.1-1.x86_64.rpm
 ```
 
 ---
@@ -95,7 +95,7 @@ sudo env UV_PYTHON_INSTALL_DIR=/opt/py-phone-caller/.uv/python /usr/local/bin/uv
 # 3. Install all 12 bundled py-phone-caller workspace wheels and dependencies into /opt/py-phone-caller/venv
 sudo /usr/local/bin/uv pip install --python /opt/py-phone-caller/venv/bin/python \
   --find-links /opt/py-phone-caller/wheels \
-  "py-phone-caller[all]==1.2.0"
+  "py-phone-caller[all]==1.2.1"
 
 # 4. Also install the native Rust SMS engine wheel (`sms_rust_backend`, module `rust_engine`) if present in /opt/py-phone-caller/wheels
 if ls /opt/py-phone-caller/wheels/sms_rust_backend-*.whl >/dev/null 2>&1; then

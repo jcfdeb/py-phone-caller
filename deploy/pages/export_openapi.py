@@ -129,6 +129,7 @@ def _load_route_constants(repo_root: Path, constants_rel: str | None) -> dict[st
         "ASTERISK_CALL_APP_ROUTE_PLACE_CALL": cfg.get("asterisk_call", {}).get("asterisk_call_app_route_place_call", "place_call"),
         "ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE": cfg.get("asterisk_call", {}).get("asterisk_call_app_route_call_to_queue", "call_to_queue"),
         "ASTERISK_CALL_APP_ROUTE_PLAY": cfg.get("asterisk_call", {}).get("asterisk_call_app_route_play", "play"),
+        "ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS": cfg.get("asterisk_call", {}).get("asterisk_call_app_route_active_channels", "active_channels"),
         "GENERATE_AUDIO_APP_ROUTE": cfg.get("generate_audio", {}).get("generate_audio_app_route", "make_audio"),
         "IS_AUDIO_READY_ENDPOINT": cfg.get("generate_audio", {}).get("is_audio_ready_endpoint", "is_audio_ready"),
         "LANGUAGES_ENDPOINT": "languages",

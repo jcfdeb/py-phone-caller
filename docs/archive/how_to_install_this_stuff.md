@@ -1,7 +1,7 @@
 ## How to Install This Stuff - Full Deployment Guide
 
 > [!WARNING]
-> **Archived / Historical Document:** This legacy installation walk-through is preserved for historical traceability only. For current **`v1.2.0`** deployments and documentation, see:
+> **Archived / Historical Document:** This legacy installation walk-through is preserved for historical traceability only. For current **`v1.2.1`** deployments and documentation, see:
 > - **[Documentation Home](../README.md)** & **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)** (Ansible, Docker/Podman Compose, Kubernetes/Helm, DEB/RPM, PyPI/systemd)
 > - **[Enterprise Gateway & Keycloak SSO Guide](../ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)**
 > - **[FreePBX & Asterisk Setup Guide](../freepbx-asterisk-setup-guide.md)** · **[Asterisk Native PBX Guide](../asterisk-pbx-configuration-guide.md)**

@@ -6,9 +6,43 @@ call records, scheduling engine, on-call contact rosters, SMS tracking, PBX even
 user management, and authentication flows.
 """
 
+import importlib.util
+from pathlib import Path
 from typing import Any
 
-from py_phone_caller_utils.dialplan_languages import SUPPORTED_DIALPLAN_LANGUAGES
+try:
+    from py_phone_caller_utils.dialplan_languages import SUPPORTED_DIALPLAN_LANGUAGES
+except ModuleNotFoundError:
+    _DIALPLAN_LANGS_PATH = (
+        Path(__file__).resolve().parents[1]
+        / "py-phone-caller-utils"
+        / "py_phone_caller_utils"
+        / "dialplan_languages.py"
+    )
+    _dl_spec = (
+        importlib.util.spec_from_file_location("_ppc_dialplan_languages", _DIALPLAN_LANGS_PATH)
+        if _DIALPLAN_LANGS_PATH.is_file()
+        else None
+    )
+    if _dl_spec is not None and _dl_spec.loader is not None:
+        _dl_mod = importlib.util.module_from_spec(_dl_spec)
+        _dl_spec.loader.exec_module(_dl_mod)
+        SUPPORTED_DIALPLAN_LANGUAGES = _dl_mod.SUPPORTED_DIALPLAN_LANGUAGES
+    else:
+        SUPPORTED_DIALPLAN_LANGUAGES = (
+            "en",
+            "es",
+            "it",
+            "fr",
+            "de",
+            "ru",
+            "zh",
+            "hi",
+            "he",
+            "ar",
+            "pt_PT",
+            "pt_BR",
+        )
 
 
 def get_ui_openapi_spec() -> dict[str, Any]:
@@ -1302,7 +1336,7 @@ def get_ui_openapi_spec() -> dict[str, Any]:
                                     "properties": {
                                         "status": {"type": "string", "example": "healthy"},
                                         "service": {"type": "string", "example": "py_phone_caller_ui"},
-                                        "version": {"type": "string", "example": "1.2.0"},
+                                        "version": {"type": "string", "example": "1.2.1"},
                                     },
                                 }
                             }
@@ -1352,7 +1386,7 @@ def get_ui_openapi_spec() -> dict[str, Any]:
                                     "properties": {
                                         "status": {"type": "string", "example": "healthy"},
                                         "service": {"type": "string", "example": "py_phone_caller_ui"},
-                                        "version": {"type": "string", "example": "1.2.0"},
+                                        "version": {"type": "string", "example": "1.2.1"},
                                     },
                                 }
                             }
@@ -1482,7 +1516,7 @@ def get_ui_openapi_spec() -> dict[str, Any]:
                 "telemetry streaming bus, diagnostic dispatches, call registries, scheduler queues, "
                 "address book rosters, carrier SMS tracking, and administrative REST endpoints."
             ),
-            "version": "1.2.0",
+            "version": "1.2.1",
             "contact": {
                 "name": "py-phone-caller Support",
                 "url": "https://github.com/jcfdeb/py-phone-caller",

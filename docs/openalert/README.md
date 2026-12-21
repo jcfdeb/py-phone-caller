@@ -98,10 +98,10 @@ cargo run -- config/openalertd.toml
 sudo ./packaging/install.sh --with-wifi-ap
 
 # Build Multi-Stage Docker Image (native x86_64 / arm64):
-docker build -t openalertd:1.2.0 -f Dockerfile .
+docker build -t openalertd:1.2.1 -f Dockerfile .
 
 # Build ARM64 Image via Fast Cross-Compilation (no QEMU rustc slowdown):
-docker buildx build --platform linux/arm64 -f Dockerfile.arm64 -t openalertd:1.2.0-arm64 --load .
+docker buildx build --platform linux/arm64 -f Dockerfile.arm64 -t openalertd:1.2.1-arm64 --load .
 
 # Launch standalone 3-service OpenAlert Compose stack from repo root
 # (for the full 15-container suite stack, see deploy/docs/03-docker-compose-deployment.md):

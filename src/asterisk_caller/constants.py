@@ -34,7 +34,19 @@ ASTERISK_CALL_APP_ROUTE_CALL_TO_QUEUE = (
     settings.asterisk_call.asterisk_call_app_route_call_to_queue
 )
 ASTERISK_CALL_APP_ROUTE_PLAY = settings.asterisk_call.asterisk_call_app_route_play
-ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS = "active_channels"
+ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS = (
+    str(
+        getattr(
+            settings.asterisk_call,
+            "asterisk_call_app_route_active_channels",
+            "active_channels",
+        )
+        or "active_channels"
+    )
+    .strip()
+    .strip("/")
+    or "active_channels"
+)
 ASTERISK_CALL_PORT = int(settings.asterisk_call.asterisk_call_port)
 CALL_FLOW_MODE = str(getattr(settings.asterisk_call, "call_flow_mode", "basic") or "basic").strip().lower()
 CALL_FLOW_MAX_REPEATS = int(getattr(settings.asterisk_call, "call_flow_max_repeats", 3) or 3)

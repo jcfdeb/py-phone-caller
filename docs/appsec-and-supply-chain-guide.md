@@ -189,7 +189,7 @@ task sec:secrets:history
 # Scan built Docker Compose core images (or all 12 service images)
 task sec:image:core
 # or:
-task sec:image:all REGISTRY=localhost VERSION=1.2.0
+task sec:image:all REGISTRY=localhost VERSION=1.2.1
 ```
 
 ---
@@ -368,11 +368,11 @@ Follow these secure coding patterns across `src/` so Ruff `S`, Bandit, and Semgr
 - **Container Image Scanning (`task sec:image`):**
   ```bash
   # Build and scan a single service image
-  docker build -t localhost/openalertd:1.2.0 src/openalert
-  task sec:image IMAGE=localhost/openalertd:1.2.0
+  docker build -t localhost/openalertd:1.2.1 src/openalert
+  task sec:image IMAGE=localhost/openalertd:1.2.1
 
   # Or scan the core Compose images (openalertd, caller_prometheus_webhook, generate_audio, py_phone_caller_ui)
-  task sec:image:core REGISTRY=localhost VERSION=1.2.0
+  task sec:image:core REGISTRY=localhost VERSION=1.2.1
   ```
   `trivy image` fails only on `HIGH` or `CRITICAL` vulnerabilities that **have an upstream fix available** (`--ignore-unfixed`), avoiding unactionable base-OS noise.
 

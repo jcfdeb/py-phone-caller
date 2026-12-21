@@ -118,17 +118,18 @@ sudo ss -tulpn | grep -E ':(80|443|5000|5038|5060|5432|6379|808[1-9]|8090)\b'
 # 1. Verify PostgreSQL accepts connections and all 7 Piccolo ORM tables exist
 sudo -u postgres psql -d py_phone_caller -c "\dt"
 
-# 2. Verify v1.2.0 schema columns (calls.call_flow, escalated, escalated_to; scheduled_calls.call_flow)
-#    and indexed duplicate phone lookup (idx_address_book_phone_number)
+# 2. Verify v1.2.0–v1.2.1 schema columns (calls.call_flow, dialplan_lang, asterisk_channels, escalated, escalated_to;
+#    scheduled_calls.call_flow, dialplan_lang) and indexes (idx_address_book_phone_number, idx_calls_asterisk_channels)
 sudo -u postgres psql -d py_phone_caller -c "\d calls"
 sudo -u postgres psql -d py_phone_caller -c "\di idx_address_book_phone_number"
+sudo -u postgres psql -d py_phone_caller -c "\di idx_calls_asterisk_channels"
 
 # 3. Verify Redis / Valkey responds PONG
 redis-cli -h 127.0.0.1 -p 6379 ping
 # (On Rocky Linux 10 / AlmaLinux 10 with Valkey: valkey-cli -h 127.0.0.1 -p 6379 ping)
 ```
 
-**Pass criterion:** PostgreSQL lists all 7 `py_phone_caller` tables (`calls`, `scheduled_calls`, `address_book`, `sms`, `asterisk_ws_events`, `users`, `dead_letter_queue`), `calls` contains `call_flow`/`escalated`/`escalated_to`, `idx_address_book_phone_number` exists, and Redis/Valkey returns `PONG`.
+**Pass criterion:** PostgreSQL lists all 7 `py_phone_caller` tables (`calls`, `scheduled_calls`, `address_book`, `sms`, `asterisk_ws_events`, `users`, `dead_letter_queue`), `calls` contains `call_flow`/`dialplan_lang`/`asterisk_channels`/`escalated`/`escalated_to`, both `idx_address_book_phone_number` and `idx_calls_asterisk_channels` exist, and Redis/Valkey returns `PONG`.
 
 ---
 
@@ -181,7 +182,7 @@ echo "Status HTTP: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:809
 systemctl show -p ActiveState -p MemoryCurrent -p MemoryHigh -p MemoryMax -p CPUQuotaPerSecUSec -p TasksMax openalertd
 ```
 
-**Pass criterion:** `/health` returns `{"status":"ok",...,"version":"1.2.0"}`, `/api/v1/status` returns `200`, and cgroup limits (`MemoryHigh`, `MemoryMax`, `CPUQuota`, `TasksMax`) match your inventory (see **[OpenAlert Configuration Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)**).
+**Pass criterion:** `/health` returns `{"status":"ok",...,"version":"1.2.1"}`, `/api/v1/status` returns `200`, and cgroup limits (`MemoryHigh`, `MemoryMax`, `CPUQuota`, `TasksMax`) match your inventory (see **[OpenAlert Configuration Guide](../../docs/openalert/CONFIGURATION_GUIDE.md)**).
 
 ---
 

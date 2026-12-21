@@ -135,14 +135,14 @@ py-phone-caller run ui
 | Command | Unified Equivalent | Default Port | Purpose |
 | :--- | :--- | :--- | :--- |
 | `py-phone-caller` | `py-phone-caller list-services` | — | Unified service launcher & CLI inspector |
-| `ppc-asterisk-caller` | `py-phone-caller run asterisk-caller` | `8081` | Outbound voice calls via Asterisk ARI |
+| `ppc-asterisk-caller` | `py-phone-caller run asterisk-caller` | `8081` | Outbound voice calls & active-channel checks via Asterisk ARI |
 | `ppc-generate-audio` | `py-phone-caller run generate-audio` | `8082` | Multi-engine offline/cloud neural TTS (`8 kHz` WAV) |
-| `ppc-caller-register` | `py-phone-caller run caller-register` | `8083` | Call registry, DTMF `'4'` ACK & Piccolo DB migrations |
+| `ppc-caller-register` | `py-phone-caller run caller-register` | `8083` | Call registry, DTMF `'4'`/`'5'`/`'6'` ACK/escalation & Piccolo DB migrations |
 | `ppc-caller-prometheus-webhook` | `py-phone-caller run caller-prometheus-webhook` | `8084` | Prometheus Alertmanager & OpenAlert webhook receiver |
 | `ppc-caller-sms` | `py-phone-caller run caller-sms` | `8085` | Dual-channel SMS (USB GSM UCS-2 / Twilio) & SIP `MESSAGE` |
 | `ppc-caller-scheduler` | `py-phone-caller run caller-scheduler` | `8086` | Celery/Redis scheduled & `p0_emergency` call dispatcher |
 | `ppc-caller-address-book` | `py-phone-caller run caller-address-book` | `8087` | Contacts & time-windowed `oncall` rotation directory |
-| `ppc-ui` | `py-phone-caller run ui` | `5000` | Multilingual Web Console (`7` languages + RTL) |
+| `ppc-ui` | `py-phone-caller run ui` | `5000` | Multilingual Web Console (`12` languages + RTL) |
 | `ppc-asterisk-ws-monitor` | `py-phone-caller run asterisk-ws-monitor` | *(worker)* | Asterisk Stasis WebSocket event consumer |
 | `ppc-asterisk-recaller` | `py-phone-caller run asterisk-recaller` | *(worker)* | Unacknowledged call retry & backup escalation loop |
 | `ppc-celery-worker` | `py-phone-caller run celery-worker` | *(worker)* | Priority queue & scheduled task execution worker |

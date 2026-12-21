@@ -1,7 +1,7 @@
 name: "openalertd"
 arch: "${ARCH:-amd64}"
 platform: "linux"
-version: "${VERSION:-1.2.0}"
+version: "${VERSION:-1.2.1}"
 release: "1"
 section: "net"
 priority: "optional"

@@ -6,6 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.2.1] - 2026-12-21
+
+### Added
+- **12-Language Localized Asterisk Dialplan Prompts & European/Brazilian Portuguese Support**:
+  - Expanded `Flask-Babel` Web UI translations and Asterisk dialplan prompt coverage to **12 locales**: `en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, **`pt_PT`** (Portugal), and **`pt_BR`** (Brazil), backed by `py_phone_caller_utils.dialplan_languages` (`SUPPORTED_DIALPLAN_LANGUAGES`, alias normalization mapping bare `pt`/`por` → `pt_PT` and `pt-BR`/Kokoro `p` → `pt_BR`).
+  - Added end-to-end `dialplan_lang` propagation across `asterisk_caller` (`PPC_DIALPLAN_LANG` channel variable + `[asterisk_call] dialplan_language = "en"`), `caller_register`, `asterisk_recaller`, `caller_scheduler`, `caller_prometheus_webhook` (query param, JSON key, or Alertmanager label/annotation), Celery tasks, and Web UI (`Dialplan Language` selectors on Home & Schedule Call).
+  - Bundled **72 localized 8 kHz 16-bit mono PCM `.wav` prompts** (6 prompts × 12 languages, including localized `goodbye-message` replacing core `vm-goodbye`) plus reproducible synthesizer `assets/scripts/audio/generate_dialplan_prompts.py`, and pre-staged all 72 `.wav` prompts inside both the `asterisk_py_phone_caller` Ansible role and native `py-phone-caller` `.deb` / `.rpm` packages (`/opt/py-phone-caller/assets/generic-audio-for-dialplan/`).
+  - Added regional Portuguese voice synthesis across Piper ONNX (`pt_PT` / `pt_BR`), Facebook MMS (`por` with regional `num2words`), AWS Polly (`Ines` vs `Camila`), and Google gTTS (`tld="pt"` vs `"com.br"`).
+- **Active-Leg Retry Protection, Multi-Leg Channel Tracking & DTMF Barge-In**:
+  - Added `GET /active_channels` (full live Stasis/ARI channel set or single-channel `?channel_id=<id>` membership check) to `asterisk_caller`, expanding the unified OpenAPI 3.0.3 catalog to **`127` HTTP operations across `9` services**.
+  - Added `calls.asterisk_channels` JSONB multi-leg channel history with GIN index `idx_calls_asterisk_channels` and formal idempotent Piccolo ORM migration `2026-12-21T10:30:00` (synchronized with `caller_register/migrations.py:repair_existing_schema()`).
+  - Hardened `asterisk_recaller` to skip retry dialing whenever any tracked ARI channel leg for a call is still active in Asterisk (bulk snapshot + targeted re-check, failing open if ARI is unreachable) and anchored retry spacing to `GREATEST(first_dial, COALESCE(last_dial, first_dial))`.
+  - Enabled immediate DTMF barge-in during menu playback in `extensions.conf.j2` via `Read(get,press-4-for-acknowledgement&beep,1,,,5)` (`basic_menu`) and `Read(get,acknowledgement-extended&beep,1,,,5)` (`adv_menu`).
+- **Selective Ansible PBX Partial Updates**:
+  - Added `asterisk_managed_partials` plus `asterisk_sounds` and `asterisk_dialplan` tags in `asterisk_py_phone_caller` so operators can update dialplan prompts or `/etc/asterisk/extensions_py_phone_caller.conf` selectively without touching live `pjsip` / `ari` / `iax` configurations.
+
+### Fixed & Security
+- **Asterisk ARI Input & Query Hardening**: Validated `asterisk_chan` and `audio_file` against path traversal and URI delimiter injection on `POST /play` (returning structured JSON HTTP `400`) and URL-encoded `endpoint`, `extension`, `context`, and `callerId` parameters in `build_asterisk_query_string()`.
+- **Kubernetes HAProxy Route Alignment**: Updated `deploy/k8s/16_haproxy.yml` ACLs to route `/escalate` to `caller_register`, `/get_sms` and `/sms/inbound` to `caller_sms`, `/contacts_on_call` and `/contact_check_phone` to `caller_address_book`, and `/languages` to `generate_audio` while keeping `/active_channels` internal-only.
+- **Multi-Engine TTS Startup Preloading & Silero V4 Discovery**: Fixed `src/generate_audio/preloading.py` to resolve `SILERO_MODELS[lang]["filename"]` (supporting `v4_ru.pt` alongside `v3_<lang>.pt`) and preload every secondary engine configured under `[generate_audio.preload]`.
+- **Ansible Gateway Credential Preservation & Standalone Pages OpenAPI Export**: Preserved existing `/etc/py-phone-caller/credentials.env` tokens when `py_phone_caller_apisix_admin_token` is omitted, omitted `null` keys in `settings.toml.j2`, fixed pure-stdlib `deploy/pages/export_openapi.py` loading of `SUPPORTED_DIALPLAN_LANGUAGES` outside `.venv`, and enforced privacy/PII boundaries in `tests/test_docs_coherence.py`.
+
+---
+
 ## [1.2.0] - 2026-12-13
 
 ### Added

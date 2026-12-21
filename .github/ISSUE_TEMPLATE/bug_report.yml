@@ -28,8 +28,8 @@ body:
     id: environment
     attributes:
       label: "OS, Architecture & Version"
-      description: "e.g., Ubuntu 26.04 x86_64, Rocky Linux 10, Debian 13 ARM64 (Orange Pi 5 Plus), GKE Helm v1.2.0"
-      placeholder: "Ubuntu 26.04 LTS x86_64 · v1.2.0 · Asterisk 22"
+      description: "e.g., Ubuntu 26.04 x86_64, Rocky Linux 10, Debian 13 ARM64 (Orange Pi 5 Plus), GKE Helm v1.2.1"
+      placeholder: "Ubuntu 26.04 LTS x86_64 · v1.2.1 · Asterisk 22"
     validations:
       required: true
 

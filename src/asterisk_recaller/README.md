@@ -3,8 +3,9 @@
 Background worker that retries failed or unacknowledged calls and triggers backup escalation calls to on-call contacts once the primary call window expires.
 
 ## Responsibilities
-- Query PostgreSQL (`calls`) for retry candidates under a Redis distributed `call_mutex`.
-- Enforce retry windows (`times_to_dial`, `wait_before_recall_seconds`) and preserve `call_flow` and `lang` across retries and backup escalations.
+- Query PostgreSQL (`calls`) for retry candidates under a Redis distributed `call_mutex`, anchoring retry spacing to `GREATEST(first_dial, COALESCE(last_dial, first_dial))`.
+- Enforce retry windows (`times_to_dial`, `wait_before_recall_seconds`) and preserve `call_flow`, `lang`, and `dialplan_lang` across retries and backup escalations.
+- Guard against overlapping call legs by querying `asterisk_caller` (`GET /active_channels` bulk snapshot + targeted `?channel_id=<id>` re-check against all tracked legs in `calls.asterisk_channels`), skipping retries while a leg is still active and failing open if ARI is unreachable.
 - Skip calls already closed via live DTMF `6` escalation (`cycle_done=true`, `escalated=true`).
 - Trigger retries and backup cycles via `asterisk_caller` (`/place_call`).
 

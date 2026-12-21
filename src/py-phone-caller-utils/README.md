@@ -4,7 +4,8 @@ Shared utility library for the `py-phone-caller` workspace. This package provide
 
 ## Modules & Subpackages
 - `config`: Dynaconf-based settings loader (uses `CALLER_CONFIG_DIR` / `CALLER_CONFIG` / `/etc/py-phone-caller`).
-- `py_phone_caller_db`: Piccolo ORM tables (`calls`, `scheduled_calls`, `address_book`, `sms`, `asterisk_ws_events`, `users`, `dead_letter_queue`), migrations (including `2026-12-13T14:00:00` adding `call_flow`/`escalated`/`escalated_to` and `idx_address_book_phone_number`), and async query helpers.
+- `dialplan_languages`: Canonical 12-language Asterisk dialplan prompt catalog (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR`), alias normalization (`pt`/`por` → `pt_PT`, `pt-BR`/`p` → `pt_BR`), and precedence resolver.
+- `py_phone_caller_db`: Piccolo ORM tables (`calls`, `scheduled_calls`, `address_book`, `sms`, `asterisk_ws_events`, `users`, `dead_letter_queue`), migrations (including `2026-12-13T14:00:00` adding `call_flow`/`escalated`/`escalated_to` + `idx_address_book_phone_number` and `2026-12-21T10:30:00` adding `dialplan_lang` + `calls.asterisk_channels` JSONB + GIN index `idx_calls_asterisk_channels`), and async query helpers.
 - `py_phone_caller_voices`: TTS engine wrappers (including `silero_tts.normalize_numbers_for_silero()` via `num2words`, `kokoro_tts`, `piper_tts`, `facebook_mms`, `aws_polly`, `google_gtts`).
 - `sms`: SMS & RFC 3428 SIP `MESSAGE` helpers plus the native `sms_rust_backend` (`rust_engine`) modem crate using **always-UCS-2** (`AT+CSCS="UCS2"`, 70 UTF-16 code units/segment) chunking.
 - `tasks`: Celery task definitions and priority queue routing (`telephony.p0`, `telephony.p2`, `telephony.dlq`).

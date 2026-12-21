@@ -4,7 +4,7 @@ py-phone-caller provides a secure operator UI for scheduling calls, managing on-
 
 > [!NOTE]
 > **Added in `v1.0.1`–`v1.2.0`:** The live Web Console includes `Flask-Babel` internationalization (originally 7 languages: `en`, `es`, `it`, `fr`, `de` + RTL `ar`, `he`), browser **TTS Audio Preview**, **`Call Flow Mode` (`basic` vs `advanced`)** controls on Home & Schedule Call, **`Advanced`** and amber **`Escalated`** badges + bulk ACK & **Incident Audit Reports** in Managed Calls, **Dual-Channel Address Book** (`phone_number` + `sms_phone_number`) with non-blocking **Shared-Phone Warnings** (`GET /address_book/api/check_phone`) & `Shared` badges, **Managed SMS & SIP `MESSAGE`** history, and **Keycloak OIDC SSO**.  
-> **Added after `v1.2.0` (Unreleased):** Expanded `Flask-Babel` coverage to **12 compiled languages** (adding `ru`, `zh`, `hi`, and separate regional Portuguese locales `pt_PT` Portugal and `pt_BR` Brazil) and added **`Dialplan Language`** selectors on Home & Schedule Call.
+> **Added in `v1.2.1`:** Expanded `Flask-Babel` coverage to **12 compiled languages** (adding `ru`, `zh`, `hi`, and separate regional Portuguese locales `pt_PT` Portugal and `pt_BR` Brazil) and added **`Dialplan Language`** selectors on Home & Schedule Call.
 
 <a id="feature-tiles"></a>
 ## &#9635; Feature Tiles [&#9733;](#feature-tiles)

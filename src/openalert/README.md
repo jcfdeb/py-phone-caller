@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue.svg)](#license)
 [![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org)
 [![HRF Grant](https://img.shields.io/badge/supported%20by-HRF%20Bitcoin%20Dev%20Fund-f7931a.svg)](https://x.com/gladstein/status/2092304843037884677)
-[![Version](https://img.shields.io/badge/version-1.2.0-blue.svg)](../../CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.2.1-blue.svg)](../../CHANGELOG.md)
 [![Tests](https://img.shields.io/badge/tests-121%20passed-success.svg)](../../.github/workflows/ci.yml)
 [![Clippy](https://img.shields.io/badge/clippy-0%20warnings-brightgreen.svg)](../../.github/workflows/ci.yml)
 
@@ -336,7 +336,7 @@ All HTTP endpoints bind to unprivileged ports (≥ 1024), default `8090`.
 
 ### Health & Metrics
 * **`GET /health`**  
-  Returns `{ "status": "ok", "version": "1.2.0", "uptime_seconds": 124 }`. Unauthenticated.
+  Returns `{ "status": "ok", "version": "1.2.1", "uptime_seconds": 124 }`. Unauthenticated.
 * **`GET /metrics`**  
   Prometheus exposition format (`openalert_alerts_received_total`, `openalert_alerts_routed_total`, `openalert_peering_spool_backlog`, etc.).
 
@@ -448,7 +448,7 @@ To generate a production-ready, stripped binary distribution tarball with SHA-25
 ```bash
 bash packaging/build_release_bundle.sh
 ```
-Outputs `openalertd-v1.2.0-linux-<arch>.tar.gz` containing the binary, templates, turnkey profiles, systemd service, Docker & ARM64 multi-stage manifests (`docker/`), optional Wi-Fi AP Captive Portal bundle (`wifi-ap/`), installer, and verification scripts.
+Outputs `openalertd-v1.2.1-linux-<arch>.tar.gz` containing the binary, templates, turnkey profiles, systemd service, Docker & ARM64 multi-stage manifests (`docker/`), optional Wi-Fi AP Captive Portal bundle (`wifi-ap/`), installer, and verification scripts.
 
 ### 3. Automated POSIX Installer & Optional Wi-Fi SOS Captive Portal
 ```bash
@@ -465,10 +465,10 @@ sudo bash packaging/verify_install.sh
 ### 4. Multi-Stage Docker, ARM64 Cross-Compilation & Docker Compose
 ```bash
 # 1. Build optimal multi-stage image (~35-40 MB, Debian Bookworm Slim):
-docker build -t openalertd:1.2.0 -f Dockerfile .
+docker build -t openalertd:1.2.1 -f Dockerfile .
 
 # 2. Fast ARM64 (aarch64) image build (native-speed cross-compilation on x86_64 or native on ARM64):
-docker buildx build --platform linux/arm64 -f Dockerfile.arm64 -t openalertd:1.2.0-arm64 --load .
+docker buildx build --platform linux/arm64 -f Dockerfile.arm64 -t openalertd:1.2.1-arm64 --load .
 
 # 3. Launch full Docker Compose stack from repository root (software transports + py-phone-caller):
 cd ../..

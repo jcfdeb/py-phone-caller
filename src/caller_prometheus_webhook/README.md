@@ -16,7 +16,7 @@ Routes are configured in `settings.toml` under `[caller_prometheus_webhook]`:
 - `POST /<prometheus_webhook_app_route_sms_before_call>` (default: `/sms_before_call`)
 - `POST /<prometheus_webhook_app_route_call_and_sms>` (default: `/call_and_sms`)
 
-All endpoints accept optional `call_flow` (`"basic"` | `"advanced"` for DTMF `4` ACK, `5` Repeat, `6` Live Escalation) and `lang` overrides via query parameter (`?call_flow=advanced`), top-level JSON key, or Alertmanager alert labels/annotations (`labels.call_flow: advanced`).
+All endpoints accept optional `call_flow` (`"basic"` | `"advanced"` for DTMF `4` ACK, `5` Repeat, `6` Live Escalation), `lang`, and `dialplan_lang` (any of the 12 localized Asterisk prompt codes, e.g. `en`, `es`, `pt_PT`, `pt_BR`) overrides via query parameter (`?call_flow=advanced&dialplan_lang=pt_PT`), top-level JSON key, or Alertmanager alert labels/annotations (`labels.call_flow: advanced`, `labels.dialplan_lang: pt_PT`).
 
 When deployed behind Apache APISIX Gateway:
 - `POST /api/v1/alerts/<route>`

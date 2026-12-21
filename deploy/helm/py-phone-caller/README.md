@@ -1,4 +1,4 @@
-# py-phone-caller Helm Chart (`v1.2.0`)
+# py-phone-caller Helm Chart (`v1.2.1`)
 
 > **Centralized Step-by-Step Guide**: See **[`deploy/docs/04-kubernetes-and-helm-deployment.md`](../../docs/04-kubernetes-and-helm-deployment.md)** (and the **[Deployment Documentation Hub](../../docs/README.md)**) for the complete, verified step-by-step Helm v3 and Kubernetes installation guide.
 

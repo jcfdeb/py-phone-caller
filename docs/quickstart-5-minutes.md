@@ -105,7 +105,7 @@ curl -fsS -X POST "http://127.0.0.1:8081/call_to_queue" \
 4. Asterisk notifies `caller_register` (`GET /ack`), plays `"Goodbye"`, hangs up, and cancels any further `asterisk_recaller` retry attempts!
 
 > [!TIP]
-> **Try `v1.2.0` Advanced Interactive Flow (`4` ACK / `5` Repeat / `6` Live Escalation):**
+> **Try `v1.2.0+` Advanced Interactive Flow (`4` ACK / `5` Repeat / `6` Live Escalation):**
 > Pass `"call_flow": "advanced"` in the payload above (or select **Advanced** in the Web UI Diagnostics modal) to enable the extended menu: press **`5`** to replay the TTS alert without replaying the greeting (up to `call_flow_max_repeats = 3`), or **`6`** to trigger live on-call escalation (or play `no-other-oncall-contact` and fall back to `4` = ACK if only one responder is on call).
 
 ---

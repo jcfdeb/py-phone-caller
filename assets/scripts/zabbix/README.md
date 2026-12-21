@@ -42,7 +42,7 @@ This directory contains a Zabbix script media integration for `py-phone-caller`.
 | `PY_PHONE_CALLER_API_BASE_URL` | Yes, unless parameter 4 is passed | none | Full `asterisk_caller` queue endpoint, for example `http://py-phone-caller.lan:8081/call_to_queue`. |
 | `PY_PHONE_CALLER_CURL_TIMEOUT` | No | `10` | Maximum request time in seconds. Keep this low so Zabbix alert workers do not hang. |
 
-Do not include `phone` or `message` in `PY_PHONE_CALLER_API_BASE_URL`. The script appends those query parameters with `curl --data-urlencode` and sends the request as `POST`, which matches the current `asterisk_caller` API. You can optionally append `?call_flow=advanced` (or `&lang=en`) to the URL—or target Apache APISIX via `https://<domain>/api/v1/telephony/call_to_queue`—to enable the `v1.2.0` interactive DTMF menu (`4` = ACK, `5` = Repeat, `6` = Live Escalation) without modifying the script.
+Do not include `phone` or `message` in `PY_PHONE_CALLER_API_BASE_URL`. The script appends those query parameters with `curl --data-urlencode` and sends the request as `POST`, which matches the current `asterisk_caller` API. You can optionally append `?call_flow=advanced` (plus `&lang=en` and/or `&dialplan_lang=pt_PT`) to the URL—or target Apache APISIX via `https://<domain>/api/v1/telephony/call_to_queue`—to enable the interactive DTMF menu (`4` = ACK, `5` = Repeat, `6` = Live Escalation) and localized dialplan prompts without modifying the script.
 
 ## Configuration in Zabbix UI
 

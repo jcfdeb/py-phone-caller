@@ -60,7 +60,8 @@ HTTP service that places phone calls through Asterisk ARI, manages call queues, 
 
 - **Port:** `8081`
 - **Key Responsibilities:**
-  - Place immediate or queued calls
+  - Place immediate or queued calls (`basic` or `advanced` call flows + 12 localized `dialplan_lang` prompts)
+  - Expose live Asterisk ARI channel liveness (`GET /active_channels`) for active-leg retry protection
   - Register calls with `caller_register`
   - Fetch and play TTS audio from `generate_audio`
   - Resolve on-call contacts via `caller_address_book`
@@ -345,13 +346,13 @@ See **[`deploy/docs/02-ansible-deployment.md`](../deploy/docs/02-ansible-deploym
 Build all images at once:
 
 ```bash
-CONTAINER_ENGINE=docker IMAGE_REGISTRY=localhost IMAGE_TAG=1.2.0 ./src/build_all_images.sh
+CONTAINER_ENGINE=docker IMAGE_REGISTRY=localhost IMAGE_TAG=1.2.1 ./src/build_all_images.sh
 ```
 
 Or build individual services:
 
 ```bash
-podman build -t localhost/asterisk_caller:1.2.0 -f src/asterisk_caller/Dockerfile .
+podman build -t localhost/asterisk_caller:1.2.1 -f src/asterisk_caller/Dockerfile .
 ```
 
 ---

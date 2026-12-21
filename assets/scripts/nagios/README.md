@@ -101,7 +101,7 @@ Expected result: `asterisk_caller` returns JSON similar to `{"status": 200}` and
 
 You can configure `nagios_event_handler_call.sh` without editing the file:
 
-* Set `PY_PHONE_CALLER_API_BASE_URL` or pass argument 7 to change the API endpoint (for example, append `?call_flow=advanced&lang=en` to enable the `v1.2.0` DTMF `4` ACK / `5` Repeat / `6` Live Escalation menu, or target Apache APISIX via `https://<domain>/api/v1/telephony/call_to_queue`).
+* Set `PY_PHONE_CALLER_API_BASE_URL` or pass argument 7 to change the API endpoint (for example, append `?call_flow=advanced&lang=en&dialplan_lang=en` to enable the interactive DTMF `4` ACK / `5` Repeat / `6` Live Escalation menu and localized dialplan prompts, or target Apache APISIX via `https://<domain>/api/v1/telephony/call_to_queue`).
 * Set `PY_PHONE_CALLER_TARGET_PHONE` or pass argument 8 to change the target phone number.
 * Set `PY_PHONE_CALLER_CURL_TIMEOUT` to tune the HTTP timeout.
 * Adjust the script logic if you want to alert on `WARNING` or recovery `OK` states.

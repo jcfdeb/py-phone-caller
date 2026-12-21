@@ -4,7 +4,19 @@ ASTERISK_CALL_URL = f"{settings.asterisk_call.asterisk_call_http_scheme}://{sett
 ASTERISK_CALL_APP_ROUTE_PLACE_CALL = (
     settings.asterisk_call.asterisk_call_app_route_place_call
 )
-ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS = "active_channels"
+ASTERISK_CALL_APP_ROUTE_ACTIVE_CHANNELS = (
+    str(
+        getattr(
+            settings.asterisk_call,
+            "asterisk_call_app_route_active_channels",
+            "active_channels",
+        )
+        or "active_channels"
+    )
+    .strip()
+    .strip("/")
+    or "active_channels"
+)
 CLIENT_TIMEOUT_TOTAL = getattr(
     settings.asterisk_recaller, "client_timeout_total", 30
 )

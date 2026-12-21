@@ -23,8 +23,8 @@ The `generate_audio` service is an asynchronous HTTP microservice built on `aioh
 - **Language-Scoped Caching & Audio Utilities**:
   - Audio files are cached by checksum and language code (`{msg_chk_sum}_{lang}.wav` or `{msg_chk_sum}.wav`).
   - Validates WAV RIFF headers and non-zero file sizes asynchronously to prevent corrupt playback.
-- **Automatic Model Preloading**:
-  - Ensures required voice weights and configs are present in `pre_trained_models/` at startup, initiating automated downloads when configured.
+- **Automatic Multi-Engine Model Preloading**:
+  - Ensures required voice weights and configs are present in `pre_trained_models/` at startup for both the primary `tts_engine` and every secondary engine configured under `[generate_audio.preload]`, resolving exact Silero `SILERO_MODELS` checkpoint filenames (such as `v4_ru.pt` alongside `v3_<lang>.pt`).
 
 ---
 
@@ -54,7 +54,7 @@ src/generate_audio/
 | [`runners.py`](runners.py) | Implements offline TTS subprocess wrappers: `text_to_speech_piper_tts`, `text_to_speech_kokoro_tts`, `text_to_speech_silero_tts`. |
 | [`discovery.py`](discovery.py) | Implements `scan_installed_languages()` and `resolve_engine_for_language()`. |
 | [`strategies.py`](strategies.py) | Contains per-engine strategy handlers and `generate_tts_audio()` dispatch coordinator. |
-| [`preloading.py`](preloading.py) | Handles background model downloads on service startup via `ensure_models_present()`. |
+| [`preloading.py`](preloading.py) | Handles background model downloads on service startup via `ensure_models_present()` across both the active engine and all secondary engines listed in `[generate_audio.preload]`. |
 | [`generate_audio.py`](generate_audio.py) | HTTP request handlers (`create_audio`, `is_audio_ready`, `get_languages`), static audio server, service catalog, and OpenAPI routes. |
 
 ---

@@ -1,6 +1,6 @@
 global:
   imageRegistry: "quay.io/py-phone-caller"
-  imageTag: "1.2.0"
+  imageTag: "1.2.1"
   imagePullPolicy: IfNotPresent
   timezone: "Europe/Rome"
 

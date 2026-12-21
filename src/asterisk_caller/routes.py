@@ -228,7 +228,10 @@ async def asterisk_play(
     """Handles POST /play requests to play generated audio to an active channel."""
     srv = _resolve_service(service, request.app)
     payload = await extract_play_payload(request)
-    status_code = await srv.play_audio_to_channel(payload)
+    try:
+        status_code = await srv.play_audio_to_channel(payload)
+    except ValueError as err:
+        return web.json_response({"status": 400, "error": str(err)}, status=400)
     return web.json_response({"status": status_code})
 
 
@@ -273,7 +276,7 @@ async def root_catalog(request: web.Request) -> web.Response:
     catalog = create_service_catalog(
         service_name="asterisk_caller",
         description="Asterisk ARI Call Placement and Audio Dispatch Service for py-phone-caller",
-        version="1.2.0",
+        version="1.2.1",
         docs_url="/docs",
         openapi_spec="/docs/swagger.json",
         endpoints={

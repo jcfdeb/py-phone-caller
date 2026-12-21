@@ -1,7 +1,7 @@
 # 🏆 py-phone-caller 1.0.0 Release Readiness & Codebase Audit Report
 
 > [!WARNING]
-> **Archived / Historical Document:** This point-in-time pre-`1.0.0` audit report is preserved for historical traceability only. For current **`v1.2.0`** architecture and REST APIs, see **[Documentation Home](../README.md)**, **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**, **[Architecture & Call Flows](../architecture-and-call-flows.md)**, and **[Services & Endpoints Reference](../services-and-endpoints.md)**.
+> **Archived / Historical Document:** This point-in-time pre-`1.0.0` audit report is preserved for historical traceability only. For current **`v1.2.1`** architecture and REST APIs, see **[Documentation Home](../README.md)**, **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**, **[Architecture & Call Flows](../architecture-and-call-flows.md)**, and **[Services & Endpoints Reference](../services-and-endpoints.md)**.
 
 ## 1. Executive Summary
 

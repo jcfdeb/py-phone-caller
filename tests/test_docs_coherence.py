@@ -410,6 +410,22 @@ class RepositoryCoherenceTests(unittest.TestCase):
                 f"Stale OpenAPI specs in docs/assets/openapi/ ({stale_files}); run 'task docs:build' or 'python3 deploy/pages/export_openapi.py' to refresh.",
             )
 
+        # Verify export_openapi.py runs cleanly in isolated stdlib-only Python (-I, no .venv/PYTHONPATH),
+        # matching .github/workflows/pages.yml
+        with tempfile.TemporaryDirectory() as isolated_out:
+            proc = subprocess.run(
+                [sys.executable, "-I", str(REPO_ROOT / "deploy" / "pages" / "export_openapi.py"), "--output-dir", isolated_out],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                proc.returncode,
+                0,
+                f"export_openapi.py failed under isolated stdlib Python (-I):\nSTDOUT: {proc.stdout}\nSTDERR: {proc.stderr}",
+            )
+
     def test_private_openalert_dist_isolation_and_zero_pii_leaks(self) -> None:
         dist_rel = "docs/openalert/" + "dist"
         tracked_dist = subprocess.check_output(

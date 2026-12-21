@@ -1,11 +1,11 @@
 # 06. Python Wheels (`PyPI`) & Systemd Deployment Guide (`deploy/packaging/pypi` & `deploy/systemd`)
 
-This guide explains how to deploy **`py-phone-caller`** directly from **PyPI.org** (`pip install "py-phone-caller[all]==1.2.0"`) or from the offline release wheels (`dist/pypi/`) into `/opt/py-phone-caller/venv` and manage the services using the systemd unit templates in `deploy/systemd/`.
+This guide explains how to deploy **`py-phone-caller`** directly from **PyPI.org** (`pip install "py-phone-caller[all]==1.2.1"`) or from the offline release wheels (`dist/pypi/`) into `/opt/py-phone-caller/venv` and manage the services using the systemd unit templates in `deploy/systemd/`.
 
 > [!TIP]
 > **One-Command Install from Public PyPI (`pypi.org`)**:
 > ```bash
-> uv pip install --python /opt/py-phone-caller/venv/bin/python "py-phone-caller[all]==1.2.0"
+> uv pip install --python /opt/py-phone-caller/venv/bin/python "py-phone-caller[all]==1.2.1"
 > ```
 > On public PyPI, **`py-phone-caller`** ships as a single self-contained distribution bundling `py_phone_caller_utils`, all 11 microservices, UI templates/translations, and all `py-phone-caller` / `ppc-*` CLI entrypoints. For air-gapped environments, `dist/pypi/` also builds the 13 modular wheels (`--find-links ./dist/pypi`).
 
@@ -32,10 +32,10 @@ The `dist/pypi/` directory contains **13 publishable Python packages** (**1** um
 | `celery-worker` | `ppc-celery-worker` | `py-phone-caller run celery-worker` | *(worker)* | Celery worker for priority and scheduled call tasks |
 
 ### Available Extras on `py-phone-caller`
-- `py-phone-caller[services]==1.2.0`: Installs `py_phone_caller_utils` + all 9 backend/worker services (excludes UI and heavy neural TTS weights).
-- `py-phone-caller[ui]==1.2.0`: Installs `py_phone_caller_utils` + `py-phone-caller-ui`.
-- `py-phone-caller[audio]==1.2.0`: Installs `py_phone_caller_utils` + `generate-audio` (includes PyTorch, Kokoro, Piper, Transformers, AWS Boto3, gTTS).
-- `py-phone-caller[all]==1.2.0`: Installs the `py-phone-caller` umbrella CLI plus **all 12 workspace packages** (all 13 PyPI packages) in one command.
+- `py-phone-caller[services]==1.2.1`: Installs `py_phone_caller_utils` + all 9 backend/worker services (excludes UI and heavy neural TTS weights).
+- `py-phone-caller[ui]==1.2.1`: Installs `py_phone_caller_utils` + `py-phone-caller-ui`.
+- `py-phone-caller[audio]==1.2.1`: Installs `py_phone_caller_utils` + `generate-audio` (includes PyTorch, Kokoro, Piper, Transformers, AWS Boto3, gTTS).
+- `py-phone-caller[all]==1.2.1`: Installs the `py-phone-caller` umbrella CLI plus **all 12 workspace packages** (all 13 PyPI packages) in one command.
 
 ---
 
@@ -57,7 +57,7 @@ The `dist/pypi/` directory contains **13 publishable Python packages** (**1** um
    # Install from local dist/pypi/ wheels (or your private PyPI index)
    sudo uv pip install --python /opt/py-phone-caller/venv/bin/python \
      --find-links ./dist/pypi \
-     "py-phone-caller[all]==1.2.0"
+     "py-phone-caller[all]==1.2.1"
 
    sudo chown -R py-phone-caller:py-phone-caller /opt/py-phone-caller
    ```

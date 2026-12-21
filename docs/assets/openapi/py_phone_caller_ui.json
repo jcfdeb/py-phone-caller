@@ -3,7 +3,7 @@
   "info": {
     "title": "py-phone-caller Web UI & Operations Center",
     "description": "Comprehensive OpenAPI 3.0 reference for the py-phone-caller Web Dashboard, telemetry streaming bus, diagnostic dispatches, call registries, scheduler queues, address book rosters, carrier SMS tracking, and administrative REST endpoints.",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "contact": {
       "name": "py-phone-caller Support",
       "url": "https://github.com/jcfdeb/py-phone-caller"
@@ -2514,14 +2514,14 @@
                     },
                     "version": {
                       "type": "string",
-                      "example": "1.2.0"
+                      "example": "1.2.1"
                     }
                   }
                 },
                 "example": {
                   "status": "healthy",
                   "service": "py_phone_caller_ui",
-                  "version": "1.2.0"
+                  "version": "1.2.1"
                 }
               }
             }
@@ -2597,14 +2597,14 @@
                     },
                     "version": {
                       "type": "string",
-                      "example": "1.2.0"
+                      "example": "1.2.1"
                     }
                   }
                 },
                 "example": {
                   "status": "healthy",
                   "service": "py_phone_caller_ui",
-                  "version": "1.2.0"
+                  "version": "1.2.1"
                 }
               }
             }

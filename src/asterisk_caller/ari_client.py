@@ -61,13 +61,22 @@ def build_asterisk_query_string(
     """
     if "{phone}" in chan_type:
         endpoint = chan_type.replace("{phone}", phone)
-        return f"endpoint={endpoint}&extension={extension}&context={context}&callerId={caller_id}"
-
-    if chan_type.startswith("PJSIP") and "/" in chan_type:
+    elif chan_type.startswith("PJSIP") and "/" in chan_type:
         tech, trunk = chan_type.split("/", 1)
-        return f"endpoint={tech}/{phone}@{trunk}&extension={extension}&context={context}&callerId={caller_id}"
+        endpoint = f"{tech}/{phone}@{trunk}"
+    else:
+        endpoint = f"{chan_type}/{phone}"
 
-    return f"endpoint={chan_type}/{phone}&extension={extension}&context={context}&callerId={caller_id}"
+    enc_endpoint = quote(str(endpoint), safe="/@-._~")
+    enc_extension = quote(str(extension), safe="-._~")
+    enc_context = quote(str(context), safe="-._~")
+    enc_caller_id = quote(str(caller_id), safe="-._~")
+    return (
+        f"endpoint={enc_endpoint}"
+        f"&extension={enc_extension}"
+        f"&context={enc_context}"
+        f"&callerId={enc_caller_id}"
+    )
 
 
 async def raw_post_ari_call(

@@ -3,7 +3,7 @@
   "info": {
     "title": "caller_sms",
     "description": "Caller SMS emergency alert dispatch service for py-phone-caller",
-    "version": "1.2.0"
+    "version": "1.2.1"
   },
   "servers": [
     {
@@ -158,7 +158,7 @@
                 "example": {
                   "status": "healthy",
                   "service": "caller_sms",
-                  "version": "1.2.0"
+                  "version": "1.2.1"
                 }
               }
             }

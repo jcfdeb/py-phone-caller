@@ -257,11 +257,11 @@ src/py-phone-caller-utils/py_phone_caller_utils/sms/rust_engine/target/wheels/
 On the target host, install the generated wheel into the Python environment used by the services:
 
 ```bash
-uv pip install --force-reinstall sms_rust_backend-1.2.0-*.whl
+uv pip install --force-reinstall sms_rust_backend-1.2.1-*.whl
 python3 -c "import rust_engine.rust_engine as m; print(m.__file__)"
 ```
 
-*(Note: `pip install --force-reinstall sms_rust_backend-1.2.0-*.whl` also works inside an activated non-`uv` virtualenv; never uninstall `py-phone-caller-utils`, as `sms_rust_backend` is its companion compiled extension wheel.)*
+*(Note: `pip install --force-reinstall sms_rust_backend-1.2.1-*.whl` also works inside an activated non-`uv` virtualenv; never uninstall `py-phone-caller-utils`, as `sms_rust_backend` is its companion compiled extension wheel.)*
 
 ## Run `caller_sms` with the on-premise backend
 

@@ -25,12 +25,12 @@ class K8sAndComposePackagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix=".test-k8s-") as tmp:
             out_dir = Path(tmp) / "k8s"
             manifest = K8S_BUILDER.build_all(Namespace(output_dir=str(out_dir), force=False))
-            self.assertEqual(manifest["version"], "1.2.0")
+            self.assertEqual(manifest["version"], "1.2.1")
             self.assertIn("04_caller_secrets.yml", manifest["kustomize_resources"])
             self.assertIn("17_openalertd.yml", manifest["kustomize_resources"])
             self.assertIn("18_gateway_apisix_keycloak.yml", manifest["kustomize_resources"])
 
-            chart_tgz = out_dir / "py-phone-caller-1.2.0.tgz"
+            chart_tgz = out_dir / "py-phone-caller-1.2.1.tgz"
             self.assertTrue(chart_tgz.is_file())
             with tarfile.open(chart_tgz, "r:gz") as tf:
                 names = set(tf.getnames())
@@ -53,6 +53,14 @@ class K8sAndComposePackagingTests(unittest.TestCase):
             for yml_file in sorted((REPO_ROOT / "deploy" / "k8s").glob("*.yml")):
                 text = yml_file.read_text(encoding="utf-8")
                 self.assertNotIn("/app/src/", text, f"Found /app/src/ in {yml_file.name}")
+
+            haproxy_text = (REPO_ROOT / "deploy" / "k8s" / "16_haproxy.yml").read_text(encoding="utf-8")
+            self.assertIn("/escalate", haproxy_text)
+            self.assertIn("/contacts_on_call", haproxy_text)
+            self.assertIn("/contact_check_phone", haproxy_text)
+            self.assertIn("/languages", haproxy_text)
+            self.assertIn("acl acl_caller_sms path_beg -i /send_sms /get_sms /sms/inbound", haproxy_text)
+            self.assertNotIn("/active_channels", haproxy_text)
 
     def test_docker_compose_files_and_gateway_consistency(self) -> None:
         root_compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))

@@ -1,6 +1,6 @@
 # 09. ARM64 Appliance & Air-Gapped Deployment Guide (Orange Pi 5 Plus / RK3588)
 
-This guide walks through deploying the complete **16-service all-in-one alerting appliance** (`py-phone-caller` 11 Python services + native ARM64 Rust SMS engine + Asterisk 22 PBX + PostgreSQL 18 + Redis 8 + Caddy TLS reverse proxy + `openalertd v1.2.0` `arm64`) on 64-bit ARM64 (`aarch64`) single-board computers—qualified end-to-end on a physical **Orange Pi 5 Plus (Rockchip RK3588)** in both **connected (`online`)** and **100% air-gapped (`airgapped`)** modes.
+This guide walks through deploying the complete **16-service all-in-one alerting appliance** (`py-phone-caller` 11 Python services + native ARM64 Rust SMS engine + Asterisk 22 PBX + PostgreSQL 18 + Redis 8 + Caddy TLS reverse proxy + `openalertd v1.2.1` `arm64`) on 64-bit ARM64 (`aarch64`) single-board computers—qualified end-to-end on a physical **Orange Pi 5 Plus (Rockchip RK3588)** in both **connected (`online`)** and **100% air-gapped (`airgapped`)** modes.
 
 > [!IMPORTANT]
 > **Physical Hardware Qualification (`2026-11-19`)**
@@ -77,10 +77,10 @@ cd /path/to/py-phone-caller
 
 On an Orange Pi 5 Plus (RK3588, 8 cores), the full release build and link completes in roughly **~1m 20s** and produces:
 
-- `dist/openalertd-v1.2.0-linux-aarch64.tar.gz` (~12 MB)
-- `dist/openalertd-v1.2.0-linux-aarch64.tar.gz.sha256`
+- `dist/openalertd-v1.2.1-linux-aarch64.tar.gz` (~12 MB)
+- `dist/openalertd-v1.2.1-linux-aarch64.tar.gz.sha256`
 
-Copy both files back to your Ansible controller and record the SHA-256 digest (`sha256sum openalertd-v1.2.0-linux-aarch64.tar.gz`) for `openalert_release.sha256`.
+Copy both files back to your Ansible controller and record the SHA-256 digest (`sha256sum openalertd-v1.2.1-linux-aarch64.tar.gz`) for `openalert_release.sha256`.
 
 ---
 
@@ -216,7 +216,7 @@ all:
 
         # 8. Verified ARM64 OpenAlert release bundle & loopback hub instance
         openalert_release:
-          source: /abs/path/to/dist/openalertd-v1.2.0-linux-aarch64.tar.gz
+          source: /abs/path/to/dist/openalertd-v1.2.1-linux-aarch64.tar.gz
           sha256: "REPLACE_WITH_YOUR_BUILT_ARM64_TARBALL_SHA256"
         openalert_instances:
           hub:
@@ -447,7 +447,7 @@ Before connecting a production SIP trunk, you can validate the complete voice pi
    ```
 
    > [!TIP]
-   > **Testing `v1.2.0` Dual-Mode Escalation & RFC 3428 SIP `MESSAGE` Locally**: Passing `"call_flow":"advanced"` in `POST /place_call` activates the interactive DTMF menu (`4` = acknowledge, `5` = repeat alert message, `6` = escalate live to the next on-call responder, persisting `call_flow`, `escalated`, and `escalated_to` in `calls`). Extension `1000` also receives RFC 3428 SIP `MESSAGE` text alerts via `POST http://127.0.0.1:8085/send_sms` when `caller_sms_carrier = "sip_message"`.
+   > **Testing `v1.2.0+` Dual-Mode Escalation & RFC 3428 SIP `MESSAGE` Locally**: Passing `"call_flow":"advanced"` in `POST /place_call` activates the interactive DTMF menu (`4` = acknowledge, `5` = repeat alert message, `6` = escalate live to the next on-call responder, persisting `call_flow`, `escalated`, and `escalated_to` in `calls`). Extension `1000` also receives RFC 3428 SIP `MESSAGE` text alerts via `POST http://127.0.0.1:8085/send_sms` when `caller_sms_carrier = "sip_message"`.
 
 5. **Confirm end-to-end persistence in PostgreSQL**:
    ```bash

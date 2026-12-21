@@ -5,7 +5,7 @@ Flask web UI (`:5000`) for managing voice calls, SMS/SIP `MESSAGE` records, sche
 ## Responsibilities
 - Provide login-protected pages (local Argon2id/Piccolo auth or **Keycloak OIDC SSO**) with 3-tier RBAC (`admin`, `operator`, `viewer`).
 - Support `Flask-Babel` internationalization across **12 compiled languages** (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `pt_PT` Portugal, `pt_BR` Brazil, plus RTL `ar` and `he`; bare `/set_locale/pt` resolves to `pt_PT`).
-- Dispatch immediate or scheduled calls with dual-mode **Call Flow Mode** selector (`Basic` vs `Advanced`: `4` ACK / `5` repeat / `6` live escalation), plus live **TTS Audio Preview**.
+- Dispatch immediate or scheduled calls with dual-mode **Call Flow Mode** (`Basic` vs `Advanced`: `4` ACK / `5` repeat / `6` live escalation) and **Dialplan Language** (12 localized PBX prompt languages) selectors, plus live **TTS Audio Preview**.
 - Display **Managed Calls** with `Advanced` and `Escalated` status pills (`< year 2000` Piccolo sentinel timestamps rendered cleanly as `-`), bulk acknowledgment, CSV export, and **Incident Audit Report** generation.
 - Provide non-blocking shared-phone detection (`Shared` badge & live warning via `GET /address_book/api/check_phone`) on the **Address Book** and interactive **On-Call Calendar**.
 - Serve `/health`, `/ready`, `/api/cluster_health`, and the unified **`/api/docs`** OpenAPI 3.0 portal.

@@ -24,8 +24,8 @@ uv run python deploy/ansible/packaging/build_ansible_bundle.py --force
 ```
 
 Outputs:
-- `deploy/ansible/dist/py-phone-caller-ansible-v1.2.0.tar.gz`
-- `deploy/ansible/dist/py-phone-caller-ansible-v1.2.0.tar.gz.sha256`
+- `deploy/ansible/dist/py-phone-caller-ansible-v1.2.1.tar.gz`
+- `deploy/ansible/dist/py-phone-caller-ansible-v1.2.1.tar.gz.sha256`
 
 ### 2. Air-Gapped Controller Bundle (With Vendored Collections)
 
@@ -40,17 +40,17 @@ uv run python deploy/ansible/packaging/build_ansible_bundle.py --install-collect
 ```
 
 Outputs:
-- `deploy/ansible/dist/py-phone-caller-ansible-v1.2.0-offline.tar.gz`
-- `deploy/ansible/dist/py-phone-caller-ansible-v1.2.0-offline.tar.gz.sha256`
+- `deploy/ansible/dist/py-phone-caller-ansible-v1.2.1-offline.tar.gz`
+- `deploy/ansible/dist/py-phone-caller-ansible-v1.2.1-offline.tar.gz.sha256`
 
 ## Operator Verification & Extraction
 
 On the Ansible controller:
 
 ```bash
-sha256sum -c py-phone-caller-ansible-v1.2.0.tar.gz.sha256
-tar -xzf py-phone-caller-ansible-v1.2.0.tar.gz
-cd py-phone-caller-ansible-v1.2.0
+sha256sum -c py-phone-caller-ansible-v1.2.1.tar.gz.sha256
+tar -xzf py-phone-caller-ansible-v1.2.1.tar.gz
+cd py-phone-caller-ansible-v1.2.1
 
 # Verify embedded per-file SHA-256 manifest:
 python3 -c '

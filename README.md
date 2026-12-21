@@ -1,8 +1,8 @@
-# py-phone-caller & OpenAlert (`v1.2.0`)
+# py-phone-caller & OpenAlert (`v1.2.1`)
 
 <p align="center">
   <a href="https://jcfdeb.github.io/py-phone-caller/">
-    <img src="docs/assets/og-py-phone-caller.png" alt="py-phone-caller & OpenAlert v1.2.0 Banner" width="860">
+    <img src="docs/assets/og-py-phone-caller.png" alt="py-phone-caller & OpenAlert v1.2.1 Banner" width="860">
   </a>
 </p>
 
@@ -16,7 +16,7 @@
 
 Sovereign emergency alerting, voice telephony, dual-channel SMS/SIP messaging, and off-grid mesh routing suite for Asterisk-based and air-gapped environments.
 
-[![Release](https://img.shields.io/badge/release-v1.2.0-teal.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/release-v1.2.1-teal.svg)](CHANGELOG.md)
 [![PyPI](https://img.shields.io/pypi/v/py-phone-caller.svg?logo=pypi&logoColor=white)](https://pypi.org/project/py-phone-caller/)
 [![GHCR](https://img.shields.io/badge/ghcr.io%2Fjcfdeb-12%20images-2496ed.svg?logo=docker&logoColor=white)](https://github.com/jcfdeb?tab=packages&repo_name=py-phone-caller)
 [![CI](https://github.com/jcfdeb/py-phone-caller/actions/workflows/ci.yml/badge.svg)](https://github.com/jcfdeb/py-phone-caller/actions/workflows/ci.yml)
@@ -58,7 +58,7 @@ You do **not** need to configure all microservices or optional layers on day one
 
 ## Key Features
 
-- **Dual-Mode Outbound Voice Calls & Live Escalation**: Originated via Asterisk ARI supporting **`basic`** (DTMF `4` acknowledgment) and **`advanced`** (DTMF `4` acknowledge, `5` repeat, `6` live responder escalation with a fresh retry cycle) flows, plus automatic unacknowledged escalation via `asterisk_recaller`.
+- **Dual-Mode Outbound Voice Calls, 12-Language Dialplan Prompts & Live Escalation**: Originated via Asterisk ARI supporting **`basic`** (DTMF `4` acknowledgment) and **`advanced`** (DTMF `4` acknowledge, `5` repeat, `6` live responder escalation with a fresh retry cycle) flows with immediate DTMF barge-in, **72 bundled 8 kHz localized `.wav` prompts** across 12 languages (`en`, `es`, `it`, `fr`, `de`, `ru`, `zh`, `hi`, `he`, `ar`, `pt_PT`, `pt_BR` via `dialplan_lang`), active-leg ARI retry protection (`GET /active_channels` + `calls.asterisk_channels` JSONB tracking), and automatic unacknowledged escalation via `asterisk_recaller`.
 - **Prometheus Alertmanager Integration**: Native webhook supporting call-only, SMS-only, simultaneous, or SMS-before-call escalation.
 - **Multi-Engine Neural TTS**: Kokoro-82M (`kokoro_tts`), Silero (`silero_tts`, with `num2words` digit/decimal/IPv4 expansion), Piper ONNX (`piper_tts`), Facebook MMS (`facebook_mms`), AWS Polly (`aws_polly`), and Google gTTS (`google_gtts`) with dynamic language discovery, speech rate control, and automated model preloading.
 - **Dynamic Language & Engine Routing**: Intelligent fallback resolving language aliases and delegating to installed offline models across engines.
@@ -201,9 +201,9 @@ All deployment guides are centralized under **[`deploy/docs/README.md`](deploy/d
 - **[01. Architecture, Prerequisites & Configuration Reference](deploy/docs/01-architecture-and-prerequisites.md)**: Service port map (`:8081`–`:8087`, `:5000`, `:8090`), Asterisk ARI dialplan setup, `settings.toml`, `.secrets.toml`, TTS models, and USB GSM modems.
 - **[02. Native Ansible Deployment Guide](deploy/docs/02-ansible-deployment.md)** ([`deploy/ansible/`](deploy/ansible/README.md)): Independently select OpenAlert, Python, and Asterisk (`standard` / `enterprise`, `online` / `airgapped`, plus `adopt.yml`, `backup.yml`, `restore.yml`, `rollback.yml`).
 - **[03. Docker & Docker Compose Deployment Guide](deploy/docs/03-docker-compose-deployment.md)** ([`deploy/compose/`](deploy/compose/README.md)): Full 15-container stack, USB GSM/LoRa/BLE hardware passthrough (`docker-compose.hardware.yml`), and APISIX/Keycloak gateway overlay (`docker-compose.gateway.yml`).
-- **[04. Kubernetes & Helm v3 Deployment Guide](deploy/docs/04-kubernetes-and-helm-deployment.md)** ([`deploy/helm/py-phone-caller/`](deploy/helm/py-phone-caller/README.md) & [`deploy/k8s/`](deploy/k8s/README.md)): Parameterized Helm v3 chart (`py-phone-caller-1.2.0.tgz`) and 44-resource Kustomize manifests.
-- **[05. Native Linux Packages (`.deb` & `.rpm`) Guide](deploy/docs/05-linux-deb-rpm-deployment.md)** ([`deploy/packaging/linux/`](deploy/packaging/linux/README.md)): Native `apt` (`.deb`) and `dnf` (`.rpm`) installation for Debian/Ubuntu and RHEL/Rocky/AlmaLinux.
-- **[06. Python Wheels (`PyPI`) & Systemd Deployment Guide](deploy/docs/06-pypi-and-systemd-deployment.md)** ([`deploy/packaging/pypi/`](deploy/packaging/pypi/README.md) & `deploy/systemd/`): Installing `py-phone-caller[all]==1.2.0` into a custom virtual environment with `systemd` units.
+- **[04. Kubernetes & Helm v3 Deployment Guide](deploy/docs/04-kubernetes-and-helm-deployment.md)** ([`deploy/helm/py-phone-caller/`](deploy/helm/py-phone-caller/README.md) & [`deploy/k8s/`](deploy/k8s/README.md)): Parameterized Helm v3 chart (`py-phone-caller-1.2.1.tgz`) and 44-resource Kustomize manifests.
+- **[05. Native Linux Packages (`.deb` & `.rpm`) Guide](deploy/docs/05-linux-deb-rpm-deployment.md)** ([`deploy/packaging/linux/`](deploy/packaging/linux/README.md)): Native `apt` (`.deb`) and `dnf` (`.rpm`) installation for Debian/Ubuntu and RHEL/Rocky/AlmaLinux (pre-bundling offline wheels and all 72 localized dialplan `.wav` prompts).
+- **[06. Python Wheels (`PyPI`) & Systemd Deployment Guide](deploy/docs/06-pypi-and-systemd-deployment.md)** ([`deploy/packaging/pypi/`](deploy/packaging/pypi/README.md) & `deploy/systemd/`): Installing `py-phone-caller[all]==1.2.1` into a custom virtual environment with `systemd` units.
 - **[07. Enterprise Gateway (`APISIX` + `Keycloak`) & Observability](deploy/docs/07-enterprise-gateway-and-observability.md)** ([`docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md`](docs/ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md) & [`deploy/dashboards/`](deploy/dashboards/README.md)): Zero-Trust OIDC SSO, 3-tier RBAC, Prometheus scraping, and turnkey Grafana dashboard.
 - **[08. Release Packaging & Verification Guide](deploy/docs/08-release-packaging.md)** ([`deploy/packaging/`](deploy/packaging/README.md)): Reproducibly building all 33 distributable release archives/packages in `dist/` via `deploy/packaging/build_all_releases.py`.
 - **[09. ARM64 Appliance & Air-Gapped Deployment Guide](deploy/docs/09-arm64-appliance-and-airgapped-deployment.md)**: All-in-one Orange Pi 5 Plus (RK3588 `aarch64`) deployment in both `online` and 100% `airgapped` modes (`unshare --net`), signed `file:` APT mirror, USB GSM SIM7600E-H, and local SIP softphone verification.
@@ -282,7 +282,7 @@ Legacy [combined](deploy/ansible/deploy_all/README.md), [Python](deploy/ansible/
 
 ## Project Status
 
-- **v1.2.0 Deployment Pillars Qualified**: Native Ansible (Debian 13, Ubuntu 26.04 LTS, Rocky Linux 10 `SELinux Enforcing`, AlmaLinux 10 `SELinux Enforcing`, plus physical ARM64 Orange Pi 5 Plus in both `online` and 100% `airgapped` modes), Docker Compose (+ APISIX/Keycloak Gateway), Kubernetes & Helm v3 (`GKE` & `k3s` with `EndpointSlice`), native `.deb`/`.rpm` packages, and PyPI/systemd — see **[`deploy/docs/README.md`](deploy/docs/README.md)** and the [support matrix](deploy/ansible/docs/support-matrix.md).
+- **v1.2.1 Deployment Pillars Qualified**: Native Ansible (Debian 13, Ubuntu 26.04 LTS, Rocky Linux 10 `SELinux Enforcing`, AlmaLinux 10 `SELinux Enforcing`, plus physical ARM64 Orange Pi 5 Plus in both `online` and 100% `airgapped` modes), Docker Compose (+ APISIX/Keycloak Gateway), Kubernetes & Helm v3 (`GKE` & `k3s` with `EndpointSlice`), native `.deb`/`.rpm` packages, and PyPI/systemd — see **[`deploy/docs/README.md`](deploy/docs/README.md)** and the [support matrix](deploy/ansible/docs/support-matrix.md).
 - Dual-mode voice calling (`basic`: `4` ACK; `advanced`: `4` ACK, `5` repeat, `6` live responder escalation with fresh retry cycle), dual-channel SMS/SIP `MESSAGE`, and OpenAlert mesh flows are verified end-to-end.
 - Operating the stack in production requires Asterisk/FreePBX and Linux administration knowledge.
 
@@ -291,7 +291,7 @@ Legacy [combined](deploy/ansible/deploy_all/README.md), [Python](deploy/ansible/
 - **[5-Minute Local Quickstart (Zero VoIP Trunk Needed)](docs/quickstart-5-minutes.md)** - Try live voice calls, DTMF `4` acknowledgment, and SIP `MESSAGE` alerts locally with Linphone on extension `1000`.
 - **[Centralized Deployment Documentation Hub (`deploy/docs/`)](deploy/docs/README.md)** - Complete modular step-by-step installation guides across Ansible, Docker Compose, Kubernetes/Helm, DEB/RPM, PyPI/systemd, ARM64/Air-Gapped appliances, and 12-Gate validation.
 - **[Master Documentation Library](docs/README.md)** - Comprehensive documentation map, architectural guides, and operational manuals.
-- **[Changelog (`CHANGELOG.md`)](CHANGELOG.md)** - Unified version history (`v1.2.0`, `v1.1.0`, `v1.0.1`, `v1.0.0`, `v0.0.2`).
+- **[Changelog (`CHANGELOG.md`)](CHANGELOG.md)** - Unified version history (`v1.2.1`, `v1.2.0`, `v1.1.0`, `v1.0.1`, `v1.0.0`, `v0.0.2`).
 - **[Release 1.0.1 Enhancement Report](docs/1.0.1-release.md)** - Deep-dive notes on the Strategy-pattern TTS engine & RTL UI.
 - **[Architecture & Call Flows Guide](docs/architecture-and-call-flows.md)** - End-to-end call lifecycle, DTMF acknowledgment (`4` key), dual-channel SMS/SIP `MESSAGE` routing, always-UCS-2 GSM SMS, retry loops, and OpenAlert mesh bridge.
 - **[Services & Endpoints Reference](docs/services-and-endpoints.md)** & **[Interactive OpenAPI 3.0 Explorer](docs/api-explorer.md)** - Complete REST API specification across all 9 services, `/ready` probes, OpenAPI `/docs`, and Piccolo ORM schemas.

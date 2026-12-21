@@ -8,9 +8,11 @@ cyclomatic complexity with early exits, phone normalization, and typed payloads.
 import asyncio
 import logging
 import os
+import re
 import sys
 import time
 from typing import Any
+from urllib.parse import quote
 from aiohttp import ClientResponse, ClientSession, ClientTimeout, client_exceptions, web
 from aiobreaker import CircuitBreaker, CircuitBreakerError
 
@@ -60,6 +62,42 @@ from asterisk_caller.schemas import (
     PlayAudioPayload,
     QueueCallPayload,
 )
+
+
+_SAFE_AUDIO_TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_UNSAFE_CHANNEL_CHARS_RE = re.compile(r"[\s?#&\\\x00-\x1f\x7f]")
+
+
+def _validate_play_parameters(
+    asterisk_chan: str,
+    msg_chk_sum: str,
+    lang: str | None,
+) -> tuple[str, str, str | None]:
+    """Validates and sanitizes ARI playback inputs against path traversal and query injection."""
+    clean_chan = str(asterisk_chan or "").strip()
+    if (
+        not clean_chan
+        or ".." in clean_chan
+        or _UNSAFE_CHANNEL_CHARS_RE.search(clean_chan)
+    ):
+        raise ValueError("Invalid 'asterisk_chan' identifier.")
+
+    clean_sum = str(msg_chk_sum or "").strip()
+    if (
+        not clean_sum
+        or ".." in clean_sum
+        or not _SAFE_AUDIO_TOKEN_RE.fullmatch(clean_sum)
+    ):
+        raise ValueError("Invalid 'msg_chk_sum' identifier.")
+
+    clean_lang: str | None = None
+    if lang is not None and str(lang).strip() != "":
+        candidate_lang = str(lang).strip()
+        if ".." in candidate_lang or not _SAFE_AUDIO_TOKEN_RE.fullmatch(candidate_lang):
+            raise ValueError("Invalid 'lang' identifier.")
+        clean_lang = candidate_lang
+
+    return clean_chan, clean_sum, clean_lang
 
 
 def _normalize_ari_channel(raw: dict[str, Any]) -> dict[str, Any]:
@@ -474,17 +512,25 @@ class AsteriskCallerService:
             int: HTTP status code from the Asterisk play request.
 
         Raises:
+            ValueError: If channel, checksum, or language contains unsafe URL/path tokens.
             web.HTTPBadRequest: If Asterisk is unreachable.
         """
-        audio_file = (
-            f"{payload.msg_chk_sum}_{payload.lang}.wav"
-            if payload.lang
-            else f"{payload.msg_chk_sum}.wav"
+        clean_chan, clean_sum, clean_lang = _validate_play_parameters(
+            payload.asterisk_chan,
+            payload.msg_chk_sum,
+            payload.lang,
         )
+        encoded_chan = quote(clean_chan, safe="")
+        audio_file = (
+            f"{clean_sum}_{clean_lang}.wav"
+            if clean_lang
+            else f"{clean_sum}.wav"
+        )
+        encoded_audio_file = quote(audio_file, safe="")
         audio_url = f"{self.audio_service_url}/{self.audio_folder}"
         play_url = (
-            f"{self.current_asterisk_url}/{ASTERISK_ARI_CHANNELS}/{payload.asterisk_chan}/"
-            f"{ASTERISK_ARI_PLAY}:{audio_url}/{audio_file}"
+            f"{self.current_asterisk_url}/{ASTERISK_ARI_CHANNELS}/{encoded_chan}/"
+            f"{ASTERISK_ARI_PLAY}:{audio_url}/{encoded_audio_file}"
         )
         headers = self.ari_client.get_auth_headers()
 
@@ -498,7 +544,7 @@ class AsteriskCallerService:
                 play_resp = await session.post(url=play_url, data=None, headers=headers)
                 if play_resp.status == 201:
                     logging.info(
-                        f"Asterisk server response: 201. Playing audio '{audio_file}' to channel '{payload.asterisk_chan}'"
+                        f"Asterisk server response: 201. Playing audio '{audio_file}' to channel '{clean_chan}'"
                     )
                 else:
                     logging.error(
@@ -508,9 +554,9 @@ class AsteriskCallerService:
             logging.exception(f"Unable to connect to Asterisk system: '{err}'")
             raise web.HTTPBadRequest(reason=str(err)) from err
 
-        continue_url = f"{self.current_asterisk_url}/{ASTERISK_ARI_CHANNELS}/{payload.asterisk_chan}/continue"
+        continue_url = f"{self.current_asterisk_url}/{ASTERISK_ARI_CHANNELS}/{encoded_chan}/continue"
         send_continue_fn = getattr(mod, "send_ari_continue", send_ari_continue) if mod else send_ari_continue
-        await send_continue_fn(headers, payload.asterisk_chan, continue_url)
+        await send_continue_fn(headers, clean_chan, continue_url)
         return play_resp.status
 
     async def get_active_channels(

@@ -1,7 +1,7 @@
 # py-phone-caller pre-release 2026
 
 > [!WARNING]
-> **Archived / Historical Document:** This August 2026 pre-`1.0.0` gap review is preserved for historical traceability only. For current **`v1.2.0`** documentation, see **[Documentation Home](../README.md)** and **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**.
+> **Archived / Historical Document:** This August 2026 pre-`1.0.0` gap review is preserved for historical traceability only. For current **`v1.2.1`** documentation, see **[Documentation Home](../README.md)** and **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**.
 
 Date: 2026-08-17
 Target milestone: `1.0.0`

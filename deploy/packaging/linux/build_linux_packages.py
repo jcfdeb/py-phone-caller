@@ -100,6 +100,7 @@ def stage_py_phone_caller_root(repo_root: Path, staging_root: Path) -> None:
     # Stage helper scripts
     for rel_script in (
         "assets/scripts/config/toml_to_dynaconf_env.py",
+        "assets/scripts/audio/generate_dialplan_prompts.py",
         "assets/scripts/nagios/nagios_event_handler_call.sh",
         "assets/scripts/zabbix/zabbix_alert_call.sh",
     ):
@@ -109,6 +110,24 @@ def stage_py_phone_caller_root(repo_root: Path, staging_root: Path) -> None:
             dst_script.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src_script, dst_script)
             dst_script.chmod(0o755)
+
+    # Stage Asterisk dialplan WAV voice prompts (all 12 localized directories + root fallback WAVs,
+    # excluding preview .mp3 duplicates) so offline DEB/RPM installs include all 72 localized prompts.
+    dialplan_audio_src = repo_root / "assets" / "generic-audio-for-dialplan"
+    if dialplan_audio_src.is_dir():
+        dialplan_audio_dst = opt_dir / "assets" / "generic-audio-for-dialplan"
+        dialplan_audio_dst.mkdir(parents=True, exist_ok=True)
+        readme_src = dialplan_audio_src / "README.md"
+        if readme_src.is_file():
+            dst_readme = dialplan_audio_dst / "README.md"
+            shutil.copyfile(readme_src, dst_readme)
+            dst_readme.chmod(0o644)
+        for wav_file in sorted(dialplan_audio_src.rglob("*.wav")):
+            rel_wav = wav_file.relative_to(dialplan_audio_src)
+            dst_wav = dialplan_audio_dst / rel_wav
+            dst_wav.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(wav_file, dst_wav)
+            dst_wav.chmod(0o644)
 
     # Bundle wheels if already built in dist/pypi
     pypi_dir = repo_root / "dist" / "pypi"

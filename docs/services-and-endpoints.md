@@ -63,7 +63,7 @@ All HTTP microservices automatically register uniform liveness, readiness, servi
   {
     "status": "healthy",
     "service": "asterisk_caller",
-    "version": "1.2.0"
+    "version": "1.2.1"
   }
   ```
 
@@ -406,7 +406,7 @@ Flask web interface and Backend-for-Frontend (BFF) with full `Flask-Babel` inter
   - `users`: User account administration, password reset, and role management.
 
 #### Health, Telemetry & Diagnostics Endpoints
-- `GET /health` & `GET /ready` *(unauthenticated)*: Public liveness and readiness JSON probes (`{"service": "py_phone_caller_ui", "status": "healthy", "version": "1.2.0"}`).
+- `GET /health` & `GET /ready` *(unauthenticated)*: Public liveness and readiness JSON probes (`{"service": "py_phone_caller_ui", "status": "healthy", "version": "1.2.1"}`).
 - `GET /api/cluster_health` *(authenticated)*: Concurrent health aggregation JSON across PostgreSQL, Redis, Asterisk ARI/WS, SMS engine, API Gateway, and IAM (also displayed live in the NOC Dashboard Cluster Health HUD). Redirects to `/login` when unauthenticated.
 - `GET /api/dashboard_metrics` *(authenticated)*: Live KPI counters (call ack rate, SMS success rate, active schedules, on-call responders, call lifecycle breakdown).
 - `GET /api/telemetry_stream` *(authenticated)*: Real-time Server-Sent Events (SSE) stream pushing live telephony and dashboard metric updates.
@@ -507,7 +507,7 @@ The workspace shared library provides:
 
 ## 5. Database Models & Schemas (Piccolo ORM)
 
-All **7 tables** live in PostgreSQL (`src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_db/py_phone_caller_piccolo_app/tables.py`, including `v1.2.0` migration `2026-12-13T14:00:00` and idempotent `repair_existing_schema()` column additions):
+All **7 tables** live in PostgreSQL (`src/py-phone-caller-utils/py_phone_caller_utils/py_phone_caller_db/py_phone_caller_piccolo_app/tables.py`, including `v1.2.0` migration `2026-12-13T14:00:00`, `v1.2.1` migration `2026-12-21T10:30:00`, and idempotent `repair_existing_schema()` startup synchronization):
 - **`calls`**: Audit trail of originated calls (`phone`, `message`, `asterisk_chan`, `asterisk_channels` JSONB with GIN index `idx_calls_asterisk_channels` for multi-leg channel history, `msg_chk_sum`, `times_to_dial`, `dialed_times`, `first_dial`, `last_dial`, `heard_at`, `acknowledge_at`, `cycle_done`, `oncall`, `backup_callee`, `lang`, `dialplan_lang`, `call_flow`, `escalated`, `escalated_to`).
 - **`sms`**: Outbound & inbound SMS / SIP `MESSAGE` audit log (`phone`, `message`, `carrier`, `status`, `created_at`, `error`).
 - **`address_book`**: Contact registry with dual-channel fields (`phone_number` backed by B-tree index `idx_address_book_phone_number`, `sms_phone_number`), `on_call_availability` (JSONB schedule windows & priorities), `enabled`, and `annotations`.

@@ -1127,4 +1127,33 @@ async def test_root_catalog_and_openapi_expose_active_channels(aiohttp_client):
     assert any(p["name"] == "channel_id" and p["in"] == "query" for p in params)
 
 
+@pytest.mark.asyncio
+async def test_asterisk_play_rejects_path_traversal_and_query_injection(aiohttp_client):
+    from src.asterisk_caller.asterisk_caller import init_app
+
+    caller_app = await init_app()
+    caller_client = await aiohttp_client(caller_app)
+
+    bad_payloads = [
+        {"asterisk_chan": "../asterisk/modules", "msg_chk_sum": "hash123", "lang": "en"},
+        {"asterisk_chan": "1797778310.0?hangup=1&x=2", "msg_chk_sum": "hash123", "lang": "en"},
+        {"asterisk_chan": "1797778310.0", "msg_chk_sum": "../../etc/passwd", "lang": "en"},
+        {"asterisk_chan": "1797778310.0", "msg_chk_sum": "hash123&extra=1", "lang": "en"},
+        {"asterisk_chan": "1797778310.0", "msg_chk_sum": "hash123", "lang": "pt_PT/../../x"},
+    ]
+    for payload in bad_payloads:
+        resp = await caller_client.post("/play", json=payload)
+        assert resp.status == 400, f"Expected 400 for {payload}"
+        body = await resp.json()
+        assert body["status"] == 400
+
+
+@pytest.mark.asyncio
+async def test_get_asterisk_query_string_encodes_injected_delimiters():
+    qs = await get_asterisk_query_string("PJSIP/provider-trunk", "1000&app=evil#frag")
+    assert "1000%26app%3Devil%23frag@provider-trunk" in qs
+    assert "&app=evil" not in qs
+
+
+
 

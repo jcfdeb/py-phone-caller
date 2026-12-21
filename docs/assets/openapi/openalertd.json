@@ -3,7 +3,7 @@
   "info": {
     "title": "openalertd (OpenAlert Mesh Daemon)",
     "description": "Autonomous Rust multi-protocol alert router bridging REST, Prometheus Alertmanager, Nostr (NIP-ALERT Kind 30000 & 0xChat NIP-17 C2), BitChat BLE (Noise XX), LoRa 868 MHz RF peering, GSM AT SMS, and Emergency /sos Wi-Fi Captive Portals.",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "license": {
       "name": "MIT OR Apache-2.0"
     }

@@ -33,7 +33,7 @@ class LinuxPackagingTests(unittest.TestCase):
 
             out_dir = tmp_path / "dist"
             args = Namespace(
-                version="1.2.0",
+                version="1.2.1",
                 release="1",
                 arch="x86_64",
                 openalert_binary=str(fake_bin),
@@ -46,7 +46,7 @@ class LinuxPackagingTests(unittest.TestCase):
             self.assertTrue((out_dir / "release.json").is_file())
 
             # Validate .deb archives with `ar t` and inspect control.tar.gz + data.tar.gz
-            for deb_name in ("py-phone-caller_1.2.0-1_all.deb", "openalertd_1.2.0-1_amd64.deb"):
+            for deb_name in ("py-phone-caller_1.2.1-1_all.deb", "openalertd_1.2.1-1_amd64.deb"):
                 deb_path = out_dir / deb_name
                 self.assertTrue(deb_path.is_file())
                 raw = deb_path.read_bytes()
@@ -63,6 +63,30 @@ class LinuxPackagingTests(unittest.TestCase):
                         self.assertIn("./lib/systemd/system/py-phone-caller.target", members)
                         self.assertIn("./lib/systemd/system/asterisk-caller.service", members)
                         self.assertIn("./opt/py-phone-caller/py-phone-caller/config/py-phone-caller.env", members)
+                        self.assertIn("./opt/py-phone-caller/assets/generic-audio-for-dialplan/README.md", members)
+                        self.assertIn(
+                            "./opt/py-phone-caller/assets/generic-audio-for-dialplan/pt_PT/acknowledgement-extended.wav",
+                            members,
+                        )
+                        self.assertIn(
+                            "./opt/py-phone-caller/assets/generic-audio-for-dialplan/pt_BR/acknowledgement-extended.wav",
+                            members,
+                        )
+                        localized_wavs = [
+                            m
+                            for m in members
+                            if m.startswith("./opt/py-phone-caller/assets/generic-audio-for-dialplan/")
+                            and m.endswith(".wav")
+                            and len(Path(m).parts) == 6
+                        ]
+                        self.assertEqual(len(localized_wavs), 72)
+                        self.assertFalse(
+                            any(
+                                m.startswith("./opt/py-phone-caller/assets/generic-audio-for-dialplan/")
+                                and m.endswith(".mp3")
+                                for m in members
+                            )
+                        )
                         self.assertFalse(any(m.startswith("./opt/py-phone-caller/src/") for m in members))
                         pyproject_member = tf.extractfile("./opt/py-phone-caller/pyproject.toml")
                         self.assertIsNotNone(pyproject_member)
@@ -76,7 +100,7 @@ class LinuxPackagingTests(unittest.TestCase):
                         self.assertIn("./lib/systemd/system/openalertd.service", members)
 
             # Validate .rpm archives magic lead, signature header, main header, and cpio.gz payload
-            for rpm_name in ("py-phone-caller-1.2.0-1.noarch.rpm", "openalertd-1.2.0-1.x86_64.rpm"):
+            for rpm_name in ("py-phone-caller-1.2.1-1.noarch.rpm", "openalertd-1.2.1-1.x86_64.rpm"):
                 rpm_path = out_dir / rpm_name
                 self.assertTrue(rpm_path.is_file())
                 raw = rpm_path.read_bytes()
@@ -97,7 +121,7 @@ class LinuxPackagingTests(unittest.TestCase):
 
             m1 = LINUX_BUILDER.build_all(
                 Namespace(
-                    version="1.2.0",
+                    version="1.2.1",
                     release="1",
                     arch="x86_64",
                     openalert_binary=str(fake_bin),
@@ -107,7 +131,7 @@ class LinuxPackagingTests(unittest.TestCase):
             )
             m2 = LINUX_BUILDER.build_all(
                 Namespace(
-                    version="1.2.0",
+                    version="1.2.1",
                     release="1",
                     arch="x86_64",
                     openalert_binary=str(fake_bin),

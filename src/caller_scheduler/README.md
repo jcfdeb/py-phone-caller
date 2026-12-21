@@ -3,9 +3,9 @@
 HTTP service (`:8086`) that schedules future calls using Celery tasks backed by Redis/Valkey.
 
 ## Responsibilities
-- Accept schedule requests with a target datetime, `call_flow` (`"basic"` / `"advanced"`), and `lang`.
+- Accept schedule requests with a target datetime, `call_flow` (`"basic"` / `"advanced"`), `lang`, and `dialplan_lang`.
 - Convert local time to UTC and enqueue Celery tasks (`celery_worker`).
-- Record scheduled call metadata (including `call_flow` and `lang`) in `caller_register` (`scheduled_calls`).
+- Record scheduled call metadata (including `call_flow`, `lang`, and `dialplan_lang`) in `caller_register` (`scheduled_calls`).
 - Return scheduling status to the caller.
 
 ## HTTP API

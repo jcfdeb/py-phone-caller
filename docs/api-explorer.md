@@ -1,6 +1,6 @@
 # Interactive Multi-Service OpenAPI 3.0 Explorer
 
-Explore all **`127` HTTP operations across `9` services** (all **8 `py-phone-caller` HTTP services** plus **`openalertd` / `OpenAlert`**) in one place. Specifications and request/response payload examples are extracted directly from the `v1.2.0` source tree at build time, work **100% offline / air-gapped** with zero external CDNs, and include parameter tables, JSON/form payload previews, **`curl` command generation**, and downloadable **OpenAPI 3.0.3 JSON** schemas.
+Explore all **`127` HTTP operations across `9` services** (all **8 `py-phone-caller` HTTP services** plus **`openalertd` / `OpenAlert`**) in one place. Specifications and request/response payload examples are extracted directly from the `v1.2.1` source tree at build time, work **100% offline / air-gapped** with zero external CDNs, and include parameter tables, JSON/form payload previews, **`curl` command generation**, and downloadable **OpenAPI 3.0.3 JSON** schemas.
 
 > [!TIP]
 > **Related Guides:** See **[Services & Endpoints Reference](services-and-endpoints.md)** for full architectural tables and TOML keys, **[Architecture & Call Flows](architecture-and-call-flows.md)** for end-to-end sequences, **[Enterprise Gateway & Keycloak IAM Guide](ENTERPRISE_GATEWAY_AND_IAM_GUIDE.md)** for APISIX `/api/v1/*` routing & OAuth2 Bearer setup, **[OpenAlert Architecture Overview](openalert/README.md)** for `openalertd` internals, **[Enterprise Gateway & Observability (`07`)](../deploy/docs/07-enterprise-gateway-and-observability.md)**, and **[12-Gate End-to-End Validation (`10`)](../deploy/docs/10-end-to-end-installation-validation.md)** (Gate 9.3).
@@ -326,7 +326,7 @@ Explore all **`127` HTTP operations across `9` services** (all **8 `py-phone-cal
         return op.searchBlob.indexOf(q) !== -1;
       });
 
-      statusEl.textContent = "Showing " + filtered.length + " of " + allOps.length + " HTTP operations across 9 services (OpenAPI 3.0.3 · v" + (catalog ? catalog.version : "1.2.0") + ")";
+      statusEl.textContent = "Showing " + filtered.length + " of " + allOps.length + " HTTP operations across 9 services (OpenAPI 3.0.3 · v" + (catalog ? catalog.version : "1.2.1") + ")";
 
       if (!filtered.length) {
         listEl.innerHTML = '<div style="padding:1rem;color:var(--md-default-fg-color--light);">No endpoints match your current filter.</div>';

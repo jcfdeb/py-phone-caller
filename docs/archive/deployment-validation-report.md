@@ -1,7 +1,7 @@
 # 🚀 Multi-Environment Deployment & Validation Report (1.0.0 Pre-Release)
 
 > [!WARNING]
-> **Archived / Historical Document:** This point-in-time `1.0.0` pre-release validation log is preserved for historical traceability only. For current **`v1.2.0`** verification gates and platform support, see **[Documentation Home](../README.md)**, **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**, **[12-Gate End-to-End Validation](../../deploy/docs/10-end-to-end-installation-validation.md)**, and **[Ansible Support Matrix](../../deploy/ansible/docs/support-matrix.md)**.
+> **Archived / Historical Document:** This point-in-time `1.0.0` pre-release validation log is preserved for historical traceability only. For current **`v1.2.1`** verification gates and platform support, see **[Documentation Home](../README.md)**, **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**, **[12-Gate End-to-End Validation](../../deploy/docs/10-end-to-end-installation-validation.md)**, and **[Ansible Support Matrix](../../deploy/ansible/docs/support-matrix.md)**.
 
 This document provides the complete, authoritative record of the end-to-end installation, configuration, troubleshooting, and verification tests conducted across all test nodes.
 

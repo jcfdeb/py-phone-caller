@@ -1,7 +1,7 @@
 # py-phone-caller Documentation (2025 Architecture Archive)
 
 > [!WARNING]
-> **Archived / Historical Document:** This May 2025 architecture archive (pre-`uv` workspace, pre-Python 3.14) is preserved for historical traceability only. For current **`v1.2.0`** references, see:
+> **Archived / Historical Document:** This May 2025 architecture archive (pre-`uv` workspace, pre-Python 3.14) is preserved for historical traceability only. For current **`v1.2.1`** references, see:
 > - **[Documentation Home](../README.md)** & **[Modular Deployment Hub (`deploy/docs/`)](../../deploy/docs/README.md)**
 > - **[Architecture & Call Flows Guide](../architecture-and-call-flows.md)**
 > - **[Services and Endpoints Reference](../services-and-endpoints.md)**
