@@ -433,8 +433,9 @@ class RepositoryCoherenceTests(unittest.TestCase):
         ).strip()
         self.assertEqual(tracked_dist, "", f"Private {dist_rel} files must never be tracked: {tracked_dist}")
 
-        ign = subprocess.run(["git", "check-ignore", "-q", dist_rel], cwd=REPO_ROOT, check=False)
-        self.assertEqual(ign.returncode, 0, f"{dist_rel} must remain gitignored")
+        for probe in (dist_rel, f"{dist_rel}/", f"{dist_rel}/probe.txt"):
+            ign = subprocess.run(["git", "check-ignore", "-q", probe], cwd=REPO_ROOT, check=False)
+            self.assertEqual(ign.returncode, 0, f"{probe} must remain gitignored")
 
         gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
         dockerignore_lines = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()

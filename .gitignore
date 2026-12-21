@@ -89,6 +89,7 @@ site/
 _site/
 _build/
 .pages-stage/
+/docs/openalert/dist
 /docs/openalert/dist/
 
 # Local configuration overrides and secrets
